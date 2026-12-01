@@ -6,7 +6,7 @@ Roadmap: step 1 (done) is a drivable motorcycle on the map. Next comes the deliv
 
 ## Commands
 - `npm install`, then `npm run dev` for local dev (Vite, http://localhost:5173)
-- `npm test` runs the Node test runner over `src/**/*.test.js` (engine, collision, touch input)
+- `npm test` runs the Node test runner over `src/**/*.test.js` (engine, acceleration, collision, touch input)
 - `npm run build` outputs `dist/index.html`, one self-contained file (vite-plugin-singlefile) you can host anywhere
 - Debug in the browser console with `window.__game`, the live game state. `__game.teleport(x, z, heading)` drops the rider on the ground at a point; `__game.rider` is the live `Rider`
 
@@ -23,8 +23,8 @@ Roadmap: step 1 (done) is a drivable motorcycle on the map. Next comes the deliv
 - `src/world/City.jsx` builds everything instanced: tower blocks (which also fill `cityTop` and register solids), favela houses with blue water tanks, palms, beach umbrellas, clouds, boats, the Pão de Açúcar cable car, hang gliders over São Conrado, and Christ the Redeemer on the Corcovado summit. Tower and favela facades (windows, lit glass, storeys, base shading, roofs) are drawn in the fragment shader via `facadeMat()` with the `TOWER_FACADE` / `FAVELA_FACADE` GLSL chunks; the buildings themselves are still plain instanced boxes. Extra scenery detail uses its own `mulberry32` stream so the shared `rand` sequence, and therefore the city layout, doesn't shift.
 - `src/Bike.jsx` is the player: it reads keyboard and touch input, runs the rider at a fixed 60 Hz step with interpolated rendering (as delivery-game does), drives the chase camera and engine sound, places the blob shadow, does the title-screen camera orbit, and copies the rider's state onto `game`.
 - `src/bike/` is the port from delivery-game. Keep it in step with the originals when the handling changes there:
-  - `rider.js` (from `src/bike/rider.ts`): arcade throttle / brake / drag, steering that tightens when full lock is held, lean, terrain following, airtime off crests, sliding along walls, paddling backwards when the brake is held at a standstill. Heading 0 faces +z (south); forward is (sin h, 0, cos h).
-  - `tuning.js` (from `src/sim/tuning.ts` plus rider constants): every handling and engine number.
+  - `rider.js` (from `src/bike/rider.ts`): throttle / brake / drag, steering that tightens when full lock is held, lean, terrain following, airtime off crests, sliding along walls, paddling backwards when the brake is held at a standstill. Heading 0 faces +z (south); forward is (sin h, 0, cos h).
+  - `tuning.js` (from `src/sim/tuning.ts` plus rider constants): every handling and engine number. Deliberate differences from delivery-game: the bike is scaled to `BIKE_SCALE` (0.55); the engine drives through the current gear (`driveAccel()`, so only 5th reaches 100 km/h, about 12 s from a standstill) instead of a flat acceleration; and steering is gentler, eases in over ~0.1 s and widens at speed.
   - `engine.js` (from `src/sim/engine.ts`): revs, automatic gearbox, clutch slip, shift cut. Pure, tested.
   - `bikeAudio.js` (from `src/audio/bikeAudio.ts`): synthesised single-cylinder engine, wind, tyre squeal, wall scrape, landing thump, rough-ground rumble (sand and dirt, where delivery-game has cobbles), foot scuffs. `bikeAudio.start()` runs on the Ride button.
   - `bikeModel.js` (from `src/bike/bikeModel.ts`): the commuter bike and the rider with IK arms and legs, six draw calls, flat shaded here.

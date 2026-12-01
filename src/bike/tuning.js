@@ -2,17 +2,29 @@
 // (src/sim/tuning.ts and the constants in src/bike/rider.ts); keep the two in
 // step when the handling changes there.
 
-/** Arcade handling: acceleration, brakes, drag, top speed in m/s (about 100 km/h). */
 /**
  * Size of the bike and rider against the world. delivery-game's bike is life
  * size, but this map's buildings and streets read smaller, so the model, its
  * collision circle, the chase camera and the blob shadow all scale by this.
  */
-export const BIKE_SCALE = 0.65
+export const BIKE_SCALE = 0.55
 
+/** Arcade handling: acceleration, brakes, drag, top speed in m/s (about 100 km/h). */
 export const RIDE = {
-  accel: 14,
+  /**
+   * Full-throttle push in top gear, m/s². Lower gears multiply it by
+   * 1 / ENGINE.ratios[gear], so first pulls hard and fifth gently, and the
+   * throttle cut while shifting is felt. delivery-game used a flat 14 here,
+   * which hit 70 km/h in 3 s and then stalled at 84 km/h in any gear.
+   */
+  drive: 3.5,
+  /**
+   * Air resistance, per (m/s)². Set so full throttle in top gear tops out just
+   * past maxSpeed: only fifth reaches 100 km/h, about 12 s from a standstill.
+   */
+  aero: 3.5 / (29.5 * 29.5),
   brake: 26,
+  /** Off the throttle the engine brakes the bike: this much of its speed per second. */
   drag: 0.6,
   maxSpeed: 28,
   /**
@@ -21,8 +33,15 @@ export const RIDE = {
    * the way a rider commits to a tight corner. Below the full-steer speed
    * steering fades out, so the bike cannot spin on the spot.
    */
-  turnRate: 1.9,
-  heldTurnRate: 3.8,
+  turnRate: 1.4,
+  heldTurnRate: 2.8,
+  /** Fraction of the turn rate left at maxSpeed, so fast corners are wider. */
+  highSpeedSteer: 0.5,
+  /**
+   * How fast the steering follows the input, per second. Keys are all or
+   * nothing, so this eases a tap in over about a tenth of a second.
+   */
+  steerResponse: 8,
   fullSteerSpeed: 6,
   heldFullSteerSpeed: 3.5,
   maxLean: 0.55,
