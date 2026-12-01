@@ -28,9 +28,9 @@ canvas { display: block; touch-action: none; }
   background: linear-gradient(90deg, rgba(12, 22, 40, 0.62), rgba(12, 22, 40, 0) 65%);
 }
 .finish { justify-content: center; background: radial-gradient(rgba(12, 22, 40, 0.5), rgba(12, 22, 40, 0) 70%); pointer-events: none; }
-.card { max-width: 460px; }
+.card { max-width: 560px; }
 .kicker { font-size: 12px; letter-spacing: 0.22em; text-transform: uppercase; color: #ffd9a8; margin-bottom: 10px; }
-h1 { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: clamp(44px, 8vw, 84px); line-height: 1; font-weight: 800; letter-spacing: -0.02em; text-wrap: balance;
+h1 { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: clamp(30px, 9vw, 58px); line-height: 1; font-weight: 800; letter-spacing: -0.02em; text-wrap: balance;
   background: linear-gradient(180deg, #fff 30%, #ffd08a); -webkit-background-clip: text; background-clip: text; color: transparent; }
 h2 { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: clamp(44px, 10vw, 72px); font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .sub { margin: 16px 0 26px; font-size: 16px; line-height: 1.5; color: rgba(255, 255, 255, 0.86); }
@@ -81,7 +81,7 @@ kbd {
 .g label { display: block; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.7; }
 .g b { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .g i { font-style: normal; font-size: 12px; opacity: 0.7; margin-left: 4px; }
-.g.boost { min-width: 150px; }
+.g.rev { min-width: 150px; }
 .bar { height: 8px; margin-top: 10px; border-radius: 4px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
 .bar div { height: 100%; background: #4dd6ff; border-radius: 4px; }
 .bar div.on { background: #fff27a; box-shadow: 0 0 10px #fff27a; }
@@ -96,7 +96,7 @@ kbd {
   .minimap { width: 120px; height: 120px; }
   .gauges { gap: 6px; }
   .g { min-width: 80px; padding: 6px 10px; }
-  .g.boost { min-width: 100px; }
+  .g.rev { min-width: 100px; }
   .landmark { font-size: 20px; top: 150px; }
 }
 
@@ -112,11 +112,11 @@ kbd {
   width: 90px; height: 90px;
   top: max(12px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right));
 }
-.flight-toolbar {
+.ride-toolbar {
   position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 105px);
   right: max(14px, env(safe-area-inset-right)); display: flex; gap: 6px;
 }
-.flight-toolbar button { min-height: 44px; padding: 8px 10px; font-size: 12px; touch-action: manipulation; }
+.ride-toolbar button { min-height: 44px; padding: 8px 10px; font-size: 12px; touch-action: manipulation; }
 .touch-ui { --stick-base-size: clamp(180px, 30vw, 220px); --stick-size: var(--stick-base-size); --control-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px); }
 .touch-controls { position: absolute; inset: 0; pointer-events: none; }
 .stick-area {
@@ -138,13 +138,13 @@ kbd {
   display: flex; flex-direction: column; gap: 12px;
 }
 .touch-action { width: 70px; min-height: 58px; padding: 10px 6px; text-align: center; touch-action: none; -webkit-touch-callout: none; background: rgba(12,22,40,0.5); }
-.touch-action.boost { color: #fff27a; border-color: #f2c230; }
+.touch-action.throttle { color: #fff27a; border-color: #f2c230; }
 .touch-action.held { background: #f2c230; color: #10321f; transform: none; }
 .touch-ui button:hover { transform: none; }
 .touch-ui .gauges { bottom: max(12px, env(safe-area-inset-bottom)); gap: 6px; }
 .touch-ui .g { min-width: 72px; padding: 6px 8px; }
 .touch-ui .g b { font-size: 16px; }
-.touch-ui .g.boost { min-width: 90px; }
+.touch-ui .g.rev { min-width: 90px; }
 .touch-ui .landmark { top: 175px; max-width: 90%; white-space: normal; text-align: center; font-size: 18px; }
 .touch-ui .message { white-space: normal; text-align: center; width: max-content; max-width: 85%; font-size: 16px; }
 .touch-ui .finish { padding: 16px; }
@@ -154,7 +154,7 @@ kbd {
   .touch-actions { left: calc(50% + var(--stick-size) / 2 + 8px); }
   .touch-ui .topleft { max-width: 200px; }
   .touch-ui .topleft .small { max-width: 190px; }
-  .touch-ui .title h1 { font-size: 42px; }
+  .touch-ui .title h1 { font-size: 32px; }
 }
 @media (max-width: 350px) {
   .touch-ui { --stick-base-size: 164px; }
@@ -162,7 +162,7 @@ kbd {
 @media (max-height: 540px) {
   .touch-ui .title { align-items: flex-start; }
   .touch-ui .card { max-width: 540px; }
-  .touch-ui .title h1 { font-size: 40px; }
+  .touch-ui .title h1 { font-size: 34px; }
   .touch-ui .kicker { font-size: 10px; margin-bottom: 6px; }
   .touch-ui .sub { margin: 10px 0 14px; font-size: 13px; }
   .touch-ui .controls { margin-top: 14px; font-size: 12px; }

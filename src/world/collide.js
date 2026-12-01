@@ -1,0 +1,316 @@
+// Ground and collision queries for the rider and the chase camera.
+//
+// The ground is the rendered terrain mesh, not the analytic heightAt(): the
+// mesh is a 420×420 grid of ~16.7 m flat triangles, and following heightAt()
+// would leave the bike floating over or sunk into the faces you actually see.
+// So the height grid is sampled once here, Terrain.jsx builds its mesh from the
+// same numbers, and terrainAt() interpolates with the same triangle split.
+//
+// Solids are boxes turned about the vertical (towers, favela houses, palm
+// trunks...), registered by City.jsx while it builds the scenery. They reach
+// down into the ground, so each is a column from below the terrain up to its
+// roof. A roof can be ridden on; a wall pushes the rider's circle back out.
+import { heightAt, coastZ, MAP_SIZE, HALF } from './terrain.js'
+
+export const TERRAIN_SEG = 420
+const W = TERRAIN_SEG + 1
+const CELL = MAP_SIZE / TERRAIN_SEG
+
+let grid = null
+/** Terrain heights at the mesh vertices, row by row from the north-west corner. */
+export function terrainGrid() {
+  if (!grid) {
+    grid = new Float32Array(W * W)
+    for (let iz = 0; iz < W; iz++) {
+      const z = iz * CELL - HALF
+      for (let ix = 0; ix < W; ix++) grid[iz * W + ix] = heightAt(ix * CELL - HALF, z)
+    }
+  }
+  return grid
+}
+
+/**
+ * Height of the terrain mesh at (x, z). Writes the face's unit normal into
+ * `out` (nx, ny, nz) when given. PlaneGeometry splits each grid cell along the
+ * diagonal from its south-west to its north-east corner, so this does too.
+ */
+export function terrainAt(x, z, out) {
+  const H = terrainGrid()
+  const gx = (x + HALF) / CELL
+  const gz = (z + HALF) / CELL
+  const ix = Math.min(TERRAIN_SEG - 1, Math.max(0, Math.floor(gx)))
+  const iz = Math.min(TERRAIN_SEG - 1, Math.max(0, Math.floor(gz)))
+  const u = gx - ix
+  const v = gz - iz
+  const a = H[iz * W + ix] // (u, v) = (0, 0)
+  const d = H[iz * W + ix + 1] // (1, 0)
+  const b = H[(iz + 1) * W + ix] // (0, 1)
+  const c = H[(iz + 1) * W + ix + 1] // (1, 1)
+  let h, sx, sz
+  if (u + v <= 1) {
+    sx = d - a
+    sz = b - a
+    h = a + u * sx + v * sz
+  } else {
+    sx = c - b
+    sz = c - d
+    h = c - (1 - u) * sx - (1 - v) * sz
+  }
+  if (out) {
+    const nx = -sx / CELL, nz = -sz / CELL
+    const l = Math.hypot(nx, 1, nz)
+    out.nx = nx / l
+    out.ny = 1 / l
+    out.nz = nz / l
+  }
+  return h
+}
+
+// ---- solids -----------------------------------------------------------------
+
+const BUCKET = 16 // metres per spatial-hash cell
+const solids = []
+const buckets = new Map()
+const bucketKey = (i, j) => (i + 4096) * 8192 + (j + 4096)
+let visit = 0 // stamp so a box spanning several buckets is only tested once per query
+
+/** Forget every solid (City.jsx calls this before it rebuilds the scenery). */
+export function resetSolids() {
+  solids.length = 0
+  buckets.clear()
+}
+
+/** The registered solids, for the minimap. Read-only. */
+export function allSolids() {
+  return solids
+}
+
+/**
+ * Register a box obstacle: centre (x, z), width w along its local x, depth d
+ * along its local z, turned by ry about the vertical (three.js rotation.y),
+ * with its roof at `top`. `kind` is only used to colour the minimap.
+ */
+export function addSolid(x, z, w, d, ry, top, kind = 'wall') {
+  const b = { x, z, hx: w / 2, hz: d / 2, c: Math.cos(ry), s: Math.sin(ry), top, kind, seen: 0 }
+  solids.push(b)
+  const r = Math.hypot(b.hx, b.hz)
+  for (let i = Math.floor((x - r) / BUCKET); i <= Math.floor((x + r) / BUCKET); i++) {
+    for (let j = Math.floor((z - r) / BUCKET); j <= Math.floor((z + r) / BUCKET); j++) {
+      const k = bucketKey(i, j)
+      let list = buckets.get(k)
+      if (!list) buckets.set(k, (list = []))
+      list.push(b)
+    }
+  }
+}
+
+// Boxes whose bounding cells touch the square of half-size r around (x, z).
+// Fills `found` (reused, so queries allocate nothing) and returns its length.
+const found = []
+function near(x, z, r) {
+  found.length = 0
+  visit++
+  for (let i = Math.floor((x - r) / BUCKET); i <= Math.floor((x + r) / BUCKET); i++) {
+    for (let j = Math.floor((z - r) / BUCKET); j <= Math.floor((z + r) / BUCKET); j++) {
+      const list = buckets.get(bucketKey(i, j))
+      if (!list) continue
+      for (const b of list) {
+        if (b.seen === visit) continue
+        b.seen = visit
+        found.push(b)
+      }
+    }
+  }
+  return found.length
+}
+
+const inside = (b, x, z) => {
+  const dx = x - b.x, dz = z - b.z
+  return Math.abs(dx * b.c - dz * b.s) <= b.hx && Math.abs(dx * b.s + dz * b.c) <= b.hz
+}
+
+/** Highest solid thing at (x, z): the terrain or a roof. For camera rays. */
+export function solidTopAt(x, z) {
+  let h = terrainAt(x, z)
+  const n = near(x, z, 0)
+  for (let i = 0; i < n; i++) {
+    const b = found[i]
+    if (b.top > h && inside(b, x, z)) h = b.top
+  }
+  return h
+}
+
+/**
+ * The surface a rider at (x, z) stands on: the terrain, or the highest roof
+ * under that point no higher than `reachY`. Fills `out` with y, the normal and
+ * `roof` (true on a roof), and returns y.
+ */
+export function surfaceAt(x, z, reachY, out) {
+  let h = terrainAt(x, z, out)
+  out.roof = false
+  const n = near(x, z, 0)
+  for (let i = 0; i < n; i++) {
+    const b = found[i]
+    if (b.top > h && b.top <= reachY && inside(b, x, z)) {
+      h = b.top
+      out.roof = true
+    }
+  }
+  if (out.roof) {
+    out.nx = 0
+    out.ny = 1
+    out.nz = 0
+  }
+  out.y = h
+  return h
+}
+
+/**
+ * Whether the ground at (x, z) is paved: city streets, the promenade and
+ * roofs are; the beach and the wild hills are not. Used for the rumble sound.
+ */
+export function isPaved(x, z, onRoof) {
+  if (onRoof) return true
+  return coastZ(x) - z > 60.5 && terrainAt(x, z) < 22
+}
+
+// ---- moving the rider ---------------------------------------------------------
+
+/** Rider collision circle radius, metres. */
+export const RIDER_RADIUS = 0.45
+/** A roof this little above the wheels can be ridden straight onto. */
+const STEP_UP = 0.35
+/** Terrain up to this far above the rider still catches it (landing on an upslope). */
+const CATCH = 1.2
+/** Steepest slope the bike can ride up (rise over run). */
+const MAX_GRADE = 0.75
+/**
+ * Terrain below this counts as water, so the coast is a wall. The sea sits at
+ * y = -0.3, but its swell reaches ~1.6 m higher (Water.jsx), so the bike stops
+ * on the wet sand above the surf rather than wading into it.
+ */
+const WATER_EDGE = 0.6
+/** Keep well inside the terrain mesh. */
+const LIMIT = HALF - 200
+
+const tn = { nx: 0, ny: 1, nz: 0 }
+const P = { x: 0, z: 0, hit: false }
+
+// Push the rider's circle at P out of every wall it overlaps. Returns true if
+// anything moved it.
+function pushOut(y) {
+  const R = RIDER_RADIUS
+  let moved = false
+  const n = near(P.x, P.z, R)
+  for (let i = 0; i < n; i++) {
+    const b = found[i]
+    if (b.top <= y + STEP_UP) continue
+    const dx = P.x - b.x, dz = P.z - b.z
+    let lx = dx * b.c - dz * b.s
+    let lz = dx * b.s + dz * b.c
+    const qx = Math.max(-b.hx, Math.min(b.hx, lx))
+    const qz = Math.max(-b.hz, Math.min(b.hz, lz))
+    const ex = lx - qx, ez = lz - qz
+    const d2 = ex * ex + ez * ez
+    if (d2 >= R * R) continue
+    if (d2 > 1e-10) {
+      const d = Math.sqrt(d2)
+      lx = qx + (ex / d) * R
+      lz = qz + (ez / d) * R
+    } else if (b.hx - Math.abs(lx) < b.hz - Math.abs(lz)) {
+      lx = Math.sign(lx || 1) * (b.hx + R) // centre inside: leave by the nearest face
+    } else {
+      lz = Math.sign(lz || 1) * (b.hz + R)
+    }
+    P.x = b.x + lx * b.c + lz * b.s
+    P.z = b.z - lx * b.s + lz * b.c
+    moved = true
+  }
+  return moved
+}
+
+function overlapsWall(y) {
+  const R = RIDER_RADIUS - 0.02
+  const n = near(P.x, P.z, R)
+  for (let i = 0; i < n; i++) {
+    const b = found[i]
+    if (b.top <= y + STEP_UP) continue
+    const dx = P.x - b.x, dz = P.z - b.z
+    const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c
+    const ex = lx - Math.max(-b.hx, Math.min(b.hx, lx))
+    const ez = lz - Math.max(-b.hz, Math.min(b.hz, lz))
+    if (ex * ex + ez * ez < R * R) return true
+  }
+  return false
+}
+
+// Try to move the rider from (x, z) to (tx, tz). Leaves the reachable spot in
+// P and returns true, or returns false if the spot is not allowed. Fills `tn`
+// with the terrain normal at the target either way.
+function tryMove(x, y, z, tx, tz) {
+  P.x = tx
+  P.z = tz
+  P.hit = false
+  for (let i = 0; i < 3 && pushOut(y); i++) P.hit = true
+  const h = terrainAt(P.x, P.z, tn)
+  if (P.hit && overlapsWall(y)) return false
+  if (Math.abs(P.x) > LIMIT || Math.abs(P.z) > LIMIT) return false
+  if (h < WATER_EDGE || h > y + CATCH) return false
+  const mx = P.x - x, mz = P.z - z
+  const dist = Math.hypot(mx, mz)
+  // Only the slope we would actually ride on counts, not the hill under a roof.
+  if (dist > 1e-6 && h > y - 0.5) {
+    const grade = -(tn.nx * mx + tn.nz * mz) / (tn.ny * dist)
+    if (grade > MAX_GRADE) return false
+  }
+  return true
+}
+
+/**
+ * Move the rider horizontally by (dx, dz) from a ground contact at (x, y, z),
+ * sliding along walls, the shoreline and slopes too steep to climb. Writes the
+ * movement that was possible into `out` and returns true if something was hit.
+ */
+export function slideRider(x, y, z, dx, dz, out) {
+  if (tryMove(x, y, z, x + dx, z + dz)) {
+    out.x = P.x - x
+    out.z = P.z - z
+    return P.hit
+  }
+  // Blocked by the terrain (a box wall alone is handled by pushOut). Slide
+  // along the contour of the face that stopped us, which follows a shoreline
+  // or a hillside, else along whichever axis gets furthest.
+  let best = 1e-9, bx = 0, bz = 0
+  const take = () => {
+    const along = (P.x - x) * dx + (P.z - z) * dz
+    if (along > best) {
+      best = along
+      bx = P.x - x
+      bz = P.z - z
+    }
+  }
+  const cl = Math.hypot(tn.nx, tn.nz)
+  if (cl > 1e-4) {
+    const cx = -tn.nz / cl, cz = tn.nx / cl
+    const t = dx * cx + dz * cz
+    if (tryMove(x, y, z, x + cx * t, z + cz * t)) take()
+  }
+  if (tryMove(x, y, z, x + dx, z)) take()
+  if (tryMove(x, y, z, x, z + dz)) take()
+  out.x = bx
+  out.z = bz
+  return true
+}
+
+/**
+ * Distance along a ray to the first solid (terrain or building), or
+ * `maxDistance` if clear. The direction must be normalized. Marches in short
+ * steps, which is plenty for keeping the camera out of walls.
+ */
+export function rayDistance(ox, oy, oz, dx, dy, dz, maxDistance) {
+  const step = 0.25
+  for (let t = step; t < maxDistance; t += step) {
+    if (solidTopAt(ox + dx * t, oz + dz * t) > oy + dy * t) return t - step
+  }
+  return maxDistance
+}

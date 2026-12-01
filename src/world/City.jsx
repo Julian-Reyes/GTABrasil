@@ -2,9 +2,10 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { SUN_DIR, SUN_COLOR } from './env.js'
+import { addSolid, resetSolids } from './collide.js'
 import {
   heightAt, coastZ, favelaAt, lagoaE, lagoaShoreDist, slopeAt, fbm, mulberry32, FAVELAS,
-  CITY, cityCols, cityRows, cityTop, cityFoot, cityPlaza, JOCKEY, jockeyE, LAGOA,
+  CITY, cityCols, cityRows, cityTop, cityFoot, cityFootZ, cityPlaza, JOCKEY, jockeyE, LAGOA,
 } from './terrain.js'
 
 const rand = mulberry32(42)
@@ -226,9 +227,12 @@ function buildCity() {
       const beachfront = d < 175
       const height = beachfront ? 32 + cr() * 42 : cr() < 0.1 ? 40 + cr() * 30 : 9 + cr() * 26
       const foot = 22 + cr() * 9
+      const depth = foot * (0.8 + cr() * 0.2)
       cityTop[i] = h + height
       cityFoot[i] = foot
-      items.push({ x, y: h - 1, z, sx: foot, sy: height + 1, sz: foot * (0.8 + cr() * 0.2), c: TOWER_COLORS[Math.floor(cr() * TOWER_COLORS.length)] })
+      cityFootZ[i] = depth
+      addSolid(x, z, foot, depth, 0, h + height, 'tower')
+      items.push({ x, y: h - 1, z, sx: foot, sy: height + 1, sz: depth, c: TOWER_COLORS[Math.floor(cr() * TOWER_COLORS.length)] })
     }
   }
   return makeInstanced(boxGeo, towerMat(), items)
@@ -244,6 +248,7 @@ function buildTrees() {
     const th = 2.6 + tr() * 2.2
     const cr = 3 + tr() * 2
     trunks.push({ x, y: h - 0.3, z, sx: 0.32, sy: th + 0.8, sz: 0.32, c: '#5b4632' })
+    addSolid(x, z, 0.6, 0.6, 0, h + th, 'tree')
     crowns.push({ x, y: h + th + cr * 0.55, z, ry: tr() * 6, sx: cr, sy: cr * (0.75 + tr() * 0.3), sz: cr, c: GREENS[Math.floor(tr() * GREENS.length)] })
   }
   // lagoon: jittered grid over its bounding box, kept where it falls in the tree band
@@ -305,6 +310,7 @@ function buildFavelas() {
         const ry = (slope > 0.06 ? Math.atan2(-sx, -sz) : Math.round(fr() * 4) * (Math.PI / 2)) + (fr() - 0.5) * 0.3
         const c = () => FAVELA_COLORS[Math.floor(fr() * FAVELA_COLORS.length)]
         houses.push({ x, y: h - FAVELA_SINK, z, ry, sx: w, sy: height + FAVELA_SINK, sz: d, c: c() })
+        addSolid(x, z, w, d, ry, h + height, 'house')
         // "puxadinho": a smaller room added on the roof later, in its own colour.
         // Like the houses it is sunk (into the house below) so the shader's
         // storey maths is the same for both.
@@ -315,6 +321,7 @@ function buildFavelas() {
           tx = x + Math.cos(ry) * ox + Math.sin(ry) * oz
           tz = z - Math.sin(ry) * ox + Math.cos(ry) * oz
           houses.push({ x: tx, y: ty - FAVELA_SINK, z: tz, ry, sx: aw, sy: 3.6 + FAVELA_SINK, sz: ad, c: c() })
+          addSolid(tx, tz, aw, ad, ry, ty + 3.6, 'house')
           ty += 3.6
         }
         if (fr() < 0.35) tanks.push({ x: tx + (fr() - 0.5), y: ty, z: tz + (fr() - 0.5), sx: 1.1, sy: 1.3, sz: 1.1, c: '#2f6fd0' })
@@ -385,6 +392,7 @@ function buildBeach() {
     const size = 4.2 + palmRand() * 1.6
     rand() // (was the old crown's rotation; keeps the shared sequence aligned)
     trunks.push({ x, y: h - 0.3, z, ry, sx: bend, sy: th + 0.3, sz: th, c: ['#8a745a', '#7d6a52', '#96806a'][Math.floor(palmRand() * 3)] })
+    addSolid(x, z, 0.7, 0.7, 0, h + th, 'tree')
     crowns.push({ x: x + Math.cos(ry) * top, y: h + th, z: z - Math.sin(ry) * top, ry, rz: -tilt, sx: size, sy: size, sz: size, c: pick(['#3f8a3a', '#4f9a3e', '#2f7a36']) })
   }
   // beach umbrellas (barracas)
@@ -396,6 +404,7 @@ function buildBeach() {
     const h = heightAt(x, z)
     if (h < 0.3 || h > 4) continue
     poles.push({ x, y: h, z, sx: 0.08, sy: 2.4, sz: 0.08, c: '#dddddd' })
+    addSolid(x, z, 0.25, 0.25, 0, h + 2.4, 'pole')
     umbrellas.push({ x, y: h + 2.2, z, ry: rand() * 6, sx: 1.6, sy: 0.7, sz: 1.6, c: pick(UMB) })
   }
   const frondMat = flatMat()
@@ -543,9 +552,19 @@ function CristoRedentor() {
   )
 }
 
+// grandstands along the south straight of the racetrack, facing the course
+const STANDS_Z = JOCKEY.z + JOCKEY.b + 20
+function addStandSolids() {
+  for (const dx of [-48, 48]) {
+    const x = JOCKEY.x + dx
+    const y = heightAt(x, STANDS_Z)
+    addSolid(x, STANDS_Z + 2, 80, 12, 0, y + 11, 'wall')
+    addSolid(x, STANDS_Z - 8, 80, 8, 0, y + 6, 'wall')
+  }
+}
+
 function JockeyStands() {
-  // grandstands along the south straight of the racetrack, facing the course
-  const z = JOCKEY.z + JOCKEY.b + 20
+  const z = STANDS_Z
   return (
     <group>
       {[-48, 48].map((dx) => {
@@ -576,6 +595,8 @@ function JockeyStands() {
 
 export default function City() {
   const objects = useMemo(() => {
+    resetSolids() // the builders below register what the rider collides with
+    addStandSolids()
     const list = [buildCity(), ...buildFavelas(), ...buildBeach(), buildClouds(), ...buildBoats(), ...buildTrees()]
     return list
   }, [])

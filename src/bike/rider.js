@@ -1,0 +1,253 @@
+import * as THREE from 'three'
+import { BikeModel } from './bikeModel.js'
+import { createEngine, stepEngine } from './engine.js'
+import { RIDE } from './tuning.js'
+import { slideRider, surfaceAt, terrainAt } from '../world/collide.js'
+
+// The rider's handling, ported from delivery-game (src/bike/rider.ts): arcade
+// throttle / brake / drag, steering that tightens when full lock is held,
+// lean, terrain following, airtime off crests, sliding along walls, and
+// paddling backwards with the feet when the brake is held at a standstill.
+//
+// It runs at a fixed 60 Hz step (see Bike.jsx); render() interpolates between
+// the last two steps. Heading 0 faces +z (south); forward is
+// (sin heading, 0, cos heading), the same as three.js rotation.y.
+
+const {
+  accel: ACCEL, brake: BRAKE, drag: DRAG, maxSpeed: MAX_SPEED,
+  turnRate: TURN_RATE, heldTurnRate: HELD_TURN_RATE,
+  fullSteerSpeed: FULL_STEER_SPEED, heldFullSteerSpeed: HELD_FULL_STEER_SPEED,
+  maxLean: MAX_LEAN, heldMaxLean: HELD_MAX_LEAN, holdRamp: HOLD_RAMP, fullLock: FULL_LOCK,
+  gravity: GRAVITY, stick: STICK, airSteer: AIR_STEER, scrapeKeep: SCRAPE_KEEP,
+  reverseSpeed: REVERSE_SPEED, reverseAccel: REVERSE_ACCEL, reverseDelay: REVERSE_DELAY,
+  stopped: STOPPED, reverseSteer: REVERSE_STEER,
+  barLockSlow: BAR_LOCK_SLOW, barLockFast: BAR_LOCK_FAST,
+  wheelRadius: WHEEL_RADIUS, feetDownSpeed: FEET_DOWN_SPEED,
+} = RIDE
+
+/** Below this the rider has fallen out of the world somehow; put them back. */
+const LOST_Y = -30
+
+export class Rider {
+  constructor(spawn) {
+    this.spawn = spawn
+    this.object = new THREE.Group()
+    /** Interpolated pose from the last render() call, for the camera and lighting. */
+    this.pose = { x: 0, y: 0, z: 0, heading: 0, lean: 0 }
+    /**
+     * What the rider is doing, refreshed every step, for sound now and the
+     * cargo model later: speed (m/s along the heading, negative backing up),
+     * throttle, brake, grounded, airtime (s), landing (strongest downward speed
+     * since takeLanding()), scrape (0..1 against a wall), reversing.
+     */
+    this.telemetry = {
+      speed: 0, throttle: 0, brake: 0, grounded: true, airtime: 0, landing: 0, scrape: 0, reversing: false,
+    }
+    /** Revs, gear and load, for the engine sound. */
+    this.engine = createEngine()
+    /** The ground under the rider after the last step: y, normal, roof. */
+    this.ground = { y: 0, nx: 0, ny: 1, nz: 0, roof: false }
+
+    this.body = new THREE.Group()
+    this.model = new BikeModel()
+    this.body.add(this.model.object)
+    this.body.rotation.order = 'YXZ'
+    this.object.add(this.body)
+
+    this.moved = { x: 0, z: 0 }
+    this.stoppedFor = 0
+    /** Seconds full lock has been held in one direction; signed by the direction. */
+    this.lockHeld = 0
+    this.x = this.y = this.z = 0
+    this.heading = this.lean = this.pitch = this.speed = this.vy = 0
+    this.grounded = true
+    this.bars = this.wheel = 0
+    this.feetDown = 1
+    this.paddle = 0
+    this.savePrevious()
+    this.respawn()
+  }
+
+  get speedKmh() {
+    return this.speed * 3.6
+  }
+
+  /** Where the rider's eyes are, for the first-person camera. */
+  get eye() {
+    return this.model.eye
+  }
+
+  setFirstPerson(firstPerson) {
+    this.model.setFirstPerson(firstPerson)
+  }
+
+  get airborne() {
+    return !this.grounded
+  }
+
+  respawn() {
+    this.teleport(this.spawn.x, this.spawn.z, this.spawn.heading)
+  }
+
+  /** Put the rider on the ground at a point, stationary. */
+  teleport(x, z, heading) {
+    this.x = x
+    this.z = z
+    this.heading = heading
+    this.y = surfaceAt(x, z, terrainAt(x, z) + 0.5, this.ground)
+    this.speed = 0
+    this.vy = 0
+    this.stoppedFor = 0
+    this.lockHeld = 0
+    this.lean = 0
+    this.pitch = 0
+    this.grounded = true
+    this.savePrevious()
+  }
+
+  /** One fixed step. `input` is { throttle 0..1, brake 0..1, steer -1 (left)..1 (right) }. */
+  step(dt, input) {
+    this.savePrevious()
+
+    const braking = input.brake > 0.5 && input.throttle < 0.1
+    this.stoppedFor = Math.abs(this.speed) < STOPPED && braking ? this.stoppedFor + dt : 0
+    const reversing = this.grounded && braking && (this.speed < -STOPPED || this.stoppedFor > REVERSE_DELAY)
+
+    if (reversing) {
+      this.speed = Math.max(-REVERSE_SPEED, this.speed - REVERSE_ACCEL * dt)
+    } else if (this.speed < 0) {
+      // Feet down: rolling backwards stops as soon as the brake is let go.
+      this.speed = Math.min(0, this.speed + REVERSE_ACCEL * 3 * dt)
+    } else {
+      const drive = this.grounded ? input.throttle * ACCEL - input.brake * BRAKE : 0
+      this.speed += (drive - this.speed * DRAG) * dt
+      this.speed = Math.min(MAX_SPEED, Math.max(0, this.speed))
+    }
+
+    // Steering fades in with speed so the bike cannot spin on the spot. Pushed
+    // backwards, the turned front wheel swings the bike the other way, and only
+    // slowly. Holding full lock one way builds up; easing off or switching
+    // sides starts again.
+    const fullLock = Math.abs(input.steer) >= FULL_LOCK ? Math.sign(input.steer) : 0
+    this.lockHeld = fullLock !== 0 && Math.sign(this.lockHeld) !== -fullLock ? this.lockHeld + fullLock * dt : 0
+    const ramp = Math.min(1, Math.abs(this.lockHeld) / HOLD_RAMP)
+    const held = ramp * ramp * (3 - 2 * ramp)
+    const turnRate = TURN_RATE + (HELD_TURN_RATE - TURN_RATE) * held
+    const fullSteer = FULL_STEER_SPEED + (HELD_FULL_STEER_SPEED - FULL_STEER_SPEED) * held
+    const maxLean = MAX_LEAN + (HELD_MAX_LEAN - MAX_LEAN) * held
+    const grip = this.speed >= 0
+      ? Math.min(1, this.speed / fullSteer) * (this.grounded ? 1 : AIR_STEER)
+      : -REVERSE_STEER * (-this.speed / REVERSE_SPEED)
+    this.heading -= input.steer * turnRate * grip * dt
+
+    const targetLean = input.steer * maxLean * Math.min(1, Math.max(0, this.speed) / 14)
+    this.lean += (targetLean - this.lean) * Math.min(1, 8 * dt)
+
+    const sin = Math.sin(this.heading)
+    const cos = Math.cos(this.heading)
+    const dx = sin * this.speed * dt
+    const dz = cos * this.speed * dt
+
+    let scrape = 0
+    if (slideRider(this.x, this.y, this.z, dx, dz, this.moved)) {
+      // Keep only the speed that still points where the wall let us go, and
+      // bleed some off for the scrape.
+      const wanted = Math.hypot(dx, dz)
+      const along = wanted > 1e-6 ? (this.moved.x * dx + this.moved.z * dz) / (wanted * wanted) : 0
+      const kept = Math.max(0, Math.min(1, along))
+      scrape = Math.min(1, (Math.abs(this.speed) / 12) * (1 - kept * 0.5))
+      this.speed *= kept * Math.pow(SCRAPE_KEEP, dt)
+    }
+    this.x += this.moved.x
+    this.z += this.moved.z
+
+    // Vertical: follow the ground while it is there, fly when it falls away.
+    const ballisticY = this.y + this.vy * dt - 0.5 * GRAVITY * dt * dt
+    const hit = this.ground
+    surfaceAt(this.x, this.z, this.y + 1.5, hit)
+    let targetPitch
+
+    const wasGrounded = this.grounded
+    const fallSpeed = -this.vy
+    if (hit.y >= ballisticY - STICK) {
+      if (!wasGrounded) this.telemetry.landing = Math.max(this.telemetry.landing, fallSpeed)
+      this.grounded = true
+      this.y = hit.y
+      // Rate of climb of a point sliding over this surface at our speed. Using
+      // the surface normal rather than the change in height means kerbs and
+      // roof edges do not launch us.
+      const slope = -(hit.nx * sin + hit.nz * cos) / Math.max(0.2, hit.ny)
+      this.vy = slope * this.speed
+      targetPitch = Math.atan(slope)
+    } else {
+      this.grounded = false
+      this.y = ballisticY
+      this.vy -= GRAVITY * dt
+      // Nose follows the arc.
+      targetPitch = Math.atan2(this.vy, Math.max(4, this.speed)) * 0.6
+    }
+    this.pitch += (targetPitch - this.pitch) * Math.min(1, 10 * dt)
+    if (this.y < LOST_Y) this.respawn()
+
+    const t = this.telemetry
+    t.speed = this.speed
+    t.throttle = input.throttle
+    t.brake = input.brake
+    t.grounded = this.grounded
+    t.airtime = this.grounded ? 0 : t.airtime + dt
+    t.scrape = scrape
+    t.reversing = this.speed < -STOPPED
+    stepEngine(this.engine, { speed: this.speed, throttle: input.throttle, grounded: this.grounded }, dt)
+
+    // What the model shows: bars turned by the steering, wheels rolling, feet
+    // down when nearly stopped, paddling when backing up.
+    const lock = BAR_LOCK_FAST + (BAR_LOCK_SLOW - BAR_LOCK_FAST) * Math.max(0, 1 - Math.abs(this.speed) / 10)
+    this.bars += (input.steer * lock - this.bars) * Math.min(1, 10 * dt)
+    if (this.grounded) this.wheel += (this.speed / WHEEL_RADIUS) * dt
+    const down = this.grounded && Math.abs(this.speed) < FEET_DOWN_SPEED ? 1 : 0
+    this.feetDown += (down - this.feetDown) * Math.min(1, 6 * dt)
+    if (this.speed < -STOPPED) this.paddle += -this.speed * 5 * dt
+  }
+
+  /** The strongest landing since the last call, then forget it. */
+  takeLanding() {
+    const landing = this.telemetry.landing
+    this.telemetry.landing = 0
+    return landing
+  }
+
+  /** Position the visuals between the last two simulation steps. */
+  render(alpha) {
+    const { pose } = this
+    const mix = (a, b) => a + (b - a) * alpha
+    pose.x = mix(this.prevX, this.x)
+    pose.y = mix(this.prevY, this.y)
+    pose.z = mix(this.prevZ, this.z)
+    pose.heading = mix(this.prevHeading, this.heading)
+    pose.lean = mix(this.prevLean, this.lean)
+
+    this.object.position.set(pose.x, pose.y, pose.z)
+    this.object.rotation.y = pose.heading
+    // Positive rotation about x dips the nose, so pitch-up is negative.
+    this.body.rotation.x = -mix(this.prevPitch, this.pitch)
+    this.body.rotation.z = pose.lean
+    this.model.update(
+      mix(this.prevBars, this.bars),
+      mix(this.prevWheel, this.wheel),
+      mix(this.prevFeetDown, this.feetDown),
+      this.speed < -STOPPED ? this.paddle : null,
+    )
+  }
+
+  savePrevious() {
+    this.prevX = this.x
+    this.prevY = this.y
+    this.prevZ = this.z
+    this.prevHeading = this.heading
+    this.prevLean = this.lean
+    this.prevPitch = this.pitch
+    this.prevBars = this.bars
+    this.prevWheel = this.wheel
+    this.prevFeetDown = this.feetDown
+  }
+}

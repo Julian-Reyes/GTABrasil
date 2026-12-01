@@ -1,8 +1,7 @@
 import { useMemo, useLayoutEffect } from 'react'
 import * as THREE from 'three'
-import { heightAt, coastZ, favelaAt, lagoaE, fbm, sstep, MAP_SIZE, CITY as CITY_GRID, cityCols, cityRows, cityTop, cityFoot, cityPlaza, lagoaShoreDist, LAGOA, JOCKEY } from './terrain.js'
-
-const SEG = 420
+import { coastZ, favelaAt, lagoaE, fbm, sstep, MAP_SIZE, CITY as CITY_GRID, cityCols, cityRows, cityTop, cityFoot, cityPlaza, lagoaShoreDist, LAGOA, JOCKEY } from './terrain.js'
+import { terrainGrid, TERRAIN_SEG as SEG } from './collide.js'
 
 const C = (hex) => new THREE.Color(hex)
 const SAND = C('#ecd6a2'), WET = C('#b9a47a'), SEABED = C('#6f7f6a')
@@ -111,11 +110,9 @@ export default function Terrain() {
     const lake = new Float32Array(pos.count * 2)
     const col = new THREE.Color()
     const tmp = new THREE.Color()
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i)
-      const y = heightAt(x, z)
-      pos.setY(i, y)
-    }
+    // the same heights the rider and camera collide with (see collide.js)
+    const heights = terrainGrid()
+    for (let i = 0; i < pos.count; i++) pos.setY(i, heights[i])
     // slope from grid neighbours
     const W = SEG + 1
     const cell = MAP_SIZE / SEG

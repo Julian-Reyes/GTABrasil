@@ -1,0 +1,128 @@
+import * as THREE from 'three'
+import { rayDistance, solidTopAt } from '../world/collide.js'
+
+// The rider camera, ported from delivery-game (src/bike/chaseCamera.ts). In
+// the two chase views it hangs on a spring arm behind the rider, swinging round
+// with a little lag, and a ray from the rider to the camera shortens the arm
+// before it can pass through a building or dip under a hill. In first person
+// it sits at the rider's eyes, turning and pitching with the bike but kept
+// level through corners. It drives the R3F default camera.
+
+/** The three points of view: far behind, close behind, and through the rider's eyes. */
+export const CAMERA_VIEWS = ['far', 'near', 'first']
+
+const CHASE = {
+  far: { distance: 7.5, height: 3.0, focusHeight: 1.3, lookAhead: 4 },
+  near: { distance: 4.2, height: 2.0, focusHeight: 1.35, lookAhead: 3 },
+}
+/**
+ * First person sits close to the bars, so it needs a nearer near plane. The
+ * far plane stays where App.jsx put it, beyond the sky dome.
+ */
+const NEAR_PLANE = 0.25
+const FIRST_PERSON_NEAR_PLANE = 0.08
+/** A wider view from the saddle, so the mirrors and bars show at the bottom. */
+const FIELD_OF_VIEW = 62
+const FIRST_PERSON_FIELD_OF_VIEW = 75
+/** Closest the camera will be pushed in when something is behind the rider. */
+const MIN_DISTANCE = 1.6
+const WALL_MARGIN = 0.45
+const GROUND_CLEARANCE = 0.6
+
+const dampFactor = (rate, dt) => 1 - Math.exp(-rate * dt)
+
+export class ChaseCamera {
+  constructor(camera) {
+    this.camera = camera
+    this.heading = 0
+    this.y = 0
+    this.arm = CHASE.far.distance
+    this.initialized = false
+    this.view = 'far'
+    this.eyePosition = new THREE.Vector3()
+    this.eyeRotation = new THREE.Quaternion()
+    this.eyeScale = new THREE.Vector3()
+    this.lookTarget = new THREE.Vector3()
+  }
+
+  /** Put the camera's lens back to this view's settings (the title screen changes them). */
+  applyLens() {
+    const first = this.view === 'first'
+    this.camera.near = first ? FIRST_PERSON_NEAR_PLANE : NEAR_PLANE
+    this.camera.fov = first ? FIRST_PERSON_FIELD_OF_VIEW : FIELD_OF_VIEW
+    this.camera.updateProjectionMatrix()
+  }
+
+  setView(view) {
+    if (view === this.view) return
+    this.view = view
+    this.applyLens()
+    this.snap()
+  }
+
+  /** Jump straight to the resting position, e.g. after a respawn. */
+  snap() {
+    this.initialized = false
+  }
+
+  /** Follow the rider. `eye` is the rider's eye anchor, used in first person. */
+  update(dt, pose, eye) {
+    const camera = this.camera
+    camera.up.set(0, 1, 0)
+    if (this.view === 'first') {
+      // From the rider's eyes, but with the head held level the way riders do:
+      // follow where the bike points and its pitch, not its lean into the corner.
+      eye.updateWorldMatrix(true, false)
+      eye.matrixWorld.decompose(this.eyePosition, this.eyeRotation, this.eyeScale)
+      this.lookTarget.set(0, 0, -1).applyQuaternion(this.eyeRotation).add(this.eyePosition)
+      camera.position.copy(this.eyePosition)
+      camera.lookAt(this.lookTarget)
+      return
+    }
+    const { distance, height, focusHeight, lookAhead } = CHASE[this.view]
+    if (!this.initialized) {
+      this.heading = pose.heading
+      this.y = pose.y
+      this.arm = distance
+      this.initialized = true
+    }
+
+    // Shortest way round to the rider's heading.
+    const turn = Math.atan2(Math.sin(pose.heading - this.heading), Math.cos(pose.heading - this.heading))
+    this.heading += turn * dampFactor(5, dt)
+    this.y += (pose.y - this.y) * dampFactor(9, dt)
+
+    const focusX = pose.x
+    const focusY = this.y + focusHeight
+    const focusZ = pose.z
+
+    // Unit vector from the focus point back to where the camera wants to be.
+    const backX = -Math.sin(this.heading) * distance
+    const backY = height - focusHeight
+    const backZ = -Math.cos(this.heading) * distance
+    const length = Math.hypot(backX, backY, backZ)
+    const dirX = backX / length
+    const dirY = backY / length
+    const dirZ = backZ / length
+
+    const clear = rayDistance(focusX, focusY, focusZ, dirX, dirY, dirZ, length)
+    const allowed = Math.max(MIN_DISTANCE, clear - WALL_MARGIN)
+    // Pull in at once so the wall never shows through; ease back out.
+    this.arm = allowed < this.arm ? allowed : this.arm + (allowed - this.arm) * dampFactor(3, dt)
+    const arm = Math.min(this.arm, length)
+
+    let cameraY = focusY + dirY * arm
+    const cameraX = focusX + dirX * arm
+    const cameraZ = focusZ + dirZ * arm
+    // Never let a hill crest or a roof come between the camera and the ground under it.
+    const top = solidTopAt(cameraX, cameraZ)
+    if (cameraY < top + GROUND_CLEARANCE) cameraY = Math.min(top + GROUND_CLEARANCE, cameraY + 3 + GROUND_CLEARANCE)
+
+    camera.position.set(cameraX, cameraY, cameraZ)
+    camera.lookAt(
+      pose.x + Math.sin(pose.heading) * lookAhead,
+      this.y + focusHeight - 0.1,
+      pose.z + Math.cos(pose.heading) * lookAhead,
+    )
+  }
+}

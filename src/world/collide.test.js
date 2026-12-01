@@ -1,0 +1,61 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { terrainAt, slideRider, surfaceAt, addSolid, resetSolids, rayDistance, TERRAIN_SEG } from './collide.js'
+import { heightAt, coastZ, MAP_SIZE, HALF } from './terrain.js'
+
+const CELL = MAP_SIZE / TERRAIN_SEG
+
+test('the collision ground matches heightAt at mesh vertices and is planar between them', () => {
+  for (const [ix, iz] of [[200, 200], [230, 190], [100, 250]]) {
+    const x = ix * CELL - HALF, z = iz * CELL - HALF
+    assert.ok(Math.abs(terrainAt(x, z) - heightAt(x, z)) < 1e-3)
+  }
+  // midpoint of a cell edge is the mean of its two vertices
+  const x0 = 210 * CELL - HALF, z0 = 205 * CELL - HALF
+  const mid = terrainAt(x0 + CELL / 2, z0)
+  assert.ok(Math.abs(mid - (heightAt(x0, z0) + heightAt(x0 + CELL, z0)) / 2) < 1e-3)
+})
+
+test('the sea is a wall: riding south off the beach stops at the water', () => {
+  resetSolids()
+  const x = 300
+  let z = coastZ(x) - 30 // on the sand
+  const out = { x: 0, z: 0 }
+  const ground = {}
+  for (let i = 0; i < 400; i++) {
+    const y = surfaceAt(x, z, 100, ground)
+    slideRider(x, y, z, 0, 0.4, out)
+    z += out.z
+  }
+  assert.ok(terrainAt(x, z) > 0.5, 'stayed on dry land')
+  assert.ok(z > coastZ(x) - 30, 'got down the beach')
+})
+
+test('walls push the rider out and let it slide along them', () => {
+  resetSolids()
+  addSolid(0, 10, 10, 4, 0, 50) // a wall across the path, faces at z = 8 and z = 12
+  const out = { x: 0, z: 0 }
+  let x = 0, z = 5
+  const y = 1000 // well above any terrain, so only the box matters
+  for (let i = 0; i < 50; i++) {
+    slideRider(x, y - 1000 + terrainAt(x, z), z, 0.1, 0.3, out)
+    x += out.x
+    z += out.z
+  }
+  assert.ok(z < 8 - 0.4, 'never entered the wall')
+  assert.ok(x > 1, 'slid sideways along it')
+  resetSolids()
+})
+
+test('roofs can be stood on, and walls block camera rays', () => {
+  resetSolids()
+  const t = terrainAt(40, 40)
+  addSolid(40, 40, 6, 6, 0.4, t + 5)
+  const g = {}
+  assert.equal(surfaceAt(40, 40, t + 6, g), t + 5)
+  assert.equal(g.roof, true)
+  assert.ok(surfaceAt(40, 40, t + 1, g) < t + 1, 'a roof above reach is not ground')
+  const d = rayDistance(30, t + 2, 40, 1, 0, 0, 20)
+  assert.ok(d > 5 && d < 8)
+  resetSolids()
+})

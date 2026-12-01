@@ -6,12 +6,13 @@ import { game } from './game.js'
 
 // The sun never moves and every shadow caster is static, so the shadow map is
 // only re-rendered when the area it covers has to shift: once on the title
-// screen, and every REDRAW_DIST metres of flight. The flight frustum is padded
-// by that distance so coverage around the plane never drops below ~450 m.
+// screen, and every REDRAW_DIST metres of riding. The frustum is padded by
+// that distance so coverage around the rider never drops below ~450 m (the
+// sun is low, so towers throw long shadows across the streets).
 // Moving objects don't cast into it (they would freeze between redraws); the
-// plane gets a cheap blob shadow instead (see Plane.jsx).
+// bike gets a cheap blob shadow instead (see Bike.jsx).
 const TITLE_SIZE = 2200
-const FLIGHT_SIZE = 520
+const RIDE_SIZE = 520
 const REDRAW_DIST = 64
 const SUN_DISTANCE = 1500
 const TITLE_FOCUS = new THREE.Vector3(0, 0, -300)
@@ -50,7 +51,7 @@ export default function Lights({ shadowMapSize = 2048 }) {
   useFrame(() => {
     const title = game.phase === 'title'
     const focus = title ? TITLE_FOCUS : game.pos
-    const size = title ? TITLE_SIZE : FLIGHT_SIZE
+    const size = title ? TITLE_SIZE : RIDE_SIZE
     const s = sun.current
     const cam = s.shadow.camera
     const resized = cam.right !== size

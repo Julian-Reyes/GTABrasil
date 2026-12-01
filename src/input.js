@@ -1,23 +1,20 @@
-// Shared analog input; keyboard input stays independent for hybrid devices.
-export const touchInput = { pitch: 0, roll: 0, boost: false, brake: false }
+// Shared touch input; keyboard input stays independent for hybrid devices.
+// steer: -1 (left) .. 1 (right); throttle and brake are held buttons.
+export const touchInput = { steer: 0, throttle: false, brake: false }
 
 export function resetTouchInput() {
-  touchInput.pitch = 0
-  touchInput.roll = 0
-  touchInput.boost = false
+  touchInput.steer = 0
+  touchInput.throttle = false
   touchInput.brake = false
 }
 
-export function stickAxes(dx, dy, radius) {
-  const distance = Math.hypot(dx, dy)
-  const travel = Math.min(distance / radius, 1)
-  // Gentle near the centre; full travel gives 70% of keyboard steering.
-  const strength = 0.7 * Math.max(0, (travel - 0.16) / 0.84) ** 1.5
+// Steering stick: only sideways travel counts. Gentle near the centre, and
+// full travel reaches full lock, which the bike needs for its tightest turns.
+export function stickSteer(dx, radius) {
+  const travel = Math.min(Math.abs(dx) / radius, 1)
+  const strength = Math.max(0, (travel - 0.12) / 0.88) ** 1.3
   return {
-    // Drag down to pull up, matching S; drag left to bank left.
-    pitch: distance ? dy / distance * strength : 0,
-    roll: distance ? -dx / distance * strength : 0,
-    x: distance ? dx / distance * travel * radius : 0,
-    y: distance ? dy / distance * travel * radius : 0,
+    steer: Math.sign(dx) * strength,
+    x: Math.sign(dx) * travel * radius,
   }
 }

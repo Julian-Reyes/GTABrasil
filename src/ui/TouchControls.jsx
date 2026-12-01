@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
-import { touchInput, resetTouchInput, stickAxes } from '../input.js'
+import { touchInput, resetTouchInput, stickSteer } from '../input.js'
 
-function HoldButton({ action, children }) {
+function HoldButton({ action, label, children }) {
   const pointer = useRef(null)
   const ref = useRef()
 
@@ -26,7 +26,7 @@ function HoldButton({ action, children }) {
   }, [])
 
   return (
-    <button ref={ref} className={`touch-action ${action}`} aria-label={`Hold to ${action}`}
+    <button ref={ref} className={`touch-action ${action}`} aria-label={label}
       onPointerDown={(e) => {
         if (pointer.current !== null || e.button !== 0) return
         e.preventDefault()
@@ -51,7 +51,7 @@ export default function TouchControls() {
   const release = (e) => {
     if (e && e.pointerId !== pointer.current) return
     pointer.current = null
-    touchInput.pitch = touchInput.roll = 0
+    touchInput.steer = 0
     if (knob.current) knob.current.style.transform = 'translate(0px, 0px)'
     stick.current?.classList.remove('held')
   }
@@ -73,16 +73,15 @@ export default function TouchControls() {
   const move = (e) => {
     if (pointer.current !== e.pointerId) return
     const rect = stick.current.getBoundingClientRect()
-    const axes = stickAxes(e.clientX - origin.current.x, e.clientY - origin.current.y, rect.width * 0.34)
-    touchInput.pitch = axes.pitch
-    touchInput.roll = axes.roll
-    knob.current.style.transform = `translate(${axes.x}px, ${axes.y}px)`
+    const axes = stickSteer(e.clientX - origin.current.x, rect.width * 0.34)
+    touchInput.steer = axes.steer
+    knob.current.style.transform = `translate(${axes.x}px, 0px)`
   }
 
   return (
     <div className="touch-controls">
       <div className="stick-area">
-        <div ref={stick} className="touch-stick" role="group" aria-label="Flight stick: drag down to climb, up to dive, left or right to bank"
+        <div ref={stick} className="touch-stick" role="group" aria-label="Steering: drag left or right to steer"
           onPointerDown={(e) => {
             if (pointer.current !== null || e.button !== 0) return
             e.preventDefault()
@@ -97,11 +96,11 @@ export default function TouchControls() {
           onContextMenu={(e) => e.preventDefault()}>
           <div ref={knob} className="stick-knob" />
         </div>
-        <span className="stick-hint">↓ climb · ↑ dive · ← → bank</span>
+        <span className="stick-hint">← → steer</span>
       </div>
       <div className="touch-actions">
-        <HoldButton action="boost">Boost</HoldButton>
-        <HoldButton action="brake">Brake</HoldButton>
+        <HoldButton action="throttle" label="Hold to accelerate">Gas</HoldButton>
+        <HoldButton action="brake" label="Hold to brake; hold when stopped to back up">Brake</HoldButton>
       </div>
     </div>
   )

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Canvas, useThree } from '@react-three/fiber'
 import { PerformanceMonitor } from '@react-three/drei'
 import { EffectComposer, Bloom, Vignette, ToneMapping, SMAA } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
@@ -8,17 +8,10 @@ import Terrain from './world/Terrain.jsx'
 import Water from './world/Water.jsx'
 import Sky from './world/Sky.jsx'
 import City from './world/City.jsx'
-import Plane from './Plane.jsx'
-import Rings from './Rings.jsx'
+import Bike from './Bike.jsx'
 import Lights from './Lights.jsx'
 import HUD from './ui/HUD.jsx'
-import { updateAudio } from './audio.js'
 import { QUALITY_LEVELS, AUTO_START, AUTO_FALLBACK, loadQuality, saveQuality } from './quality.js'
-
-function AudioTick() {
-  useFrame(() => updateAudio())
-  return null
-}
 
 function MobileCamera() {
   const { camera, size } = useThree()
@@ -108,9 +101,7 @@ export default function App() {
         <Terrain />
         <Water />
         <City />
-        <Rings />
-        <Plane />
-        <AudioTick />
+        <Bike />
         <EffectComposer ref={composer} multisampling={0} disableNormalPass>
           <Bloom mipmapBlur intensity={0.7} luminanceThreshold={0.85} luminanceSmoothing={0.2} />
           <Vignette offset={0.25} darkness={0.55} />
