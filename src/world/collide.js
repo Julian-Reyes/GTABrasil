@@ -11,6 +11,7 @@
 // down into the ground, so each is a column from below the terrain up to its
 // roof. A roof can be ridden on; a wall pushes the rider's circle back out.
 import { heightAt, coastZ, MAP_SIZE, HALF } from './terrain.js'
+import { BIKE_SCALE } from '../bike/tuning.js'
 
 export const TERRAIN_SEG = 420
 const W = TERRAIN_SEG + 1
@@ -177,7 +178,7 @@ export function isPaved(x, z, onRoof) {
 // ---- moving the rider ---------------------------------------------------------
 
 /** Rider collision circle radius, metres. */
-export const RIDER_RADIUS = 0.45
+export const RIDER_RADIUS = 0.45 * BIKE_SCALE
 /** A roof this little above the wheels can be ridden straight onto. */
 const STEP_UP = 0.35
 /** Terrain up to this far above the rider still catches it (landing on an upslope). */
@@ -272,6 +273,23 @@ function tryMove(x, y, z, tx, tz) {
  * movement that was possible into `out` and returns true if something was hit.
  */
 export function slideRider(x, y, z, dx, dz, out) {
+  // A step longer than the circle's radius could jump right over a thin pole
+  // (and the bike covers ~0.47 m a step at top speed), so split long moves.
+  const len = Math.hypot(dx, dz)
+  const parts = Math.max(1, Math.ceil(len / (RIDER_RADIUS * 0.75)))
+  if (parts === 1) return slideOnce(x, y, z, dx, dz, out)
+  let hit = false, mx = 0, mz = 0
+  for (let i = 0; i < parts; i++) {
+    hit = slideOnce(x + mx, y, z + mz, dx / parts, dz / parts, out) || hit
+    mx += out.x
+    mz += out.z
+  }
+  out.x = mx
+  out.z = mz
+  return hit
+}
+
+function slideOnce(x, y, z, dx, dz, out) {
   if (tryMove(x, y, z, x + dx, z + dz)) {
     out.x = P.x - x
     out.z = P.z - z

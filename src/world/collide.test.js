@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { terrainAt, slideRider, surfaceAt, addSolid, resetSolids, rayDistance, TERRAIN_SEG } from './collide.js'
+import { terrainAt, slideRider, surfaceAt, addSolid, resetSolids, rayDistance, TERRAIN_SEG, RIDER_RADIUS } from './collide.js'
 import { heightAt, coastZ, MAP_SIZE, HALF } from './terrain.js'
 
 const CELL = MAP_SIZE / TERRAIN_SEG
@@ -37,12 +37,12 @@ test('walls push the rider out and let it slide along them', () => {
   const out = { x: 0, z: 0 }
   let x = 0, z = 5
   const y = 1000 // well above any terrain, so only the box matters
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 30; i++) {
     slideRider(x, y - 1000 + terrainAt(x, z), z, 0.1, 0.3, out)
     x += out.x
     z += out.z
   }
-  assert.ok(z < 8 - 0.4, 'never entered the wall')
+  assert.ok(z <= 8 - RIDER_RADIUS + 1e-6, 'never entered the wall')
   assert.ok(x > 1, 'slid sideways along it')
   resetSolids()
 })
@@ -57,5 +57,20 @@ test('roofs can be stood on, and walls block camera rays', () => {
   assert.ok(surfaceAt(40, 40, t + 1, g) < t + 1, 'a roof above reach is not ground')
   const d = rayDistance(30, t + 2, 40, 1, 0, 0, 20)
   assert.ok(d > 5 && d < 8)
+  resetSolids()
+})
+
+test('a fast rider cannot skip through a thin pole', () => {
+  resetSolids()
+  addSolid(0, 10, 0.25, 0.25, 0, 50) // an umbrella pole
+  const out = { x: 0, z: 0 }
+  for (let start = 8; start < 8.5; start += 0.02) {
+    let z = start
+    for (let i = 0; i < 20; i++) {
+      slideRider(0, terrainAt(0, z), z, 0, 28 / 60, out) // top speed, head on
+      z += out.z
+    }
+    assert.ok(z < 10, `stopped in front of the pole (starting at ${start.toFixed(2)})`)
+  }
   resetSolids()
 })

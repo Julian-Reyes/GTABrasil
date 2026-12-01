@@ -6,6 +6,7 @@ import { touchInput } from './input.js'
 import { Rider } from './bike/rider.js'
 import { ChaseCamera } from './bike/chaseCamera.js'
 import { bikeAudio } from './bike/bikeAudio.js'
+import { BIKE_SCALE } from './bike/tuning.js'
 import { isPaved } from './world/collide.js'
 import { landmarkAt } from './world/terrain.js'
 import { SUN_DIR } from './world/env.js'
@@ -28,8 +29,8 @@ const sn = new THREE.Vector3()
 const sx = new THREE.Vector3()
 const sy = new THREE.Vector3()
 const sm = new THREE.Matrix4()
-const SHADOW_LENGTH = 4.2
-const SHADOW_WIDTH = 1.3
+const SHADOW_LENGTH = 4.2 * BIKE_SCALE
+const SHADOW_WIDTH = 1.3 * BIKE_SCALE
 const shadowVert = /* glsl */ `
   varying vec2 vUv;
   void main() {

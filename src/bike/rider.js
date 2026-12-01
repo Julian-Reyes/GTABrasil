@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { BikeModel } from './bikeModel.js'
 import { createEngine, stepEngine } from './engine.js'
-import { RIDE } from './tuning.js'
+import { RIDE, BIKE_SCALE } from './tuning.js'
 import { slideRider, surfaceAt, terrainAt } from '../world/collide.js'
 
 // The rider's handling, ported from delivery-game (src/bike/rider.ts): arcade
@@ -50,6 +50,7 @@ export class Rider {
 
     this.body = new THREE.Group()
     this.model = new BikeModel()
+    this.model.object.scale.setScalar(BIKE_SCALE)
     this.body.add(this.model.object)
     this.body.rotation.order = 'YXZ'
     this.object.add(this.body)
@@ -203,7 +204,7 @@ export class Rider {
     // down when nearly stopped, paddling when backing up.
     const lock = BAR_LOCK_FAST + (BAR_LOCK_SLOW - BAR_LOCK_FAST) * Math.max(0, 1 - Math.abs(this.speed) / 10)
     this.bars += (input.steer * lock - this.bars) * Math.min(1, 10 * dt)
-    if (this.grounded) this.wheel += (this.speed / WHEEL_RADIUS) * dt
+    if (this.grounded) this.wheel += (this.speed / (WHEEL_RADIUS * BIKE_SCALE)) * dt
     const down = this.grounded && Math.abs(this.speed) < FEET_DOWN_SPEED ? 1 : 0
     this.feetDown += (down - this.feetDown) * Math.min(1, 6 * dt)
     if (this.speed < -STOPPED) this.paddle += -this.speed * 5 * dt

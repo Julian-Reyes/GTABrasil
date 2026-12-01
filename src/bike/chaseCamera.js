@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { rayDistance, solidTopAt } from '../world/collide.js'
+import { BIKE_SCALE as S } from './tuning.js'
 
 // The rider camera, ported from delivery-game (src/bike/chaseCamera.ts). In
 // the two chase views it hangs on a spring arm behind the rider, swinging round
@@ -12,8 +13,8 @@ import { rayDistance, solidTopAt } from '../world/collide.js'
 export const CAMERA_VIEWS = ['far', 'near', 'first']
 
 const CHASE = {
-  far: { distance: 7.5, height: 3.0, focusHeight: 1.3, lookAhead: 4 },
-  near: { distance: 4.2, height: 2.0, focusHeight: 1.35, lookAhead: 3 },
+  far: { distance: 7.5 * S, height: 3.0 * S, focusHeight: 1.3 * S, lookAhead: 4 * S },
+  near: { distance: 4.2 * S, height: 2.0 * S, focusHeight: 1.35 * S, lookAhead: 3 * S },
 }
 /**
  * First person sits close to the bars, so it needs a nearer near plane. The
@@ -25,7 +26,7 @@ const FIRST_PERSON_NEAR_PLANE = 0.08
 const FIELD_OF_VIEW = 62
 const FIRST_PERSON_FIELD_OF_VIEW = 75
 /** Closest the camera will be pushed in when something is behind the rider. */
-const MIN_DISTANCE = 1.6
+const MIN_DISTANCE = 1.6 * S
 const WALL_MARGIN = 0.45
 const GROUND_CLEARANCE = 0.6
 
