@@ -44,7 +44,7 @@ export const GROUND_INSET = 0.4
 export const SHOP_OPENING = 2.75
 
 /** Shop kinds: what a shopfront and the room behind it look like (buildingMeshes.js). */
-export const SHOP_KIND = { bar: 0, bakery: 1, pharmacy: 2, grocer: 3, store: 4, fashion: 5, salon: 6 }
+export const SHOP_KIND = { bar: 0, bakery: 1, pharmacy: 2, grocer: 3, store: 4, fashion: 5, salon: 6, lobby: 7, garage: 8 }
 /**
  * The shop names on the sign atlas, in slot order, and the kind of shop each
  * is, so a PADARIA really is a bakery. Invented, generic names; none is a
@@ -62,6 +62,24 @@ export const SHOPS = [
 ]
 /** Number of shop signs in the sign atlas (buildingMeshes.js paints them). */
 export const SIGN_COUNT = SHOPS.length
+/**
+ * Building names for the metal letters over apartment entrances, the way
+ * Copacabana's buildings each carry one. Invented and generic, like the shop
+ * names. The last slot of the name atlas is the GARAGEM sign.
+ */
+export const BUILDING_NAMES = [
+  'EDIFÍCIO ATLÂNTICO', 'EDIFÍCIO SOLAR DO MAR', 'EDIFÍCIO GUANABARA', 'EDIFÍCIO MARAJOARA',
+  'EDIFÍCIO ITAPUÃ', 'EDIFÍCIO JANAÍNA', 'EDIFÍCIO TAMOIO', 'EDIFÍCIO PRAIA AZUL',
+  'EDIFÍCIO SÃO JORGE', 'EDIFÍCIO VILA RICA', 'EDIFÍCIO IPÊ AMARELO', 'EDIFÍCIO ESTRELA DO MAR',
+  'EDIFÍCIO PORTO BELO', 'EDIFÍCIO MARIA LUÍSA', 'EDIFÍCIO BELA VISTA', 'EDIFÍCIO ARAGUAIA',
+  'EDIFÍCIO CORAL', 'EDIFÍCIO IRACEMA', 'EDIFÍCIO SOL NASCENTE', 'EDIFÍCIO MIRANTE',
+  'EDIFÍCIO CAIÇARA', 'EDIFÍCIO ÂNCORA', 'ED. VENTO SUL', 'ED. JACARANDÁ',
+  'ED. CONCHA AZUL', 'ED. PALMEIRAS', 'ED. ONDA BRANCA', 'ED. PEDRA DO SOL',
+  'ED. RECANTO', 'ED. MAR AZUL', 'ED. GAIVOTA',
+]
+export const GARAGE_SLOT = BUILDING_NAMES.length
+export const NAME_COUNT = BUILDING_NAMES.length + 1
+
 /** Ground-floor wall finishes: paint, polished granite, beige stone, white tile. */
 export const CLADDING = { paint: 0, granite: 1, stone: 2, tile: 3 }
 
@@ -84,6 +102,11 @@ const AC_UNIT = 0xdedbd2
 const DARK = 0x2b2b2b
 const ROOF_TILE = 0xb4532a
 const PLANTER = 0x3d7d33
+const LOBBY_FRAME = [0x6b4a2f, 0x1c1c1c, 0xb8bcc0]
+const LETTERS = [0xc9a646, 0xc9a646, 0xb8902f, 0x161616, 0x161616, 0xc0c4c8] // mostly brass and black: they read against pale and dark walls alike
+const FENCE = [0x161616, 0xe8e8e8, 0x1f3d2b]
+const BUSH = [0x2f6b2c, 0x3d7d33, 0x4c8a3a, 0x2a5f2f]
+const PLANTER_BOX = [0x8a857c, 0x5a5550, 0xb0a898]
 
 /**
  * What each neighbourhood builds. `mix` is the chance of each street style,
@@ -325,12 +348,88 @@ export function shopBays(width) {
  * Everything that sticks out of the buildings, as instance lists for
  * buildingMeshes.js. Each item is { x, y, z, sx, sy, sz, ry?, c } like City.jsx's
  * makeInstanced(); signs also carry `slot`, awnings `stripes`, and storefronts
- * `kind` (SHOP_KIND), `closed`, `depth` (of the room behind) and `seed`.
+ * `kind` (SHOP_KIND), `closed`, `depth` (of the room behind) and `seed`; names
+ * (building names, GARAGEM) carry `slot`, fences `gate`. `solids` are what the
+ * rider collides with besides the buildings: fences and planters.
  */
 export function planDetails(buildings) {
-  const out = { slabs: [], rails: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [], roofs: [], penthouses: [] }
+  const out = { slabs: [], rails: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [], names: [], fences: [], bushes: [], solids: [], roofs: [], penthouses: [] }
   for (const b of buildings) detailBuilding(out, b)
   return out
+}
+
+/**
+ * An apartment building's way in, Rio style: a glazed lobby (the storefront
+ * shader draws the room behind it: marble, the doorman's desk, the lifts), a
+ * concrete canopy with the building's name in metal letters above it, often
+ * a garage at one end, and often an iron fence with a gate and planters.
+ */
+function entrance(out, rnd, b, main) {
+  const gf = faceFrame({ ...b, ...b.groundBox }, main)
+  const GW = gf.width
+  const ry = Math.atan2(main.nx, main.nz)
+  const depth = (main.nx ? b.groundBox.sx : b.groundBox.sz) - 1
+  const garage = GW >= 10.5 && rnd() < 0.7
+  const side = rnd() < 0.5 ? -1 : 1
+  const GARAGE_W = 3.2
+  let a = -GW / 2 + 0.35, z = GW / 2 - 0.35
+  if (garage) {
+    if (side < 0) a += GARAGE_W + 0.5
+    else z -= GARAGE_W + 0.5
+  }
+  const lobbyW = z - a
+  const mid = (a + z) / 2
+  const at = (along, outward, y) => faceBox(gf, main, along, outward, y, 0, 0, 0, 0)
+
+  // the lobby's glass front, and the canopy and name over the door
+  const lobby = at(mid, 0.012, b.floorY + 1.45)
+  out.storefronts.push({ x: lobby.x, y: lobby.y, z: lobby.z, sx: lobbyW, sy: 2.9, sz: 1, ry, c: pick(rnd, LOBBY_FRAME), kind: SHOP_KIND.lobby, closed: false, depth: Math.min(5, depth), seed: rnd(), slot: -1 })
+  const canopyW = Math.min(lobbyW, 3.6) + 0.4
+  out.slabs.push(faceBox(gf, main, mid, 0.65, b.floorY + 2.95, canopyW, 0.15, 1.3, MARQUISE))
+  // the name stands in metal letters along the canopy's front edge, where it
+  // shows from the street (on the wall above, the canopy would hide it)
+  const nameW = Math.min(canopyW - 0.3, 3.1)
+  const name = at(mid, 1.27, b.floorY + 3.1 + nameW / 24)
+  out.names.push({ x: name.x, y: name.y, z: name.z, sx: nameW, sy: nameW / 12, sz: 1, ry, c: pick(rnd, LETTERS), slot: Math.floor(rnd() * BUILDING_NAMES.length) })
+
+  if (garage) {
+    const g = side * (GW / 2 - 0.35 - GARAGE_W / 2)
+    const front = at(g, 0.012, b.floorY + 1.2)
+    out.storefronts.push({ x: front.x, y: front.y, z: front.z, sx: GARAGE_W, sy: 2.4, sz: 1, ry, c: pick(rnd, FENCE), kind: SHOP_KIND.garage, closed: false, depth: Math.min(6, depth), seed: rnd(), slot: -1 })
+    const sign = at(g, 0.02, b.floorY + 2.62)
+    out.names.push({ x: sign.x, y: sign.y, z: sign.z, sx: 2.4, sy: 0.2, sz: 1, ry, c: 0xf7c600, slot: GARAGE_SLOT })
+  }
+
+  // planters either side of the door, with shrubs
+  const fence = b.fence
+  if (fence || rnd() < 0.6) {
+    const box = pick(rnd, PLANTER_BOX)
+    for (const end of [a + 0.75, z - 0.75]) {
+      const p = faceBox(gf, main, end, 0.3, b.floorY, 1.1, 0.55, 0.5, box)
+      out.fixtures.push(p)
+      out.solids.push({ x: p.x, z: p.z, sx: p.sx, sz: p.sz, top: b.floorY + 0.55 })
+      for (let k = 0; k < 2; k++) {
+        const r = 0.3 + rnd() * 0.2
+        const q = faceBox(gf, main, end + (k - 0.5) * 0.5, 0.3, b.floorY + 0.55 + r * 0.6, 0, 0, 0, 0)
+        out.bushes.push({ x: q.x, y: q.y, z: q.z, sx: r, sy: r * 1.2, sz: r, ry: rnd() * 6, c: pick(rnd, BUSH) })
+      }
+    }
+  }
+  // the iron fence: a front with a gate in the middle, and short returns to the wall
+  if (fence) {
+    const OUT = 1.0
+    const colour = pick(rnd, FENCE)
+    const front = at(mid, OUT, b.floorY + 1.0)
+    out.fences.push({ x: front.x, y: front.y, z: front.z, sx: lobbyW, sy: 2.0, sz: 1, ry, c: colour, gate: 1 })
+    const line = faceBox(gf, main, mid, OUT, 0, lobbyW, 0, 0.1, 0)
+    out.solids.push({ x: line.x, z: line.z, sx: line.sx, sz: line.sz, top: b.floorY + 2 })
+    for (const end of [a, z]) {
+      const ret = at(end, OUT / 2, b.floorY + 1.0)
+      out.fences.push({ x: ret.x, y: ret.y, z: ret.z, sx: OUT, sy: 2.0, sz: 1, ry: ry + Math.PI / 2, c: colour, gate: 0 })
+      const l = faceBox(gf, main, end, OUT / 2, 0, 0.1, 0, OUT, 0)
+      out.solids.push({ x: l.x, z: l.z, sx: l.sx, sz: l.sz, top: b.floorY + 2 })
+    }
+  }
 }
 
 function detailBuilding(out, b) {
@@ -404,6 +503,8 @@ function detailBuilding(out, b) {
       }
     }
   }
+
+  if (b.ground === GROUND.lobby) entrance(out, rnd, b, main)
 
   // roofs
   const inner = { x: b.x - b.nx * 1.5, z: b.z - b.nz * 1.5 } // keep rooftop kit back from the street

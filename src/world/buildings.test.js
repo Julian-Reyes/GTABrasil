@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { planCity, planDetails, BUILD_HALF, GROUND_FLOOR, UPPER_FLOOR, PARAPET, FACES, districtAt, SHOPS, SHOP_KIND, GROUND_INSET } from './buildings.js'
+import { planCity, planDetails, BUILD_HALF, GROUND_FLOOR, UPPER_FLOOR, PARAPET, FACES, districtAt, SHOPS, SHOP_KIND, GROUND_INSET, BUILDING_NAMES, GARAGE_SLOT } from './buildings.js'
 import { CITY, cityCols } from './terrain.js'
 
 const plan = planCity()
@@ -70,13 +70,16 @@ test('balconies run up every storey of the front, above the ground floor', () =>
   const { slabs } = planDetails(plan.buildings.slice(0, 400))
   const withBalconies = plan.buildings.slice(0, 400).filter((b) => b.balcony)
   const marquises = plan.buildings.slice(0, 400).filter((b) => b.marquise)
-  const expected = withBalconies.reduce((n, b) => n + b.floors - 1, 0) + marquises.length
+  const canopies = plan.buildings.slice(0, 400).filter((b) => b.ground === 0) // one over every lobby door
+  const expected = withBalconies.reduce((n, b) => n + b.floors - 1, 0) + marquises.length + canopies.length
   assert.equal(slabs.length, expected)
 })
 
 test('shops get a storefront in every bay, of the kind their sign says', () => {
   const sample = plan.buildings.slice(0, 600)
-  const { storefronts, signs } = planDetails(sample)
+  const d = planDetails(sample)
+  const storefronts = d.storefronts.filter((s) => s.kind < SHOP_KIND.lobby)
+  const signs = d.signs
   assert.ok(storefronts.length > 100)
   for (const s of storefronts) {
     assert.equal(s.kind, SHOP_KIND[SHOPS[s.slot][1]])
@@ -97,4 +100,19 @@ test('shopping streets set the ground floor back under the floors above', () => 
     assert.ok(Math.abs(b.sx - b.groundBox.sx - xs * GROUND_INSET) < 1e-9)
     assert.ok(Math.abs(b.sz - b.groundBox.sz - zs * GROUND_INSET) < 1e-9)
   }
+})
+
+test('apartment lobbies get a glazed entrance with a name, and fences you cannot ride through', () => {
+  const sample = plan.buildings.slice(0, 800)
+  const lobbies = sample.filter((b) => b.ground === 0)
+  const d = planDetails(sample)
+  assert.equal(d.storefronts.filter((s) => s.kind === SHOP_KIND.lobby).length, lobbies.length)
+  const names = d.names.filter((n) => n.slot !== GARAGE_SLOT)
+  assert.equal(names.length, lobbies.length, 'every lobby carries its building name')
+  for (const n of names) assert.ok(n.slot >= 0 && n.slot < BUILDING_NAMES.length)
+  const garages = d.storefronts.filter((s) => s.kind === SHOP_KIND.garage)
+  assert.equal(d.names.filter((n) => n.slot === GARAGE_SLOT).length, garages.length, 'every garage is signed')
+  const fenced = lobbies.filter((b) => b.fence).length
+  assert.equal(d.fences.filter((f) => f.gate).length, fenced)
+  assert.ok(d.solids.length >= fenced * 3, 'each fence is solid: a front and two returns')
 })

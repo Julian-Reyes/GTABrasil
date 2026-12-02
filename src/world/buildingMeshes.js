@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { SUN_DIR, SUN_COLOR, FOG_COLOR } from './env.js'
 import { makeInstanced } from './instancing.js'
-import { planDetails, SIGN_COUNT, SHOPS, SHUTTER as SHUTTER_HEX, GROUND_FLOOR, UPPER_FLOOR, STYLE } from './buildings.js'
+import { planDetails, SIGN_COUNT, SHOPS, SHUTTER as SHUTTER_HEX, BUILDING_NAMES, NAME_COUNT, GARAGE_SLOT, GROUND_FLOOR, UPPER_FLOOR, STYLE } from './buildings.js'
 
 // Draws the planned buildings (buildings.js). Each building is one instanced
 // box whose facade is drawn in the fragment shader from a few numbers per
@@ -52,9 +52,7 @@ const FACADE = /* glsl */ `
     float aa = px * 0.75;
     float fade = smoothstep(0.1, 0.3, px); // small detail fades to its average tone with distance
     float fs = fract(vSeed * 7.31 + bit * 0.137);
-    float flags = mod(vMore.w, 4.0);
-    float shutters = mod(flags, 2.0);
-    float fence = step(1.5, flags);
+    float shutters = mod(mod(vMore.w, 4.0), 2.0);
     vec3 clad = cladding(floor(vMore.w / 4.0 + 0.01), wall, u, h, px); // ground-floor wall finish
 
     if (vMore.z > 0.5) {
@@ -89,19 +87,9 @@ const FACADE = /* glsl */ `
     } else if (h < ${GROUND_FLOOR.toFixed(1)}) {
       // ---- ground floor ----
       if (groundKind < 0.5) {
-        // apartment lobby: recessed behind columns, glazed entrance, often an iron fence
-        float rec = boxMask(vec2(u, h), vec2(0.3, -1.0), vec2(W - 0.3, 2.9), aa);
-        float nc = max(2.0, floor(W / 3.6 + 0.5));
-        float cs = (W - 0.6) / nc;
-        float cq = (u - 0.3) / cs;
-        float cd = abs(cq - floor(cq + 0.5)) * cs;
-        float column = 1.0 - smoothstep(0.22, 0.22 + aa, cd);
-        float door = boxMask(vec2(abs(u - 0.5 * W), h), vec2(-1.0, 0.0), vec2(0.9, 2.5), aa);
-        vec3 lobby = mix(vec3(0.05, 0.055, 0.06), vec3(0.09, 0.15, 0.19), door);
-        float bars = fence * (1.0 - smoothstep(0.02, 0.02 + aa, abs(fract(u / 0.14) - 0.5) * 0.14)) * step(h, 2.2) * (1.0 - fade);
-        lobby = mix(lobby, vec3(0.03), bars + fence * fade * 0.3);
-        col = mix(clad, mix(lobby, clad, column), rec);
-        winMask = rec * (1.0 - column) * door * 0.8;
+        // apartment lobby floor: the glazed entrance, garage and fence are their
+        // own meshes in front of this clad wall
+        col = mix(clad, clad * 0.45, 1.0 - smoothstep(0.22, 0.22 + aa, h));
       } else if (groundKind < 1.5) {
         // shops: the storefront panels (their own mesh) fill the bays; between
         // and above them is the clad wall, with a dark kick strip at the foot
@@ -353,6 +341,88 @@ function signMaterial() {
   return mat
 }
 
+// ---- building names --------------------------------------------------------------
+// The metal letters over apartment entrances: white letters on a transparent
+// atlas, tinted per building (brass, steel, black, white) and cut out with
+// alphaTest. Even slots are in a classic serif, odd ones in a modernist sans,
+// like the mix of 1940s and 60s lettering along Copacabana's streets.
+const NAME_COLUMNS = 2
+const NAME_ROWS = Math.ceil(NAME_COUNT / NAME_COLUMNS)
+const NAME_W = 512
+const NAME_H = 44
+
+function nameAtlas() {
+  const canvas = document.createElement('canvas')
+  canvas.width = NAME_COLUMNS * NAME_W
+  canvas.height = NAME_ROWS * NAME_H
+  const ctx = canvas.getContext('2d')
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#ffffff'
+  for (let slot = 0; slot < NAME_COUNT; slot++) {
+    const x = (slot % NAME_COLUMNS) * NAME_W
+    const y = Math.floor(slot / NAME_COLUMNS) * NAME_H
+    const garage = slot === GARAGE_SLOT
+    const text = garage ? 'GARAGEM' : BUILDING_NAMES[slot]
+    const family = garage || slot % 2 ? '"Futura", "Avenir Next", "Helvetica Neue", Arial, sans-serif' : 'Georgia, "Times New Roman", serif'
+    let size = 34
+    ctx.letterSpacing = garage ? '6px' : '3px'
+    do {
+      ctx.font = `${garage ? 900 : 700} ${size}px ${family}`
+      size -= 1
+    } while (ctx.measureText(text).width > NAME_W - 16 && size > 10)
+    ctx.fillText(text, x + NAME_W / 2, y + NAME_H / 2 + 1)
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  return texture
+}
+
+function nameMaterial() {
+  const mat = flatMat({ map: nameAtlas(), alphaTest: 0.45, roughness: 0.35, metalness: 0.25 })
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSlot;')
+      .replace('#include <uv_vertex>', /* glsl */ `#include <uv_vertex>
+        vec2 slot = vec2(mod(aSlot, ${NAME_COLUMNS.toFixed(1)}), ${(NAME_ROWS - 1).toFixed(1)} - floor(aSlot / ${NAME_COLUMNS.toFixed(1)}));
+        vMapUv = (slot + mix(vec2(0.004, 0.03), vec2(0.996, 0.97), uv)) / vec2(${NAME_COLUMNS.toFixed(1)}, ${NAME_ROWS.toFixed(1)});`)
+  }
+  mat.customProgramCacheKey = () => 'building-name'
+  return mat
+}
+
+// ---- iron fences --------------------------------------------------------------------
+// Vertical bars with spear tips between two rails, posts at the ends, and on
+// the front a gate in the middle; everything else is cut away.
+function fenceMaterial() {
+  const mat = flatMat({ side: THREE.DoubleSide, roughness: 0.5 })
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGate;\nvarying float vGate;\nvarying vec2 vFenceUv;\nvarying vec2 vFenceSize;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGate = aGate;\nvFenceUv = uv;\nvFenceSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGate;\nvarying vec2 vFenceUv;\nvarying vec2 vFenceSize;')
+      .replace('#include <clipping_planes_fragment>', /* glsl */ `#include <clipping_planes_fragment>
+        {
+          float W = vFenceSize.x, H = vFenceSize.y;
+          float x = vFenceUv.x * W, y = vFenceUv.y * H;
+          float aa = max(fwidth(x), fwidth(y)) * 0.5;
+          float bx = abs(fract(x / 0.12) - 0.5) * 0.12; // distance to the nearest bar
+          // bars 2.4 cm thick; above the top rail each narrows to a spear point at the top
+          float halfWidth = y > H - 0.17 ? 0.02 * (H - y) / 0.17 : 0.012;
+          float bar = 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, bx);
+          float rail = max(1.0 - smoothstep(0.02 - aa, 0.02 + aa, abs(y - 0.14)), 1.0 - smoothstep(0.02 - aa, 0.02 + aa, abs(y - (H - 0.2))));
+          float post = 1.0 - smoothstep(0.04 - aa, 0.04 + aa, min(x, W - x));
+          float gate = vGate * (1.0 - smoothstep(0.035 - aa, 0.035 + aa, abs(abs(x - 0.5 * W) - 0.65)));
+          gate = max(gate, vGate * step(abs(x - 0.5 * W), 0.65) * (1.0 - smoothstep(0.02 - aa, 0.02 + aa, abs(y - 1.0))));
+          if (max(max(bar, rail), max(post, gate)) < 0.5) discard;
+        }`)
+  }
+  mat.customProgramCacheKey = () => 'iron-fence'
+  return mat
+}
+
 // ---- awnings and roofs ------------------------------------------------------------
 
 /** A shop awning, 1 wide: sloping from the wall (z 0, y 1) out to z 1, y 0, with a valance. */
@@ -441,7 +511,7 @@ const ROOM = /* glsl */ `
     return mix(col, vec3(0.45, 0.4, 0.33), step(f.y, 0.07)); // the shelf board
   }
 
-  vec3 shopWall(float kind, vec2 w, float back, float seed) {
+  vec3 shopWall(float kind, vec2 w, float back, float seed, float W) {
     if (kind < 0.5) { // bar: azulejos to the dado, backlit bottles behind the counter
       if (w.y < 1.2) return azulejo(w);
       vec3 c = vec3(0.32, 0.17, 0.07);
@@ -487,6 +557,39 @@ const ROOM = /* glsl */ `
       }
       return mix(c, vec3(0.6), step(abs(w.y - 1.92), 0.02));
     }
+    if (kind > 7.5) { // garage: bare concrete with a yellow and black band
+      vec3 c = vec3(0.3, 0.3, 0.29);
+      float band = step(0.4, w.y) * step(w.y, 0.75);
+      return mix(c, mix(vec3(0.02), vec3(0.75, 0.6, 0.05), step(0.5, fract((w.x + w.y) / 0.3))), band);
+    }
+    if (kind > 6.5) {
+      if (back > 0.5) {
+        // lobby back wall: wood panelling and a pair of lifts
+        vec3 c = vec3(0.32, 0.18, 0.09) * (0.88 + 0.14 * step(0.5, fract(w.x / 0.3)));
+        float lx = abs(abs(w.x - 0.5 * W) - 0.75);
+        float frame = sBox(vec2(lx, w.y), vec2(-1.0, -1.0), vec2(0.56, 2.16), 0.004);
+        float door = sBox(vec2(lx, w.y), vec2(-1.0, -1.0), vec2(0.5, 2.1), 0.004);
+        c = mix(c, vec3(0.75, 0.74, 0.7), frame);
+        c = mix(c, vec3(0.55, 0.57, 0.6) * (0.9 + 0.1 * w.y / 2.1), door);
+        c = mix(c, vec3(0.1), door * (1.0 - smoothstep(0.008, 0.012, lx)));        // the doors' seam
+        c = mix(c, vec3(1.4, 0.7, 0.2), sBox(vec2(lx, w.y), vec2(-1.0, 2.26), vec2(0.12, 2.34), 0.004)); // floor indicator
+        return c;
+      }
+      // side walls: marble slabs, brass mailboxes on one side, a mirror on the other
+      vec2 j = abs(fract(vec2(w.x / 1.0, w.y / 0.6)) - 0.5);
+      vec3 c = mix(vec3(0.72, 0.68, 0.62), vec3(0.5, 0.47, 0.43), smoothstep(0.48, 0.5, max(j.x, j.y)));
+      if (w.x < 6.0) {
+        vec2 box = vec2((w.x - 1.0) / 0.22, (w.y - 1.0) / 0.14);
+        float inBank = step(0.0, box.x) * step(box.x, 6.0) * step(0.0, box.y) * step(box.y, 5.0);
+        vec2 bf = abs(fract(box) - 0.5);
+        c = mix(c, mix(vec3(0.55, 0.42, 0.15), vec3(0.2, 0.15, 0.05), step(0.42, max(bf.x, bf.y))), inBank);
+      } else {
+        float mirror = sBox(w, vec2(7.8, 0.8), vec2(9.4, 2.3), 0.004);
+        float mf = sBox(w, vec2(7.74, 0.74), vec2(9.46, 2.36), 0.004);
+        c = mix(mix(c, vec3(0.55, 0.42, 0.15), mf), vec3(0.72, 0.76, 0.8), mirror);
+      }
+      return c;
+    }
     // salon: pink walls, mirrors along the sides, a shelf of bottles at the back
     vec3 c = vec3(0.85, 0.6, 0.62);
     if (back < 0.5) {
@@ -509,6 +612,7 @@ const ROOM = /* glsl */ `
       return mix(vec3(1.1, 0.95, 0.75), food * 1.2, bun * step(fract(cell.y), 0.75));
     }
     if (kind < 2.5) return mix(vec3(0.88), vec3(0.08, 0.5, 0.25), step(abs(w.y - 0.75), 0.06));
+    if (kind > 6.5) return w.y > ch - 0.06 ? vec3(0.08, 0.075, 0.07) : vec3(0.28, 0.15, 0.07) * (0.88 + 0.12 * step(0.5, fract(w.x / 0.4))); // doorman's desk
     if (kind < 3.5) { // crates of fruit
       float crate = floor(w.x / 0.5);
       if (w.y < 0.45) return vec3(0.42, 0.27, 0.12) * (0.75 + 0.25 * step(0.5, fract(w.y / 0.11)));
@@ -524,10 +628,16 @@ const ROOM = /* glsl */ `
   // The colour seen through a point p0 on the shopfront (x across, y up, z 0),
   // looking along dir (z into the room).
   vec3 shopRoom(vec3 p0, vec3 dir, float W, float D, float kind, float seed) {
-    float RH = 3.1;
+    float garage = step(7.5, kind);
+    float RH = mix(3.1, 2.5, garage);
     float x0 = -0.3, x1 = W + 0.3;
     float sx = dir.x > 1e-4 ? (x1 - p0.x) / dir.x : (dir.x < -1e-4 ? (x0 - p0.x) / dir.x : 1e4);
     float sy = dir.y > 1e-4 ? (RH - p0.y) / dir.y : (dir.y < -1e-4 ? -p0.y / dir.y : 1e4);
+    if (garage > 0.5) {
+      // the ramp down to the parking levels: the floor drops 22 cm a metre
+      float den = dir.y + 0.22 * dir.z;
+      if (dir.y <= 1e-4) sy = den < -1e-4 ? -p0.y / den : 1e4;
+    }
     float sz = D / dir.z;
     float s = min(sx, min(sy, sz));
     vec3 q = p0 + dir * s;
@@ -541,6 +651,7 @@ const ROOM = /* glsl */ `
     else if (kind < 2.5) { cz = D - 1.1; ch = 1.0; ca = -1.0; cb = W + 1.0; }
     else if (kind < 3.5) { cz = 0.35; ch = 0.8; ca = 0.05; cb = W - 0.05; }
     else if (kind < 4.5) { cz = 1.6; ch = 1.0; ca = 0.3; cb = W - 1.2; }
+    else if (kind > 6.5 && kind < 7.5) { cz = 1.8; ch = 1.1; ca = W * 0.08; cb = W * 0.36; }
     if (cz > 0.0) {
       float sc = cz / dir.z;
       vec3 c = p0 + dir * sc;
@@ -571,22 +682,29 @@ const ROOM = /* glsl */ `
     if (surf > 2.5 && surf < 3.5) {
       vec2 lp = abs(fract(vec2(q.x / 1.4, q.z / 1.3)) - 0.5);
       float lamp = step(lp.x, 0.2) * step(lp.y, 0.1);
+      if (garage > 0.5) return mix(vec3(0.12), light * 1.6, step(q.z, 1.2) * step(abs(q.x - 0.5 * W), 0.5) * step(0.6, q.z));
       return mix(vec3(0.5) * light, light * 2.4, lamp); // ceiling and its light panels
     } else if (surf > 1.5 && surf < 2.5) {
-      vec2 t = floor(q.xz / 0.4);
-      float chk = mod(t.x + t.y, 2.0);
-      vec3 fa = kind < 0.5 ? vec3(0.33, 0.11, 0.05) : (kind > 5.5 ? vec3(0.03) : vec3(0.45, 0.44, 0.42));
-      vec3 fb = kind < 0.5 ? vec3(0.26, 0.08, 0.04) : (kind > 5.5 ? vec3(0.75) : vec3(0.37, 0.36, 0.34));
-      col = mix(fa, fb, chk);
+      vec2 fq = q.xz;
+      float size = 0.4;
+      vec3 fa = vec3(0.45, 0.44, 0.42), fb = vec3(0.37, 0.36, 0.34);
+      if (kind < 0.5) { fa = vec3(0.33, 0.11, 0.05); fb = vec3(0.26, 0.08, 0.04); }        // terracotta
+      else if (kind > 7.5) { fa = fb = vec3(0.2); }                                       // concrete ramp
+      else if (kind > 6.5) { fq = vec2(q.x + q.z, q.x - q.z) * 0.7071; size = 0.6; fa = vec3(0.72, 0.7, 0.66); fb = vec3(0.48, 0.46, 0.43); } // marble on the diagonal
+      else if (kind > 5.5) { fa = vec3(0.03); fb = vec3(0.75); }                           // salon checkerboard
+      vec2 t = floor(fq / size);
+      col = mix(fa, fb, mod(t.x + t.y, 2.0));
+      if (kind > 7.5) col = mix(col, vec3(0.7, 0.55, 0.05), step(abs(q.x - 0.5 * W), 0.06)); // the painted centre line
     } else if (surf > 4.5) {
       col = dummyCol;
     } else if (surf > 3.5) {
       col = counterFront(kind, w, ch, seed);
     } else {
-      col = shopWall(kind, w, 1.0 - surf, seed);
+      col = shopWall(kind, w, 1.0 - surf, seed, W);
     }
     // lit from the ceiling: dimmer toward the back and the floor
     col *= mix(1.0, 0.7, clamp(q.z / D, 0.0, 1.0)) * mix(0.7, 1.0, smoothstep(0.0, 1.6, q.y));
+    if (garage > 0.5) col *= 0.7 * exp(-q.z * 0.35); // the ramp disappears into the dark
     return col * light;
   }
 `
@@ -632,7 +750,16 @@ const STOREFRONT = /* glsl */ `
     vec3 dir = vec3(dot(V, vT), V.y, max(-dot(V, vN), 0.03));
     bool openFront = kind < 0.5 || (kind > 2.5 && kind < 3.5); // bars and grocers open right up
     vec3 room = shopRoom(vec3(x, y, 0.0), dir, W, D, kind, seed);
-    if (openFront) {
+    if (kind > 7.5) {
+      // garage: a gate of bars over the ramp, yellow and black stripes up the sides
+      float bars = (1.0 - smoothstep(0.018, 0.018 + aa, abs(fract(x / 0.14) - 0.5) * 0.14)) * (1.0 - fade * 0.6);
+      float rails = max(max(1.0 - smoothstep(0.03, 0.03 + aa, abs(y - 2.15)), 1.0 - smoothstep(0.03, 0.03 + aa, abs(y - 0.15))), 1.0 - smoothstep(0.03, 0.03 + aa, abs(y - 1.15)));
+      float edge = 1.0 - sBox(vec2(x, y), vec2(0.12, -1.0), vec2(W - 0.12, H - 0.12), aa);
+      vec3 stripes = mix(vec3(0.02), vec3(0.8, 0.62, 0.05), step(0.5, fract((x + y) / 0.25)));
+      col = mix(frameCol, stripes, edge);
+      lit = (1.0 - max(bars, rails)) * (1.0 - edge);
+      emitCol = room;
+    } else if (openFront) {
       // the shutter rolled up out of the way
       float band = step(H - 0.3, y);
       col = frameCol * mix(0.8, 0.6, step(H - 0.08, y));
@@ -641,10 +768,21 @@ const STOREFRONT = /* glsl */ `
     } else {
       // aluminium frame, a transom, a door at one end; the glass reflects the sky at a glancing angle
       float frame = 1.0 - sBox(vec2(x, y), vec2(0.07, 0.12), vec2(W - 0.07, H - 0.07), aa);
-      frame = max(frame, 1.0 - smoothstep(0.035, 0.035 + aa, abs(y - 2.3)));
-      float doorX = W - 1.0;
-      frame = max(frame, (1.0 - smoothstep(0.03, 0.03 + aa, abs(x - doorX))) * step(y, 2.3));
-      frame = max(frame, sBox(vec2(x, y), vec2(doorX + 0.1, 0.95), vec2(doorX + 0.14, 1.3), aa));
+      if (kind > 6.5) {
+        // apartment lobby: a pair of doors in the middle, glass side panels between mullions
+        float dc = abs(x - 0.5 * W);
+        frame = max(frame, 1.0 - smoothstep(0.035, 0.035 + aa, abs(y - 2.45)));
+        frame = max(frame, (1.0 - smoothstep(0.03, 0.03 + aa, dc)) * step(y, 2.45));
+        frame = max(frame, 1.0 - smoothstep(0.04, 0.04 + aa, abs(dc - 0.9)));
+        float m = abs(fract((dc - 0.9) / 1.3 + 0.5) - 0.5) * 1.3;
+        frame = max(frame, (1.0 - smoothstep(0.03, 0.03 + aa, m)) * step(0.9, dc));
+        frame = max(frame, sBox(vec2(dc, y), vec2(0.08, 0.9), vec2(0.11, 1.7), aa)); // long door pulls
+      } else {
+        frame = max(frame, 1.0 - smoothstep(0.035, 0.035 + aa, abs(y - 2.3)));
+        float doorX = W - 1.0;
+        frame = max(frame, (1.0 - smoothstep(0.03, 0.03 + aa, abs(x - doorX))) * step(y, 2.3));
+        frame = max(frame, sBox(vec2(x, y), vec2(doorX + 0.1, 0.95), vec2(doorX + 0.14, 1.3), aa));
+      }
       float F = 0.05 + 0.6 * pow(1.0 - dir.z, 4.0);
       vec3 refl = mix(vec3(0.05, 0.045, 0.045), uSky, smoothstep(-0.2, 0.25, V.y));
       lit = 1.0 - frame;
@@ -691,9 +829,8 @@ const colourArray = (hex) => {
   return [c.r, c.g, c.b]
 }
 
-/** The meshes for a plan from buildings.js planCity(). */
-export function buildingMeshes(plan) {
-  const details = planDetails(plan.buildings)
+/** The meshes for a plan from buildings.js planCity() and its planDetails(). */
+export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
   const bodies = []
   for (const b of plan.buildings) {
     const common = {
@@ -725,6 +862,9 @@ export function buildingMeshes(plan) {
     makeInstanced(gableGeo(), flatMat({ side: THREE.DoubleSide }), details.roofs),
     makeInstanced(awningGeo(), awningMaterial(), details.awnings, { cast: false, attributes: { aStripes: [1, (it) => it.stripes] } }),
     makeInstanced(new THREE.PlaneGeometry(1, 1), signMaterial(), details.signs, { cast: false, attributes: { aSlot: [1, (it) => it.slot] } }),
+    makeInstanced(new THREE.PlaneGeometry(1, 1), nameMaterial(), details.names, { cast: false, attributes: { aSlot: [1, (it) => it.slot] } }),
+    makeInstanced(new THREE.PlaneGeometry(1, 1), fenceMaterial(), details.fences, { cast: false, attributes: { aGate: [1, (it) => it.gate] } }),
+    makeInstanced(new THREE.IcosahedronGeometry(1, 0), flatMat(), details.bushes, { cast: false }),
     makeInstanced(new THREE.PlaneGeometry(1, 1), storefrontMaterial(), details.storefronts, {
       cast: false,
       attributes: { aShop: [4, (it) => [it.kind, it.closed ? 1 : 0, it.depth, it.seed]] },

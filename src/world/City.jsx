@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { SUN_DIR, SUN_COLOR } from './env.js'
 import { addSolid, resetSolids } from './collide.js'
 import { makeInstanced } from './instancing.js'
-import { planCity, BUILD_HALF } from './buildings.js'
+import { planCity, planDetails, BUILD_HALF } from './buildings.js'
 import { buildingMeshes } from './buildingMeshes.js'
 import {
   heightAt, coastZ, lagoaShoreDist, fbm, mulberry32, FAVELAS,
@@ -143,7 +143,9 @@ function buildCity() {
   }
   // the rider meets the ground floor, which is set back under the floors above on shopping streets
   for (const b of plan.buildings) addSolid(b.groundBox.x, b.groundBox.z, b.groundBox.sx, b.groundBox.sz, 0, b.floorY + b.height, 'building')
-  return buildingMeshes(plan)
+  const details = planDetails(plan.buildings)
+  for (const s of details.solids) addSolid(s.x, s.z, s.sx, s.sz, 0, s.top, 'fence') // lobby fences and planters
+  return buildingMeshes(plan, details)
 }
 
 // Trees: a row or two around the lagoon's park, and a handful in each city square.
