@@ -25,7 +25,8 @@ export const GROUND_FLOOR = 3.4
 export const UPPER_FLOOR = 3.0
 export const PARAPET = 0.45
 /** Streets take 3.6 m of each block edge and the sidewalk 2 m more; buildings fill the rest. */
-export const BUILD_HALF = CITY.cell / 2 - 5.6
+export const SIDEWALK = 2
+export const BUILD_HALF = CITY.cell / 2 - 3.6 - SIDEWALK
 
 export const STYLE = { apartment: 0, shop: 1, house: 2, raw: 3, penthouse: 4 }
 export const GROUND = { lobby: 0, shops: 1, house: 2, raw: 3 }
@@ -489,6 +490,7 @@ function detailBuilding(out, b) {
           x: front.x, y: front.y, z: front.z, sx: bayWidth - 0.5, sy: SHOP_OPENING, sz: 1, ry,
           c: closed ? pick(rnd, SHUTTER) : kind === SHOP_KIND.bar || kind === SHOP_KIND.grocer ? pick(rnd, SHUTTER) : frame,
           kind, closed, depth: roomDepth, seed: rnd(), slot,
+          kerb: SIDEWALK + (b.inset ? GROUND_INSET : 0), // from the storefront out to the kerb
         })
         if (awnings) {
           out.awnings.push({ ...faceBox(gf, f, along, 0, b.floorY + 2.3, bayWidth - 0.3, 0.5, 1.45, awningColour), ry, sx: bayWidth - 0.3, sz: 1.45, stripes })

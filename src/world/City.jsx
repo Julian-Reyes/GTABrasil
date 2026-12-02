@@ -6,6 +6,8 @@ import { addSolid, resetSolids } from './collide.js'
 import { makeInstanced } from './instancing.js'
 import { planCity, planDetails, BUILD_HALF } from './buildings.js'
 import { buildingMeshes } from './buildingMeshes.js'
+import { planStreetProps } from './streetProps.js'
+import StreetProps from './StreetProps.jsx'
 import {
   heightAt, coastZ, lagoaShoreDist, fbm, mulberry32, FAVELAS,
   CITY, cityCols, cityTop, cityFoot, cityPlaza, JOCKEY, LAGOA,
@@ -132,7 +134,8 @@ const LEGACY_CITY_RAND_CALLS = 4465
 
 // The city blocks, lined wall to wall with buildings (see buildings.js for the
 // plan and buildingMeshes.js for how they are drawn). Also fills the city grid
-// the ground shader reads, and registers every building as a solid.
+// the ground shader reads, and registers every building as a solid. Returns
+// the meshes and the sidewalk props (drawn near the rider by StreetProps.jsx).
 function buildCity() {
   for (let i = 0; i < LEGACY_CITY_RAND_CALLS; i++) rand()
   const plan = planCity()
@@ -145,7 +148,9 @@ function buildCity() {
   for (const b of plan.buildings) addSolid(b.groundBox.x, b.groundBox.z, b.groundBox.sx, b.groundBox.sz, 0, b.floorY + b.height, 'building')
   const details = planDetails(plan.buildings)
   for (const s of details.solids) addSolid(s.x, s.z, s.sx, s.sz, 0, s.top, 'fence') // lobby fences and planters
-  return buildingMeshes(plan, details)
+  const props = planStreetProps(plan, details)
+  for (const s of props.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // kiosks, parked bikes, crates
+  return { meshes: buildingMeshes(plan, details), props }
 }
 
 // Trees: a row or two around the lagoon's park, and a handful in each city square.
@@ -504,17 +509,19 @@ function JockeyStands() {
 }
 
 export default function City() {
-  const objects = useMemo(() => {
+  const { objects, props } = useMemo(() => {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
-    const list = [...buildCity(), ...buildFavelas(), ...buildBeach(), buildClouds(), ...buildBoats(), ...buildTrees()]
-    return list
+    const city = buildCity()
+    const objects = [...city.meshes, ...buildFavelas(), ...buildBeach(), buildClouds(), ...buildBoats(), ...buildTrees()]
+    return { objects, props: city.props }
   }, [])
   return (
     <group>
       {objects.map((o, i) => (
         <primitive key={i} object={o} />
       ))}
+      <StreetProps props={props} />
       <CableCar />
       <HangGliders />
       <CristoRedentor />
