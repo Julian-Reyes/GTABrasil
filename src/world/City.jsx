@@ -3,83 +3,19 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { SUN_DIR, SUN_COLOR } from './env.js'
 import { addSolid, resetSolids } from './collide.js'
+import { makeInstanced } from './instancing.js'
+import { planCity, BUILD_HALF } from './buildings.js'
+import { buildingMeshes } from './buildingMeshes.js'
 import {
-  heightAt, coastZ, favelaAt, lagoaE, lagoaShoreDist, slopeAt, fbm, mulberry32, FAVELAS,
-  CITY, cityCols, cityRows, cityTop, cityFoot, cityFootZ, cityPlaza, JOCKEY, jockeyE, LAGOA,
+  heightAt, coastZ, lagoaShoreDist, fbm, mulberry32, FAVELAS,
+  CITY, cityCols, cityTop, cityFoot, cityPlaza, JOCKEY, LAGOA,
 } from './terrain.js'
 
 const rand = mulberry32(42)
 const pick = (arr) => arr[Math.floor(rand() * arr.length)]
-const dummy = new THREE.Object3D()
-const col = new THREE.Color()
-
-function makeInstanced(geometry, material, items, { cast = true, receive = true } = {}) {
-  const mesh = new THREE.InstancedMesh(geometry, material, items.length)
-  items.forEach((it, i) => {
-    dummy.position.set(it.x, it.y, it.z)
-    dummy.rotation.set(it.rx || 0, it.ry || 0, it.rz || 0)
-    dummy.scale.set(it.sx, it.sy, it.sz)
-    dummy.updateMatrix()
-    mesh.setMatrixAt(i, dummy.matrix)
-    mesh.setColorAt(i, col.set(it.c))
-  })
-  mesh.instanceMatrix.needsUpdate = true
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  mesh.castShadow = cast
-  mesh.receiveShadow = receive
-  mesh.computeBoundingSphere()
-  return mesh
-}
-
 // unit box with its base at y=0
 const boxGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
 const flatMat = () => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 })
-
-const TOWER_FACADE = /* glsl */ `
-        float winMask = 0.0;
-        float winGlint = 0.0;
-        if (abs(vBoxNormal.y) > 0.5) {
-          // roof: gravel tone with a lighter parapet around the edge
-          vec2 edge = 0.5 * vBoxSize.xz - abs(vBoxPos.xz);
-          float parapet = 1.0 - smoothstep(0.9, 1.3, min(edge.x, edge.y));
-          diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.46, 0.45, 0.43), 0.55), diffuseColor.rgb, parapet);
-        } else {
-          bool xFace = abs(vBoxNormal.x) > 0.5;
-          float along = xFace ? vBoxPos.z : vBoxPos.x;
-          float wallW = xFace ? vBoxSize.z : vBoxSize.x;
-          float h = vBoxPos.y - 1.0; // boxes start 1 m below ground
-          float floorH = 3.1 + vSeed * 0.5;
-          float bays = max(1.0, floor(wallW / (2.3 + fract(vSeed * 7.0) * 1.2)));
-          float floors = floor((vBoxSize.y - 1.8) / floorH);
-          vec2 cell = vec2((along / wallW + 0.5) * bays, h / floorH);
-          vec2 id = floor(cell);
-          vec2 f = cell - id;
-          vec2 fw = fwidth(cell);
-          float rows = step(1.0, id.y) * step(id.y, floors - 1.0);
-
-          // some towers have ribbon windows instead of punched ones
-          float mx = fract(vSeed * 13.0) > 0.72 ? -1.0 : 0.17;
-          float wx = smoothstep(mx - fw.x, mx + fw.x, f.x) * (1.0 - smoothstep(1.0 - mx - fw.x, 1.0 - mx + fw.x, f.x));
-          float wy = smoothstep(0.30 - fw.y, 0.30 + fw.y, f.y) * (1.0 - smoothstep(0.80 - fw.y, 0.80 + fw.y, f.y));
-          float coverX = mx < 0.0 ? 1.0 : 0.66;
-          float distFade = smoothstep(0.3, 0.8, max(fw.x, fw.y));
-          winMask = rows * mix(wx * wy, coverX * 0.5, distFade);
-
-          // glass: dark blue-grey, a little different in every window (blinds, curtains)
-          float r = towerHash(id + vSeed * 91.0);
-          vec3 glass = mix(vec3(0.07, 0.10, 0.15), vec3(0.20, 0.24, 0.30), mix(r, 0.5, distFade));
-
-          // ground floor reads as shopfronts; walls darken toward the street
-          float street = 1.0 - step(1.0, id.y);
-          diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.0, 14.0, h)) * mix(1.0, 0.82, street);
-          diffuseColor.rgb = mix(diffuseColor.rgb, glass, winMask);
-
-          // sunset caught in upper windows facing the sun
-          float facing = smoothstep(0.15, 0.7, dot(vBoxNormal, uSunDir));
-          float high = smoothstep(0.35, 0.95, h / vBoxSize.y);
-          float chance = 0.16 * high;
-          winGlint = winMask * facing * mix(step(1.0 - chance, towerHash(id.yx + vSeed * 37.0)), chance, distFade);
-        }`
 
 // How far favela houses are sunk into the hillside, so the downhill wall still
 // reaches the ground on steep slopes, and the steepest slope they are built on.
@@ -146,14 +82,6 @@ const FAVELA_FACADE = /* glsl */ `
         }
 `
 
-// Tower facades: windows, ground-floor band, base shading and roof tone are all
-// drawn in the fragment shader from the wall position, so the towers stay plain
-// instanced boxes. Windows fade to their average tone with distance (no moire),
-// and some upper windows on sun-facing walls catch the sunset and bloom.
-function towerMat() {
-  return facadeMat('tower-facade', TOWER_FACADE)
-}
-
 // Shared plumbing for box facades drawn in the fragment shader. `facade` is
 // GLSL that runs after the instance colour is read; it edits diffuseColor and
 // sets winMask (glass, 0-1) and winGlint (glowing glass, 0-1). It can use
@@ -195,47 +123,27 @@ function facadeMat(key, facade) {
 }
 
 const FAVELA_COLORS = ['#b5532d', '#c9713f', '#d9894f', '#a8462a', '#e3a0a4', '#e8c547', '#3fa7a0', '#4a78c2', '#ece3d3', '#7fb069', '#d65f5f', '#c2b280']
-const TOWER_COLORS = ['#efe9dc', '#e6dccb', '#f4efe6', '#d8d2c6', '#ecdcc0', '#c9d3d6', '#f0e4d0']
 
 // The first tower layout drew this many numbers from the shared `rand` stream.
-// Towers now use their own per-block stream (so editing the terrain can't
-// reshuffle them); burning the old count keeps the scenery built later
+// The buildings now use their own per-block streams (so editing the terrain
+// can't reshuffle them); burning the old count keeps the scenery built later
 // (umbrellas, palms, clouds, boats) exactly where it was.
 const LEGACY_CITY_RAND_CALLS = 4465
 
+// The city blocks, lined wall to wall with buildings (see buildings.js for the
+// plan and buildingMeshes.js for how they are drawn). Also fills the city grid
+// the ground shader reads, and registers every building as a solid.
 function buildCity() {
   for (let i = 0; i < LEGACY_CITY_RAND_CALLS; i++) rand()
-  const items = []
-  for (let r = 0; r < cityRows; r++) {
-    for (let c = 0; c < cityCols; c++) {
-      const x = CITY.x0 + (c + 0.5) * CITY.cell
-      const z = CITY.z0 + (r + 0.5) * CITY.cell
-      const d = coastZ(x) - z
-      if (d < 88) continue
-      if (lagoaE(x, z) < 1.45) continue
-      if (jockeyE(x, z) < 1.5) continue
-      if (favelaAt(x, z, 40)) continue
-      const h = heightAt(x, z)
-      if (h < 0.5 || h > 16) continue
-      if (slopeAt(x, z) > 0.12) continue
-      const cr = mulberry32(r * 7919 + c * 104729 + 17) // one stream per block
-      const i = r * cityCols + c
-      if (cr() < 0.12) { // a leafy square instead of a tower
-        cityPlaza[i] = 1
-        continue
-      }
-      const beachfront = d < 175
-      const height = beachfront ? 32 + cr() * 42 : cr() < 0.1 ? 40 + cr() * 30 : 9 + cr() * 26
-      const foot = 22 + cr() * 9
-      const depth = foot * (0.8 + cr() * 0.2)
-      cityTop[i] = h + height
-      cityFoot[i] = foot
-      cityFootZ[i] = depth
-      addSolid(x, z, foot, depth, 0, h + height, 'tower')
-      items.push({ x, y: h - 1, z, sx: foot, sy: height + 1, sz: depth, c: TOWER_COLORS[Math.floor(cr() * TOWER_COLORS.length)] })
-    }
+  const plan = planCity()
+  for (const i of plan.plazas) cityPlaza[i] = 1
+  for (const { i, top } of plan.blocks) {
+    cityTop[i] = top
+    cityFoot[i] = BUILD_HALF * 2
   }
-  return makeInstanced(boxGeo, towerMat(), items)
+  // the rider meets the ground floor, which is set back under the floors above on shopping streets
+  for (const b of plan.buildings) addSolid(b.groundBox.x, b.groundBox.z, b.groundBox.sx, b.groundBox.sz, 0, b.floorY + b.height, 'building')
+  return buildingMeshes(plan)
 }
 
 // Trees: a row or two around the lagoon's park, and a handful in each city square.
@@ -597,7 +505,7 @@ export default function City() {
   const objects = useMemo(() => {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
-    const list = [buildCity(), ...buildFavelas(), ...buildBeach(), buildClouds(), ...buildBoats(), ...buildTrees()]
+    const list = [...buildCity(), ...buildFavelas(), ...buildBeach(), buildClouds(), ...buildBoats(), ...buildTrees()]
     return list
   }, [])
   return (

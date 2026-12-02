@@ -167,24 +167,9 @@ export function favelaAt(x, z, pad = 0) {
 export const CITY = { cell: 38, x0: -1750, x1: 1500, z0: -1350, z1: 60 }
 export const cityCols = Math.ceil((CITY.x1 - CITY.x0) / CITY.cell)
 export const cityRows = Math.ceil((CITY.z1 - CITY.z0) / CITY.cell)
-export const cityTop = new Float32Array(cityCols * cityRows) // building roof heights (0 = none)
-export const cityFoot = new Float32Array(cityCols * cityRows) // tower width (x)
-export const cityFootZ = new Float32Array(cityCols * cityRows) // tower depth (z)
+export const cityTop = new Float32Array(cityCols * cityRows) // tallest roof in the block (0 = no buildings)
+export const cityFoot = new Float32Array(cityCols * cityRows) // width of the built-up square
 export const cityPlaza = new Uint8Array(cityCols * cityRows) // 1 = block left as a leafy square
-
-export function buildingTopAt(x, z) {
-  const c = Math.floor((x - CITY.x0) / CITY.cell)
-  const r = Math.floor((z - CITY.z0) / CITY.cell)
-  if (c < 0 || r < 0 || c >= cityCols || r >= cityRows) return 0
-  const i = r * cityCols + c
-  if (!cityTop[i]) return 0
-  const cx = CITY.x0 + (c + 0.5) * CITY.cell
-  const cz = CITY.z0 + (r + 0.5) * CITY.cell
-  if (Math.abs(x - cx) > cityFoot[i] / 2 || Math.abs(z - cz) > cityFootZ[i] / 2) return 0
-  return cityTop[i]
-}
-
-export const groundAt = (x, z) => Math.max(heightAt(x, z), buildingTopAt(x, z), 0)
 
 export const LANDMARKS = [
   { name: 'Pão de Açúcar', x: 2060, z: -70, r: 330 },

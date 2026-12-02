@@ -1,0 +1,100 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { planCity, planDetails, BUILD_HALF, GROUND_FLOOR, UPPER_FLOOR, PARAPET, FACES, districtAt, SHOPS, SHOP_KIND, GROUND_INSET } from './buildings.js'
+import { CITY, cityCols } from './terrain.js'
+
+const plan = planCity()
+const blockCentre = (i) => ({ x: CITY.x0 + ((i % cityCols) + 0.5) * CITY.cell, z: CITY.z0 + (Math.floor(i / cityCols) + 0.5) * CITY.cell })
+const blockOf = (b) => {
+  const c = Math.floor((b.x - CITY.x0) / CITY.cell)
+  const r = Math.floor((b.z - CITY.z0) / CITY.cell)
+  return r * cityCols + c
+}
+
+test('the plan is the same on every load', () => {
+  const again = planCity()
+  assert.equal(again.buildings.length, plan.buildings.length)
+  assert.deepEqual(again.buildings[123], plan.buildings[123])
+})
+
+test('buildings stay off the street and sidewalk, and never overlap', () => {
+  const byBlock = new Map()
+  for (const b of plan.buildings) {
+    const i = blockOf(b)
+    const { x, z } = blockCentre(i)
+    assert.ok(Math.abs(b.x - x) + b.sx / 2 <= BUILD_HALF + 1e-6, 'inside the build line (x)')
+    assert.ok(Math.abs(b.z - z) + b.sz / 2 <= BUILD_HALF + 1e-6, 'inside the build line (z)')
+    if (!byBlock.has(i)) byBlock.set(i, [])
+    byBlock.get(i).push(b)
+  }
+  for (const list of byBlock.values()) {
+    for (let a = 0; a < list.length; a++) {
+      for (let c = a + 1; c < list.length; c++) {
+        const p = list[a], q = list[c]
+        const ox = (p.sx + q.sx) / 2 - Math.abs(p.x - q.x)
+        const oz = (p.sz + q.sz) / 2 - Math.abs(p.z - q.z)
+        assert.ok(ox < 1e-6 || oz < 1e-6, 'two buildings overlap')
+      }
+    }
+  }
+})
+
+test('every block is lined wall to wall along its north and south sides', () => {
+  const byBlock = new Map()
+  for (const b of plan.buildings) {
+    if (b.nz === 0) continue
+    const key = `${blockOf(b)}:${b.nz}`
+    byBlock.set(key, (byBlock.get(key) || 0) + b.sx)
+  }
+  for (const [key, length] of byBlock) assert.ok(Math.abs(length - BUILD_HALF * 2) < 1e-6, `row ${key} is ${length} m`)
+})
+
+test('every building fronts a street, and its height is whole storeys', () => {
+  for (const b of plan.buildings) {
+    assert.ok(b.mask & FACES.find((f) => f.nx === b.nx && f.nz === b.nz).bit, 'the main front is a street face')
+    const storeys = (b.height - (b.style === 'house' ? 0 : PARAPET) - GROUND_FLOOR) / UPPER_FLOOR + 1
+    assert.ok(Math.abs(storeys - b.floors) < 1e-6)
+  }
+})
+
+test('the neighbourhoods build differently: Copacabana is a wall of apartments over shops', () => {
+  const copa = plan.buildings.filter((b) => districtAt(b.x, b.z) === 'copacabana')
+  const gavea = plan.buildings.filter((b) => districtAt(b.x, b.z) === 'gavea')
+  const share = (list, ok) => list.filter(ok).length / list.length
+  assert.ok(share(copa, (b) => b.style === 'apartment') > 0.75)
+  assert.ok(share(copa, (b) => b.ground === 1) > 0.65, 'most of Copacabana has shops on the ground floor')
+  assert.ok(share(gavea, (b) => b.style === 'house') > 0.2, 'Gávea keeps its tile-roofed houses')
+})
+
+test('balconies run up every storey of the front, above the ground floor', () => {
+  const { slabs } = planDetails(plan.buildings.slice(0, 400))
+  const withBalconies = plan.buildings.slice(0, 400).filter((b) => b.balcony)
+  const marquises = plan.buildings.slice(0, 400).filter((b) => b.marquise)
+  const expected = withBalconies.reduce((n, b) => n + b.floors - 1, 0) + marquises.length
+  assert.equal(slabs.length, expected)
+})
+
+test('shops get a storefront in every bay, of the kind their sign says', () => {
+  const sample = plan.buildings.slice(0, 600)
+  const { storefronts, signs } = planDetails(sample)
+  assert.ok(storefronts.length > 100)
+  for (const s of storefronts) {
+    assert.equal(s.kind, SHOP_KIND[SHOPS[s.slot][1]])
+    assert.ok(s.sx > 0.5 && s.depth >= 2)
+  }
+  for (const sign of signs) assert.ok(storefronts.some((s) => s.slot === sign.slot), 'a sign names a shop that is there')
+  assert.ok(storefronts.filter((s) => s.closed).length < storefronts.length * 0.35, 'most shops are open')
+})
+
+test('shopping streets set the ground floor back under the floors above', () => {
+  for (const b of plan.buildings) {
+    if (!b.inset) {
+      assert.deepEqual(b.groundBox, { x: b.x, z: b.z, sx: b.sx, sz: b.sz })
+      continue
+    }
+    const streetSides = FACES.filter((f) => b.mask & f.bit)
+    const xs = streetSides.filter((f) => f.nx).length, zs = streetSides.filter((f) => f.nz).length
+    assert.ok(Math.abs(b.sx - b.groundBox.sx - xs * GROUND_INSET) < 1e-9)
+    assert.ok(Math.abs(b.sz - b.groundBox.sz - zs * GROUND_INSET) < 1e-9)
+  }
+})

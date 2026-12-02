@@ -15,7 +15,7 @@ import { QUALITY_LEVELS, QUALITY_CHOICES } from '../quality.js'
 const MM = 180
 const VIEW = 520 // metres shown across the minimap
 const BAKE = { x0: -3300, x1: 2500, z0: -2300, z1: 1000, mpp: 4 } // metres per pixel
-const SOLID_COLORS = { tower: '#55504a', house: '#9a5a3c', wall: '#55504a' }
+const SOLID_COLORS = { building: '#6b655c', house: '#9a5a3c', wall: '#55504a' }
 function bakeMinimap() {
   const w = Math.round((BAKE.x1 - BAKE.x0) / BAKE.mpp)
   const h = Math.round((BAKE.z1 - BAKE.z0) / BAKE.mpp)

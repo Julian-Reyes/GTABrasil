@@ -1,0 +1,469 @@
+// The city's buildings as plain data: where each one stands, how tall it is,
+// its style and the bits that stick out of it (balconies, awnings, signs, AC
+// units, rooftop machine rooms and water tanks). No three.js here, so it can
+// be tested in Node; buildingMeshes.js turns the plan into instanced meshes.
+//
+// Every city block is lined with buildings wall to wall, the way Rio's South
+// Zone is built: the rows along the block's north and south sides own the
+// corners, the east and west rows fill in between, and what is left in the
+// middle is a light well. The construction (rows, storey heights, the four
+// street styles and their parts) follows delivery-game's buildings.ts; what
+// goes where follows the real neighbourhoods:
+//  - Copacabana: an almost unbroken wall of 9-13 storey 1940s-70s apartment
+//    buildings, nearly all with shops underneath, concrete marquises over the
+//    sidewalk and window AC units everywhere. Taller, whiter, balconied blocks
+//    face the beach along Avenida Atlântica.
+//  - Ipanema and Leblon: 7-12 storeys, glass balconies, lobbies behind iron
+//    fences, penthouses (coberturas) set back on the roof.
+//  - Lagoa: taller towers with balconies round the lagoon.
+//  - Botafogo / Humaitá and Gávea / Jardim Botânico: towers mixed with older
+//    two-storey shops and tile-roofed houses.
+//  - Next to the favelas: unfinished brick and concrete, blue water tanks.
+import { heightAt, coastZ, favelaAt, lagoaE, jockeyE, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
+
+export const GROUND_FLOOR = 3.4
+export const UPPER_FLOOR = 3.0
+export const PARAPET = 0.45
+/** Streets take 3.6 m of each block edge and the sidewalk 2 m more; buildings fill the rest. */
+export const BUILD_HALF = CITY.cell / 2 - 5.6
+
+export const STYLE = { apartment: 0, shop: 1, house: 2, raw: 3, penthouse: 4 }
+export const GROUND = { lobby: 0, shops: 1, house: 2, raw: 3 }
+/** Faces of an axis-aligned building, as bits of its street mask. */
+export const FACES = [
+  { bit: 1, nx: 1, nz: 0 },
+  { bit: 2, nx: -1, nz: 0 },
+  { bit: 4, nx: 0, nz: 1 },
+  { bit: 8, nx: 0, nz: -1 },
+]
+const faceBit = (nx, nz) => (nx > 0.5 ? 1 : nx < -0.5 ? 2 : nz > 0.5 ? 4 : 8)
+
+/** How far ground floors with shops or a lobby are set back under the floors above. */
+export const GROUND_INSET = 0.4
+/** Height of a shop's opening; the fascia with its sign runs above it. */
+export const SHOP_OPENING = 2.75
+
+/** Shop kinds: what a shopfront and the room behind it look like (buildingMeshes.js). */
+export const SHOP_KIND = { bar: 0, bakery: 1, pharmacy: 2, grocer: 3, store: 4, fashion: 5, salon: 6 }
+/**
+ * The shop names on the sign atlas, in slot order, and the kind of shop each
+ * is, so a PADARIA really is a bakery. Invented, generic names; none is a
+ * real business, so keep it that way when adding more.
+ */
+export const SHOPS = [
+  ['BAR DO ZECA', 'bar'], ['PADARIA', 'bakery'], ['AÇAÍ', 'bakery'], ['LANCHONETE DA TIA', 'bakery'],
+  ['MERCADINHO', 'grocer'], ['FARMÁCIA', 'pharmacy'], ['CAFÉ DA ESQUINA', 'bakery'], ['SALÃO DA LU', 'salon'],
+  ['SUCOS NATURAIS', 'bakery'], ['PASTELARIA', 'bakery'], ['AÇOUGUE', 'grocer'], ['MOTO PEÇAS', 'store'],
+  ['CHAVEIRO', 'store'], ['PAPELARIA', 'store'], ['HORTIFRUTI', 'grocer'], ['COMIDA A KILO', 'bakery'],
+  ['PIZZARIA', 'bar'], ['SORVETERIA', 'bakery'], ['LAVANDERIA', 'salon'], ['BARBEARIA', 'salon'],
+  ['CONSERTO DE CELULAR', 'store'], ['ÓTICA', 'store'], ['PET SHOP', 'store'], ['BOTEQUIM', 'bar'],
+  ['TAPIOCARIA', 'bakery'], ['CALÇADOS', 'fashion'], ['FLORICULTURA', 'grocer'], ['MODA PRAIA', 'fashion'],
+  ['CHURRASQUINHO', 'bar'], ['ÁGUA DE COCO', 'bar'], ['LIVRARIA', 'store'], ['DROGARIA', 'pharmacy'],
+]
+/** Number of shop signs in the sign atlas (buildingMeshes.js paints them). */
+export const SIGN_COUNT = SHOPS.length
+/** Ground-floor wall finishes: paint, polished granite, beige stone, white tile. */
+export const CLADDING = { paint: 0, granite: 1, stone: 2, tile: 3 }
+
+// Colours (from delivery-game's palette, plus Rio's pale apartment paints and
+// the small mosaic tiles, pastilhas, of mid-century Copacabana facades).
+const PAINT = [0xf2c14e, 0xe9785b, 0x4fa3a5, 0x7fb7e6, 0xf4e9d4, 0xe8a0b0, 0x8fc97a, 0xd9603b, 0xf3f0e8, 0x5b7fb5, 0xc9b28a, 0xa67cc0, 0xf6d98a, 0x6fbf9a]
+const APARTMENT_PAINT = [0xf3f0e8, 0xe9e2d0, 0xd8e6e8, 0xf1dcc4, 0xcfd8dc, 0xf0e6b8, 0xe8d9c4, 0xdcd6cc, 0xf4ece0]
+const PASTILHA = [0x9cc3d5, 0xa9cfb4, 0xdccaa5, 0xb8c4cc, 0xe0d6c2, 0xc7d9d0]
+const ACCENT = [0x2f7f86, 0xc0563d, 0x355c9a, 0xd9a03b, 0x4c8a5a, 0x7a4f8f]
+const BRICK = [0xa9623f, 0xb86f4a, 0x9c5a3a, 0xb0683f]
+export const SHUTTER = [0x9aa0a6, 0x3f6fb0, 0x3d8b63, 0x8c5a3c, 0xcfd2d4, 0xb8442e, 0x6d7a80]
+const SHOP_FRAME = [0xb8bcc0, 0x2b2b2b, 0xc9cdd0, 0x3a3f45]
+const AWNING = [0xd62828, 0x1f8a4c, 0x1d6fb8, 0xf7c600, 0xef7b22, 0x2b2b2b]
+const GLASS_RAIL = [0x8fbdb6, 0x9fb8c4, 0x7fa8b0]
+const TRIM_WHITE = 0xf7f4ec
+const CONCRETE = 0x9a968e
+const MARQUISE = 0xd6d0c4
+const WATER_TANK = 0x2b6fd6
+const AC_UNIT = 0xdedbd2
+const DARK = 0x2b2b2b
+const ROOF_TILE = 0xb4532a
+const PLANTER = 0x3d7d33
+
+/**
+ * What each neighbourhood builds. `mix` is the chance of each street style,
+ * `floors` the apartment storeys (including the ground floor), and the rest
+ * are chances per apartment building.
+ */
+const DISTRICTS = {
+  copacabana: { mix: { apartment: 0.86, shop: 0.14 }, floors: [9, 13], spread: 2, shops: 0.85, marquise: 0.55, balcony: 0.35, glass: 0.15, ac: 0.3, tile: 0.3, penthouse: 0.15, fence: 0.15, tall: 0 },
+  ipanema: { mix: { apartment: 0.8, shop: 0.15, house: 0.05 }, floors: [7, 12], spread: 3, shops: 0.45, marquise: 0.15, balcony: 0.75, glass: 0.6, ac: 0.1, tile: 0.15, penthouse: 0.5, fence: 0.6, tall: 0.05 },
+  leblon: { mix: { apartment: 0.78, shop: 0.16, house: 0.06 }, floors: [6, 11], spread: 3, shops: 0.5, marquise: 0.15, balcony: 0.75, glass: 0.6, ac: 0.1, tile: 0.15, penthouse: 0.5, fence: 0.6, tall: 0.05 },
+  lagoa: { mix: { apartment: 1 }, floors: [10, 17], spread: 4, shops: 0.1, marquise: 0, balcony: 0.9, glass: 0.7, ac: 0.05, tile: 0.2, penthouse: 0.55, fence: 0.7, tall: 0.1 },
+  botafogo: { mix: { apartment: 0.55, shop: 0.25, house: 0.2 }, floors: [6, 14], spread: 4, shops: 0.6, marquise: 0.3, balcony: 0.5, glass: 0.4, ac: 0.2, tile: 0.2, penthouse: 0.25, fence: 0.35, tall: 0.1 },
+  gavea: { mix: { apartment: 0.45, shop: 0.2, house: 0.35 }, floors: [4, 10], spread: 3, shops: 0.4, marquise: 0.1, balcony: 0.6, glass: 0.5, ac: 0.15, tile: 0.1, penthouse: 0.3, fence: 0.5, tall: 0.05 },
+  hillside: { mix: { raw: 0.45, shop: 0.25, house: 0.2, apartment: 0.1 }, floors: [3, 5], spread: 1, shops: 0.5, marquise: 0, balcony: 0.2, glass: 0, ac: 0.15, tile: 0, penthouse: 0, fence: 0.2, tall: 0 },
+}
+/** The row facing the sea on Avenida Atlântica, Vieira Souto and Delfim Moreira. */
+const SEAFRONT = { floors: [10, 15], shops: 0.3, marquise: 0.2, balcony: 0.85, glass: 0.5, ac: 0.08, penthouse: 0.35, fence: 0.4 }
+
+/** Which neighbourhood a point is in, for the buildings' look. */
+export function districtAt(x, z) {
+  if (favelaAt(x, z, 110)) return 'hillside'
+  if (lagoaE(x, z) < 2.3) return 'lagoa'
+  if (z < -620) return x > -150 ? 'botafogo' : 'gavea'
+  if (x > -60) return 'copacabana'
+  if (x > -950) return 'ipanema'
+  return 'leblon'
+}
+
+const WIDTH = {
+  apartment: [8.5, 5.5],
+  shop: [5.5, 3.5],
+  house: [6, 3],
+  raw: [5, 3],
+}
+
+function pickStyle(mix, r) {
+  let acc = 0
+  for (const k in mix) {
+    acc += mix[k]
+    if (r < acc) return k
+  }
+  return 'apartment'
+}
+
+const pick = (rnd, arr) => arr[Math.floor(rnd() * arr.length)]
+const between = (rnd, [a, b]) => a + Math.floor(rnd() * (b - a + 1))
+
+/**
+ * Plan every building in the city. Deterministic: block (r, c) always draws
+ * from the same random stream, so the city is identical on every load.
+ * Returns { buildings, blocks: [{ i, top }], plazas: [i] } where `i` indexes
+ * the city grid arrays in terrain.js.
+ */
+export function planCity() {
+  const buildings = []
+  const blocks = []
+  const plazas = []
+  for (let r = 0; r < cityRows; r++) {
+    for (let c = 0; c < cityCols; c++) {
+      const x = CITY.x0 + (c + 0.5) * CITY.cell
+      const z = CITY.z0 + (r + 0.5) * CITY.cell
+      const d = coastZ(x) - z
+      if (d < 88) continue
+      if (lagoaE(x, z) < 1.45) continue
+      if (jockeyE(x, z) < 1.5) continue
+      if (favelaAt(x, z, 40)) continue
+      const h = heightAt(x, z)
+      if (h < 0.5 || h > 16) continue
+      if (slopeAt(x, z) > 0.12) continue
+      const rnd = mulberry32(r * 7919 + c * 104729 + 17) // one stream per block
+      const i = r * cityCols + c
+      if (rnd() < 0.12) { // a leafy square instead of buildings
+        plazas.push(i)
+        continue
+      }
+      const start = buildings.length
+      planBlock(buildings, rnd, x, z, d < 175)
+      let top = 0
+      for (let k = start; k < buildings.length; k++) top = Math.max(top, buildings[k].floorY + buildings[k].height)
+      blocks.push({ i, top })
+    }
+  }
+  return { buildings, blocks, plazas }
+}
+
+function planBlock(out, rnd, cx, cz, beachfront) {
+  const district = districtAt(cx, cz)
+  const prof = DISTRICTS[district]
+  const seafront = beachfront && (district === 'copacabana' || district === 'ipanema' || district === 'leblon')
+  const blockFloors = between(rnd, prof.floors) + (rnd() < prof.tall ? 6 : 0)
+  const block = { prof, blockFloors, seafront: false }
+  const E = BUILD_HALF
+
+  let dS = 9 + rnd() * 3
+  let dN = 9 + rnd() * 3
+  if (seafront) dS = 12
+  let sideL = 2 * E - dS - dN
+  if (sideL < 6) {
+    dS = dN = E
+    sideL = 0
+  }
+  // south row (faces the sea side), north row; both own their corners
+  row(out, rnd, { ...block, seafront }, cx - E, cz + E, 1, 0, 2 * E, 0, 1, [dS, dS], true)
+  row(out, rnd, block, cx - E, cz - E, 1, 0, 2 * E, 0, -1, [dN, dN], true)
+  if (sideL > 0) {
+    row(out, rnd, block, cx - E, cz - E + dN, 0, 1, sideL, -1, 0, [7, Math.min(E, 11)], false)
+    row(out, rnd, block, cx + E, cz - E + dN, 0, 1, sideL, 1, 0, [7, Math.min(E, 11)], false)
+  }
+}
+
+/**
+ * Fill a stretch of build line with buildings, wall to wall. (x0, z0) is the
+ * start of the line, (ax, az) the unit direction along it, (nx, nz) the way
+ * the fronts face (towards the street). The last building takes whatever is
+ * left rather than leaving a sliver.
+ */
+function row(out, rnd, block, x0, z0, ax, az, length, nx, nz, depthRange, corners) {
+  const { prof, seafront } = block
+  let s = 0
+  while (s < length - 0.01) {
+    const style = seafront ? 'apartment' : pickStyle(prof.mix, rnd())
+    const [minW, extra] = WIDTH[style]
+    let width = minW + rnd() * extra
+    if (length - s - width < minW) width = length - s
+    const depth = depthRange[0] + rnd() * (depthRange[1] - depthRange[0])
+    const along = s + width / 2
+    const fx = x0 + ax * along, fz = z0 + az * along // middle of the front wall
+    const bx = fx - nx * depth / 2, bz = fz - nz * depth / 2
+    const sx = ax ? width : depth
+    const sz = ax ? depth : width
+
+    let mask = faceBit(nx, nz)
+    if (corners && s < 0.01) mask |= faceBit(-ax, -az)
+    if (corners && s + width > length - 0.01) mask |= faceBit(ax, az)
+
+    let lowest = Infinity
+    for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) lowest = Math.min(lowest, heightAt(bx + ox * sx / 2, bz + oz * sz / 2))
+    const floorY = heightAt(fx, fz)
+
+    out.push(makeBuilding(rnd, block, style, {
+      x: bx, z: bz, sx, sz, nx, nz, mask,
+      floorY, baseY: Math.min(lowest, floorY) - 0.6,
+    }))
+    s += width
+  }
+}
+
+function makeBuilding(rnd, block, style, b) {
+  const { prof, seafront, blockFloors } = block
+  const p = seafront ? { ...prof, ...SEAFRONT } : prof
+  let floors
+  if (style === 'apartment') {
+    floors = seafront ? between(rnd, SEAFRONT.floors) : blockFloors + Math.round((rnd() - 0.5) * prof.spread)
+    floors = Math.max(3, floors)
+  } else if (style === 'shop') floors = 2 + Math.floor(rnd() * 3)
+  else if (style === 'house') floors = 1 + Math.floor(rnd() * 2)
+  else floors = 1 + Math.floor(rnd() * 3) + (prof === DISTRICTS.hillside ? 1 : 0)
+
+  const apartment = style === 'apartment'
+  const ground = apartment ? (rnd() < p.shops ? GROUND.shops : GROUND.lobby) : GROUND[style === 'shop' ? 'shops' : style]
+  const tile = apartment && rnd() < prof.tile
+  const wall = style === 'raw' ? pick(rnd, BRICK) : apartment ? pick(rnd, tile ? PASTILHA : APARTMENT_PAINT) : pick(rnd, PAINT)
+  let accent
+  if (apartment) accent = rnd() < 0.5 ? wall : pick(rnd, ACCENT)
+  else if (style === 'shop') accent = rnd() < 0.7 ? TRIM_WHITE : pick(rnd, ACCENT)
+  else accent = pick(rnd, ACCENT)
+
+  const frontW = b.nx ? b.sz : b.sx
+  const frontD = b.nx ? b.sx : b.sz
+  // shops and lobbies sit back under the floors above, on every street side
+  const inset = (apartment || style === 'shop') && (ground === GROUND.shops || ground === GROUND.lobby)
+  const c = rnd()
+  const cladding = !inset ? CLADDING.paint
+    : ground === GROUND.lobby ? (c < 0.5 ? CLADDING.granite : c < 0.8 ? CLADDING.stone : CLADDING.paint)
+    : c < 0.35 ? CLADDING.granite : c < 0.55 ? CLADDING.stone : c < 0.75 ? CLADDING.tile : CLADDING.paint
+  const groundBox = { x: b.x, z: b.z, sx: b.sx, sz: b.sz }
+  if (inset) {
+    for (const f of FACES) {
+      if (!(b.mask & f.bit)) continue
+      if (f.nx) { groundBox.sx -= GROUND_INSET; groundBox.x -= f.nx * GROUND_INSET / 2 }
+      else { groundBox.sz -= GROUND_INSET; groundBox.z -= f.nz * GROUND_INSET / 2 }
+    }
+  }
+  const penthouse = apartment && floors >= 6 && frontW >= 8 && frontD >= 9 && rnd() < p.penthouse
+  const bodyFloors = penthouse ? floors - 1 : floors
+  const height = GROUND_FLOOR + (bodyFloors - 1) * UPPER_FLOOR + (style === 'house' ? 0 : PARAPET)
+
+  return {
+    ...b,
+    style,
+    styleId: STYLE[style],
+    ground,
+    inset,
+    cladding,
+    groundBox,
+    floors: bodyFloors,
+    height,
+    wall,
+    accent,
+    tile,
+    balcony: apartment && rnd() < p.balcony,
+    rail: rnd() < p.glass ? pick(rnd, GLASS_RAIL) : rnd() < 0.5 ? TRIM_WHITE : wall,
+    marquise: apartment && ground === GROUND.shops && rnd() < p.marquise,
+    fence: ground === GROUND.lobby && rnd() < p.fence,
+    shutters: rnd() < 0.5, // shop and house windows: some with painted wooden shutters
+    ac: apartment ? p.ac : style === 'raw' ? 0.08 : 0.18,
+    penthouse,
+    seed: Math.floor(rnd() * 2147483000) + 1,
+  }
+}
+
+// ---- the parts that stick out ------------------------------------------------
+
+/** Front wall frame of face `f` of building `b`: middle of the wall, its width, the direction along it. */
+function faceFrame(b, f) {
+  const half = f.nx ? b.sx / 2 : b.sz / 2
+  return { cx: b.x + f.nx * half, cz: b.z + f.nz * half, width: f.nx ? b.sz : b.sx, tx: f.nx ? 0 : 1, tz: f.nx ? 1 : 0 }
+}
+
+/** A box against a wall: `along` the wall from its middle, `out` from it (box centre), base at y. */
+function faceBox(fr, f, along, out, y, len, h, depth, c) {
+  return {
+    x: fr.cx + fr.tx * along + f.nx * out, y, z: fr.cz + fr.tz * along + f.nz * out,
+    sx: f.nx ? depth : len, sy: h, sz: f.nx ? len : depth, c,
+  }
+}
+
+/** Upper-floor window bays across a wall, matching the facade shader. */
+export function windowBays(style, width) {
+  return Math.max(1, Math.floor(width / (style === 'apartment' ? 2.5 : 2.7)))
+}
+/** Ground-floor shop bays across a wall, matching the facade shader: { n, bayWidth }. */
+export function shopBays(width) {
+  const n = Math.max(1, Math.floor((width - 0.8) / 3.6))
+  return { n, bayWidth: (width - 0.8) / n }
+}
+
+/**
+ * Everything that sticks out of the buildings, as instance lists for
+ * buildingMeshes.js. Each item is { x, y, z, sx, sy, sz, ry?, c } like City.jsx's
+ * makeInstanced(); signs also carry `slot`, awnings `stripes`, and storefronts
+ * `kind` (SHOP_KIND), `closed`, `depth` (of the room behind) and `seed`.
+ */
+export function planDetails(buildings) {
+  const out = { slabs: [], rails: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [], roofs: [], penthouses: [] }
+  for (const b of buildings) detailBuilding(out, b)
+  return out
+}
+
+function detailBuilding(out, b) {
+  const rnd = mulberry32(b.seed)
+  const roofY = b.floorY + b.height
+  const main = FACES.find((f) => f.bit === faceBit(b.nx, b.nz))
+  const floorY = (f) => b.floorY + GROUND_FLOOR + (f - 1) * UPPER_FLOOR // f = 1 is the first floor up
+
+  for (const f of FACES) {
+    if (!(b.mask & f.bit)) continue
+    const fr = faceFrame(b, f)
+    const W = fr.width
+    const isMain = f === main
+
+    // balconies all the way up the main front: a slab and a parapet or rail
+    if (b.balcony && isMain) {
+      const span = W - 1.6
+      for (let k = 1; k < b.floors; k++) {
+        const y = floorY(k)
+        out.slabs.push(faceBox(fr, f, 0, 0.55, y, span, 0.14, 1.1, TRIM_WHITE))
+        out.rails.push(faceBox(fr, f, 0, 1.075, y + 0.14, span, 0.9, 0.05, b.rail))
+        if (rnd() < b.ac * 0.8) out.fixtures.push(faceBox(fr, f, span / 2 - 0.6, 0.35, y + 1.2, 0.75, 0.45, 0.4, AC_UNIT))
+      }
+    } else if (b.style !== 'raw' || rnd() < 0.5) {
+      // window AC units, the sound of a Copacabana summer
+      const bays = windowBays(b.style, W)
+      for (let k = 1; k < b.floors; k++) {
+        for (let j = 0; j < bays; j++) {
+          if (rnd() >= b.ac) continue
+          const along = (j + 0.5) * W / bays - W / 2
+          out.fixtures.push(faceBox(fr, f, along, 0.22, floorY(k) + 0.5, 0.72, 0.45, 0.42, AC_UNIT))
+        }
+      }
+    }
+
+    // shops: a storefront in every bay (buildingMeshes.js draws the glass,
+    // the room behind it or the shutter), a sign over most, and an awning or
+    // one long marquise. All of it hangs on the set-back ground-floor wall.
+    if (b.ground === GROUND.shops && (isMain || rnd() < 0.5)) {
+      const gf = faceFrame({ ...b, ...b.groundBox }, f)
+      const GW = gf.width
+      const { n, bayWidth } = shopBays(GW)
+      const ry = Math.atan2(f.nx, f.nz)
+      const roomDepth = Math.min(4, (f.nx ? b.groundBox.sx : b.groundBox.sz) - 1)
+      if (b.marquise && isMain) out.slabs.push(faceBox(gf, f, 0, 0.9, b.floorY + 3.0, GW, 0.22, 1.8, MARQUISE))
+      const awnings = !b.marquise && rnd() < 0.55
+      const awningColour = AWNING[Math.floor(rnd() * AWNING.length)]
+      const stripes = rnd() < 0.6 ? 1 : 0
+      const frame = pick(rnd, SHOP_FRAME)
+      for (let j = 0; j < n; j++) {
+        const along = -GW / 2 + 0.4 + bayWidth * (j + 0.5)
+        const slot = Math.floor(rnd() * SIGN_COUNT)
+        const kind = SHOP_KIND[SHOPS[slot][1]]
+        const closed = rnd() < 0.2
+        const front = faceBox(gf, f, along, 0.012, b.floorY + SHOP_OPENING / 2, 0, 0, 0, 0)
+        out.storefronts.push({
+          x: front.x, y: front.y, z: front.z, sx: bayWidth - 0.5, sy: SHOP_OPENING, sz: 1, ry,
+          c: closed ? pick(rnd, SHUTTER) : kind === SHOP_KIND.bar || kind === SHOP_KIND.grocer ? pick(rnd, SHUTTER) : frame,
+          kind, closed, depth: roomDepth, seed: rnd(), slot,
+        })
+        if (awnings) {
+          out.awnings.push({ ...faceBox(gf, f, along, 0, b.floorY + 2.3, bayWidth - 0.3, 0.5, 1.45, awningColour), ry, sx: bayWidth - 0.3, sz: 1.45, stripes })
+        }
+        if (rnd() < (closed ? 0.5 : 0.92)) {
+          const k = Math.min(1, (bayWidth - 0.4) / 2.4)
+          const onMarquise = b.marquise && isMain
+          // on the fascia above the awning (2.8-3.4 m), or standing on the marquise's front edge
+          const p = faceBox(gf, f, along, onMarquise ? 1.72 : 0.09, b.floorY + (onMarquise ? 3.22 + 0.3 * k : 3.1), 0, 0, 0, 0xffffff)
+          out.signs.push({ x: p.x, y: p.y, z: p.z, sx: 2.4 * k, sy: 0.6 * k, sz: 1, ry, c: 0xffffff, slot })
+        }
+      }
+    }
+  }
+
+  // roofs
+  const inner = { x: b.x - b.nx * 1.5, z: b.z - b.nz * 1.5 } // keep rooftop kit back from the street
+  const spot = (sizeX, sizeZ) => ({
+    x: inner.x + (rnd() - 0.5) * Math.max(0, b.sx - sizeX - 4),
+    z: inner.z + (rnd() - 0.5) * Math.max(0, b.sz - sizeZ - 4),
+  })
+  const tank = () => {
+    const p = spot(1.4, 1.4)
+    out.fixtures.push({ x: p.x, y: roofY, z: p.z, sx: 1.3, sy: 0.4, sz: 1.3, c: CONCRETE })
+    out.tanks.push({ x: p.x, y: roofY + 0.4, z: p.z, sx: 1.36, sy: 1.1, sz: 1.36, c: WATER_TANK })
+  }
+  if (b.style === 'apartment') {
+    if (b.penthouse) {
+      // the cobertura: top floor set back from the street behind a terrace
+      const fr = faceFrame(b, main)
+      const W = fr.width - 2
+      const D = (main.nx ? b.sx : b.sz) - 3.7
+      const p = faceBox(fr, main, 0, -(2.2 + D / 2), roofY - PARAPET, W, UPPER_FLOOR + PARAPET, D, b.wall)
+      out.penthouses.push({ ...p, building: b })
+      for (const side of [-1, 1]) if (rnd() < 0.7) out.fixtures.push(faceBox(fr, main, side * (W / 2 - 0.6), -0.6, roofY - PARAPET, 0.9, 0.8, 0.9, PLANTER))
+    }
+    const big = b.floors >= 12
+    const mx = big ? 4.5 : 3.2, mz = big ? 4 : 3.2
+    const p = spot(mx, mz)
+    const top = b.penthouse ? roofY + UPPER_FLOOR : roofY
+    out.fixtures.push({ x: p.x, y: top, z: p.z, sx: mx, sy: big ? 3.2 : 2.6, sz: mz, c: b.wall }) // lift machine room
+    if (big || rnd() < 0.5) {
+      const q = spot(3, 3)
+      out.fixtures.push({ x: q.x, y: top, z: q.z, sx: 3, sy: 2, sz: 3, c: CONCRETE }) // water reservoir
+    }
+    if (rnd() < 0.3) out.fixtures.push({ x: p.x + mx / 3, y: top + (big ? 3.2 : 2.6), z: p.z, sx: 0.1, sy: 3.5, sz: 0.1, c: DARK })
+    for (let k = rnd() < 0.5 ? 1 : 2; k > 0; k--) {
+      const q = spot(1, 1)
+      out.fixtures.push({ x: q.x, y: top, z: q.z, sx: 0.9, sy: 0.7, sz: 0.6, c: AC_UNIT })
+    }
+  } else if (b.style === 'shop') {
+    if (rnd() < 0.5) tank()
+    if (rnd() < 0.4) {
+      const q = spot(1, 1)
+      out.fixtures.push({ x: q.x, y: roofY, z: q.z, sx: 0.9, sy: 0.7, sz: 0.6, c: AC_UNIT })
+    }
+  } else if (b.style === 'raw') {
+    if (rnd() < 0.85) tank()
+    if (rnd() < 0.6) {
+      for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        out.fixtures.push({ x: b.x + ox * (b.sx / 2 - 0.25), y: roofY, z: b.z + oz * (b.sz / 2 - 0.25), sx: 0.07, sy: 1, sz: 0.07, c: 0x7a4a2a })
+      }
+    }
+    if (rnd() < 0.3) {
+      const q = spot(b.sx * 0.55, b.sz * 0.5)
+      out.fixtures.push({ x: q.x, y: roofY, z: q.z, sx: b.sx * 0.55, sy: 2.8, sz: b.sz * 0.5, c: pick(rnd, BRICK) })
+    }
+  } else if (b.style === 'house') {
+    // clay tile roof, its ridge along the street
+    const alongX = main.nz !== 0
+    out.roofs.push({
+      x: b.x, y: roofY, z: b.z,
+      sx: (alongX ? b.sx : b.sz) + 0.3, sy: 1.6, sz: (alongX ? b.sz : b.sx) + 0.8,
+      ry: alongX ? 0 : Math.PI / 2, c: ROOF_TILE,
+    })
+  }
+}
