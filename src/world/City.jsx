@@ -255,23 +255,13 @@ function buildFavelas() {
 }
 
 // The beach, its avenue and everything on them are planned in coast.js and drawn
-// by coastMeshes.js. The palms and umbrellas that used to stand here drew from
-// the shared `rand` stream; replaying those draws keeps the clouds and boats
-// (built afterwards) exactly where they were.
+// by coastMeshes.js. The palms and umbrellas that used to stand here drew this
+// many numbers from the shared `rand` stream; burning the same count keeps the
+// clouds and boats (built afterwards) exactly where they were, whatever the
+// terrain does.
+const LEGACY_BEACH_RAND_CALLS = 3070
 function burnLegacyBeachRand() {
-  for (let x = -1700; x < 1450; x += 26) {
-    if (Math.abs(x + 120) < 110) continue
-    for (let k = 0; k < 5; k++) rand()
-  }
-  for (let i = 0; i < 900; i++) {
-    const x = -1680 + rand() * 3100
-    if (Math.abs(x + 120) < 130) continue
-    const z = coastZ(x) - (14 + rand() * 42)
-    const h = heightAt(x, z)
-    if (h < 0.3 || h > 4) continue
-    rand()
-    rand()
-  }
+  for (let i = 0; i < LEGACY_BEACH_RAND_CALLS; i++) rand()
 }
 
 function buildClouds() {

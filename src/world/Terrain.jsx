@@ -304,6 +304,8 @@ export default function Terrain() {
         col.copy(DIRT).lerp(FOREST2, 0.25 + 0.25 * n)
       } else if (y < 22 && d > 60) {
         col.copy(CITY).offsetHSL(0, 0, n * 0.04)
+        // too steep to build on: the scrub and trees at a hill's foot
+        col.lerp(tmp.copy(FOREST2).lerp(FOREST1, 0.5 + 0.5 * n), sstep(0.12, 0.3, slope))
         ground[i * 2] = 1
         // parkland around the lagoon, thinning out into the city
         const park = 1 - sstep(70, 150, lagoaShoreDist(x, z))
@@ -320,8 +322,8 @@ export default function Terrain() {
       // shore coordinates near the seafront, so the shader can cut the ground away under it
       if (x > -1300 && x < 1170 && Math.abs(d) < 170) {
         toCoast(x, z, sc)
-        coast[i * 2] = sc.t
-        coast[i * 2 + 1] = sc.n
+        coast[i * 2] = sc.ok ? sc.t : -1e4
+        coast[i * 2 + 1] = sc.ok ? sc.n : -1e4
       } else {
         coast[i * 2] = -1e4
         coast[i * 2 + 1] = -1e4

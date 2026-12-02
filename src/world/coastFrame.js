@@ -49,5 +49,9 @@ export function toCoast(x, z, out = {}) {
   const L = Math.hypot(1, s)
   out.t = t
   out.n = ((x - t) * s - (z - coastZ(t))) / L
+  // where the shore bends hard (the Arpoador peninsula) the foot can be
+  // ambiguous: only trust an answer that leads back to the point
+  const bx = t + (out.n * s) / L, bz = coastZ(t) - out.n / L
+  out.ok = Math.abs(bx - x) + Math.abs(bz - z) < 0.5
   return out
 }

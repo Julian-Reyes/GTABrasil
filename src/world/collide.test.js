@@ -33,17 +33,18 @@ test('the sea is a wall: riding south off the beach stops at the water', () => {
 
 test('walls push the rider out and let it slide along them', () => {
   resetSolids()
-  addSolid(0, 10, 10, 4, 0, 50) // a wall across the path, faces at z = 8 and z = 12
+  // inland in Copacabana, clear of the seafront's kerbs
+  const X = 600, Z = -700
+  addSolid(X, Z + 10, 10, 4, 0, 50) // a wall across the path, faces at z = Z + 8 and Z + 12
   const out = { x: 0, z: 0 }
-  let x = 0, z = 5
-  const y = 1000 // well above any terrain, so only the box matters
+  let x = X, z = Z + 5
   for (let i = 0; i < 30; i++) {
-    slideRider(x, y - 1000 + terrainAt(x, z), z, 0.1, 0.3, out)
+    slideRider(x, terrainAt(x, z), z, 0.1, 0.3, out)
     x += out.x
     z += out.z
   }
-  assert.ok(z <= 8 - RIDER_RADIUS + 1e-6, 'never entered the wall')
-  assert.ok(x > 1, 'slid sideways along it')
+  assert.ok(z <= Z + 8 - RIDER_RADIUS + 1e-6, 'never entered the wall')
+  assert.ok(x > X + 1, 'slid sideways along it')
   resetSolids()
 })
 

@@ -129,7 +129,7 @@ const SEAFRONT = { floors: [10, 15], shops: 0.3, marquise: 0.2, balcony: 0.85, g
 
 /** Which neighbourhood a point is in, for the buildings' look. */
 export function districtAt(x, z) {
-  if (favelaAt(x, z, 110)) return 'hillside'
+  if (favelaAt(x, z, 55)) return 'hillside' // just the streets climbing into a favela
   if (lagoaE(x, z) < 2.3) return 'lagoa'
   if (z < -620) return x > -150 ? 'botafogo' : 'gavea'
   if (x > -60) return 'copacabana'
@@ -202,7 +202,7 @@ export function planCity() {
       const i = r * cityCols + c
       if (taken.has(i)) continue
       toCoast(CITY.x0 + (c + 0.5) * CITY.cell, CITY.z0 + (r + 0.5) * CITY.cell, q)
-      if (q.n < N.end - 70 || q.n > N.end + 50 || spanAt(q.t) < 0) continue
+      if (!q.ok || q.n < N.end - 70 || q.n > N.end + 50 || spanAt(q.t) < 0) continue
       forecourts.push(i)
     }
   }
@@ -236,7 +236,7 @@ function avenueEdgeZ(x) {
     z -= (N.end - q.n) * 1.1
   }
   toCoast(x, z, q)
-  return spanAt(q.t) < 0 || Math.abs(q.n - N.end) > 0.05 ? null : z
+  return !q.ok || spanAt(q.t) < 0 || Math.abs(q.n - N.end) > 0.05 ? null : z
 }
 
 /**

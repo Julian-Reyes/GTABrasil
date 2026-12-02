@@ -20,8 +20,8 @@ export { coastPoint, coastAxes, toCoast }
 
 /** The two stretches of seafront, west to east, with their lifeguard posts' numbers. */
 export const SPANS = [
-  { name: 'Leblon e Ipanema', t0: -1170, t1: -566, postos: [12, 11, 10, 9, 8, 7] },
-  { name: 'Copacabana', t0: 352, t1: 1034, postos: [6, 5, 4, 3, 2, 1] },
+  { name: 'Leblon e Ipanema', t0: -1170, t1: -262, postos: [12, 11, 10, 9, 8, 7] },
+  { name: 'Copacabana', t0: 24, t1: 1034, postos: [6, 5, 4, 3, 2, 1] },
 ]
 
 /** Where each band starts, in metres inland of the shoreline curve. */
@@ -121,7 +121,7 @@ function findOpenings(plan, streets) {
     }
     toCoast(x, z, q)
     const si = spanAt(q.t)
-    if (si < 0 || q.t < SPANS[si].t0 + 12 || q.t > SPANS[si].t1 - 12 || Math.abs(q.n - N.end) > 0.05) continue
+    if (!q.ok || si < 0 || q.t < SPANS[si].t0 + 12 || q.t > SPANS[si].t1 - 12 || Math.abs(q.n - N.end) > 0.05) continue
     const r = Math.floor((z - CITY.z0) / CITY.cell)
     if (r < 0 || r >= cityRows || !streets.vEdges[r * (cityCols + 1) + c]) continue
     plan.spans[si].openings.push({ t: q.t, half: 4.6, c, major: streets.ns[c].major })
@@ -209,7 +209,7 @@ const sandAt = (si, t, n) => {
 export function coastGround(x, z, out) {
   if (x < -1300 || x > 1170) return NaN
   toCoast(x, z, Q)
-  if (Q.n < N.sea || Q.n > N.end) return NaN
+  if (!Q.ok || Q.n < N.sea || Q.n > N.end) return NaN
   const si = spanAt(Q.t)
   if (si < 0) return NaN
   if (Q.n >= N.calcadao) {
@@ -238,7 +238,7 @@ export function coastGround(x, z, out) {
 export function coastKindAt(x, z) {
   if (x < -1300 || x > 1170) return ''
   toCoast(x, z, Q)
-  if (Q.n < N.sea || Q.n > N.end || spanAt(Q.t) < 0) return ''
+  if (!Q.ok || Q.n < N.sea || Q.n > N.end || spanAt(Q.t) < 0) return ''
   const n = Q.n
   if (n < N.calcadao) return 'sand'
   if (n < N.bike) return 'calcadao'
@@ -583,14 +583,14 @@ function planDecals(plan, si) {
 export function onSeafront(x, z, margin = 0) {
   if (x < -1350 || x > 1200) return false
   toCoast(x, z, Q)
-  if (Q.n > N.end + margin || Q.n < -50) return false
+  if (!Q.ok || Q.n > N.end + margin || Q.n < -50) return false
   for (const s of SPANS) if (Q.t >= s.t0 - margin && Q.t <= s.t1 + margin) return true
   return false
 }
 
-/** Where the bike starts: in the ocean-side lanes of Avenida Atlântica, riding east. */
+/** Where the bike starts: in the ocean-side lanes of Vieira Souto in Ipanema, just short of Posto 9, riding east toward Arpoador. */
 export function spawnPoint() {
-  const t = 420
+  const t = -680
   const P = coastPoint(t, N.oceanRoad + GUTTER + LANE / 2)
   const A = coastAxes(t)
   return { x: P.x, z: P.z, heading: Math.atan2(A.tx, A.tz) }

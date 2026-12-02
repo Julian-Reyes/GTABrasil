@@ -3,8 +3,8 @@ import { spawnPoint } from './world/coast.js'
 import { resetTouchInput } from './input.js'
 import { CAMERA_VIEWS } from './bike/chaseCamera.js'
 
-// Spawn: in the ocean-side lanes of Avenida Atlântica, riding east along the
-// beach toward Pão de Açúcar.
+// Spawn: in the ocean-side lanes of Vieira Souto in Ipanema, riding east along
+// the beach toward Arpoador.
 export const SPAWN = spawnPoint()
 
 const VIEW_KEY = 'groundrunner-camera-view'

@@ -90,8 +90,11 @@ function mountains(x, z) {
   m = Math.max(m, peak(x, z, 1780, -150, 220, 170, 2.2)) // Morro da Urca
   m = Math.max(m, peak(x, z, 1620, -240, 14, 260, 2)) // Urca neck
   m = Math.max(m, peak(x, z, 1440, -170, 190, 190, 2)) // Leme / Babilônia
-  m = Math.max(m, peak(x, z, -150, -390, 160, 250, 2)) // Cantagalo / Pavão
-  m = Math.max(m, peak(x, z, -120, 55, 38, 70, 2)) // Pedra do Arpoador
+  // Cantagalo / Pavão-Pavãozinho: a steep hill inland, just south-east of the
+  // Lagoa, leaving the Arpoador peninsula below it flat (Ipanema and
+  // Copacabana meet there, along Rua Francisco Otaviano)
+  m = Math.max(m, peak(x, z, -140, -430, 175, 175, 2.2))
+  m = Math.max(m, peak(x, z, -150, 115, 30, 42, 2)) // Pedra do Arpoador, on the peninsula's south-western point
   m = Math.max(m, peak(x, z, 340, -1480, 710, 330, 1.35)) // Corcovado (needle)
   m = Math.max(m, peak(x, z, 250, -1080, 150, 330, 2)) // Santa Marta slopes
   m = Math.max(m, tijucaRidge(x, z))
@@ -150,7 +153,7 @@ export function slopeAt(x, z) {
 export const FAVELAS = [
   { name: 'Vidigal', x: -1960, z: 10, r: 260, hMin: 6, hMax: 210 },
   { name: 'Rocinha', x: -2260, z: -560, r: 400, hMin: 25, hMax: 330 },
-  { name: 'Cantagalo', x: -150, z: -380, r: 260, hMin: 12, hMax: 150 },
+  { name: 'Cantagalo', x: -140, z: -430, r: 230, hMin: 7, hMax: 160 },
   { name: 'Babilônia', x: 1420, z: -190, r: 220, hMin: 12, hMax: 160 },
   { name: 'Santa Marta', x: 230, z: -1060, r: 200, hMin: 15, hMax: 150 },
 ]
@@ -176,8 +179,9 @@ export const LANDMARKS = [
   { name: 'Morro da Urca', x: 1780, z: -150, r: 200 },
   { name: 'Babilônia · Leme', x: 1420, z: -190, r: 200 },
   { name: 'Copacabana', x: 650, z: -150, r: 700 },
-  { name: 'Pedra do Arpoador', x: -120, z: 60, r: 170 },
-  { name: 'Cantagalo · Pavão-Pavãozinho', x: -150, z: -380, r: 240 },
+  { name: 'Pedra do Arpoador', x: -150, z: 115, r: 90 },
+  { name: 'Cantagalo · Pavão-Pavãozinho', x: -140, z: -430, r: 200 },
+  { name: 'Arpoador', x: -130, z: -40, r: 150 },
   { name: 'Ipanema', x: -500, z: -60, r: 450 },
   { name: 'Leblon', x: -1300, z: -60, r: 330 },
   { name: 'Lagoa Rodrigo de Freitas', x: -450, z: -780, r: 450 },
