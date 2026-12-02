@@ -20,6 +20,7 @@
 //    two-storey shops and tile-roofed houses.
 //  - Next to the favelas: unfinished brick and concrete, blue water tanks.
 import { heightAt, coastZ, favelaAt, lagoaE, jockeyE, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
+import { onSeafront, toCoast, spanAt, coastPoint, coastAxes, SPANS, N } from './coast.js'
 
 export const GROUND_FLOOR = 3.4
 export const UPPER_FLOOR = 3.0
@@ -158,13 +159,15 @@ const between = (rnd, [a, b]) => a + Math.floor(rnd() * (b - a + 1))
 /**
  * Plan every building in the city. Deterministic: block (r, c) always draws
  * from the same random stream, so the city is identical on every load.
- * Returns { buildings, blocks: [{ i, top }], plazas: [i] } where `i` indexes
- * the city grid arrays in terrain.js.
+ * Returns { buildings, blocks: [{ i, top }], plazas: [i], forecourts: [i] }
+ * where `i` indexes the city grid arrays in terrain.js. Forecourts are the
+ * empty blocks between the last buildings and the seafront avenue, paved over.
  */
 export function planCity() {
   const buildings = []
   const blocks = []
   const plazas = []
+  const taken = new Set()
   for (let r = 0; r < cityRows; r++) {
     for (let c = 0; c < cityCols; c++) {
       const x = CITY.x0 + (c + 0.5) * CITY.cell
@@ -177,8 +180,10 @@ export function planCity() {
       const h = heightAt(x, z)
       if (h < 0.5 || h > 16) continue
       if (slopeAt(x, z) > 0.12) continue
+      if (onSeafrontBlock(x, z)) continue // the beach and avenue come first
       const rnd = mulberry32(r * 7919 + c * 104729 + 17) // one stream per block
       const i = r * cityCols + c
+      taken.add(i)
       if (rnd() < 0.12) { // a leafy square instead of buildings
         plazas.push(i)
         continue
@@ -190,7 +195,230 @@ export function planCity() {
       blocks.push({ i, top })
     }
   }
-  return { buildings, blocks, plazas }
+  const forecourts = []
+  const q = {}
+  for (let r = 0; r < cityRows; r++) {
+    for (let c = 0; c < cityCols; c++) {
+      const i = r * cityCols + c
+      if (taken.has(i)) continue
+      toCoast(CITY.x0 + (c + 0.5) * CITY.cell, CITY.z0 + (r + 0.5) * CITY.cell, q)
+      if (q.n < N.end - 70 || q.n > N.end + 50 || spanAt(q.t) < 0) continue
+      forecourts.push(i)
+    }
+  }
+  const kind = new Uint8Array(cityCols * cityRows) // 1 built, 2 square, 3 forecourt
+  for (const { i } of blocks) kind[i] = 1
+  for (const i of plazas) kind[i] = 2
+  for (const i of forecourts) kind[i] = 3
+  bringFrontsToAvenue(buildings, kind)
+  planSeafrontRow(buildings, kind)
+  return { buildings, blocks, plazas, forecourts }
+}
+
+// ---- the seafront row ------------------------------------------------------------------
+// Avenida Atlântica, Vieira Souto and Delfim Moreira are lined with one
+// unbroken wall of tall apartment buildings, fronts on the sidewalk, broken
+// only where a cross street comes down to the beach. The city grid is square
+// to the axes and the bay curves, so this row follows the shore instead:
+// each building is turned to face the sea (`ry`) and reaches back as far as
+// the grid blocks behind it allow.
+
+const ROW_DEPTH = [9, 26]
+const BACK_LANE = 3.5 // left between the row's back walls and the blocks behind, for their sidewalk life
+const STREET_CLEAR = CITY.cell / 2 - BUILD_HALF // half a cross street, its sidewalks included
+
+/** z of the avenue's inland edge (its city sidewalk's outer line) where it crosses x, or null off the seafront. */
+function avenueEdgeZ(x) {
+  const q = {}
+  let z = coastZ(x) - N.end
+  for (let i = 0; i < 6; i++) {
+    toCoast(x, z, q)
+    z -= (N.end - q.n) * 1.1
+  }
+  toCoast(x, z, q)
+  return spanAt(q.t) < 0 || Math.abs(q.n - N.end) > 0.05 ? null : z
+}
+
+/**
+ * Where a block already stands within a few metres of the avenue (too close
+ * for a seafront building to fit in front), bring its sea-facing buildings
+ * forward until their fronts meet the avenue's sidewalk.
+ */
+function bringFrontsToAvenue(buildings, kind) {
+  for (const b of buildings) {
+    if (b.nz !== 1 || b.ry) continue
+    const front = b.z + b.sz / 2
+    const c = Math.floor((b.x - CITY.x0) / CITY.cell), r = Math.floor((front + 6 - CITY.z0) / CITY.cell)
+    if (kind[r * cityCols + c] !== 3) continue // a street runs in front: leave it
+    const edges = [b.x - b.sx / 2 + 0.01, b.x + b.sx / 2 - 0.01].map(avenueEdgeZ)
+    if (edges.some((z) => z === null)) continue
+    const gap = Math.min(...edges) - front - 0.05
+    if (gap <= 0.05 || gap >= ROW_DEPTH[0] + BACK_LANE) continue
+    b.sz += gap
+    b.z += gap / 2
+    b.groundBox = { ...b.groundBox, sz: b.groundBox.sz + gap, z: b.groundBox.z + gap / 2 }
+    b.baseY = Math.min(b.baseY, heightAt(b.x - b.sx / 2, front + gap) - 0.6, heightAt(b.x + b.sx / 2, front + gap) - 0.6)
+    b.walk = N.end - N.sidewalk
+    b.toAvenue = true
+  }
+}
+
+function planSeafrontRow(out, kind) {
+  const at = (c, r) => (c < 0 || r < 0 || c >= cityCols || r >= cityRows ? 0 : kind[r * cityCols + c])
+  const cellOf = (x, z) => [Math.floor((x - CITY.x0) / CITY.cell), Math.floor((z - CITY.z0) / CITY.cell)]
+  const q = {}, P = {}, A = {}
+
+  // the cross streets that come down to the avenue: up from the avenue
+  // through the forecourts until a block with buildings stands beside the line
+  const streets = []
+  for (let c = 0; c <= cityCols; c++) {
+    const x = CITY.x0 + c * CITY.cell
+    let z = coastZ(x) - N.end
+    for (let i = 0; i < 6; i++) {
+      toCoast(x, z, q)
+      z -= (N.end - q.n) * 1.1
+    }
+    for (let r = cellOf(x, z)[1]; r >= 0; r--) {
+      const a = at(c - 1, r), b = at(c, r)
+      if (a === 1 || b === 1) {
+        streets.push(x)
+        break
+      }
+      if (a !== 3 && b !== 3) break
+    }
+  }
+  // how far south of the grid a point must stay: a lane's width clear of the
+  // sea-facing buildings behind it, and off any square
+  const fronts = out.filter((b) => b.nz === 1 && !b.ry && avenueEdgeZ(b.x) !== null)
+  const clearOfGrid = (x, z) => {
+    for (const b of fronts) {
+      if (Math.abs(x - b.x) < b.sx / 2 + 0.5 && z < b.z + b.sz / 2 + BACK_LANE && z > b.z - b.sz / 2 - 30) return false
+    }
+    let [c, r] = cellOf(x, z)
+    while (at(c, r) === 3) r--
+    return at(c, r) === 1 || z >= CITY.z0 + (r + 1) * CITY.cell
+  }
+
+  SPANS.forEach((span, si) => {
+    const rnd = mulberry32(5003 + si * 977)
+    const row = []
+    coastPoint(span.t1 - 1, N.end, q)
+    const endX = q.x
+    let t = span.t0 + 1
+    while (t < span.t1 - 1) {
+      const wanted = WIDTH.apartment[0] + rnd() * WIDTH.apartment[1]
+      let placed = null
+      for (let d = ROW_DEPTH[1]; d >= ROW_DEPTH[0] && !placed; d -= 1) placed = fitRow(t, wanted, d)
+      if (!placed) {
+        t += 1
+        continue
+      }
+      const { tm, width, depth } = placed
+      coastAxes(tm, A)
+      coastPoint(tm, N.end, P)
+      const fx = P.x, fz = P.z
+      const cx = fx + (A.nx * depth) / 2, cz = fz + (A.nz * depth) / 2
+      const ry = Math.atan2(-A.nx, -A.nz) // local +z (the front) faces the sea
+      let lowest = Infinity
+      for (const s of [-1, 1]) for (const n of [0, depth]) lowest = Math.min(lowest, heightAt(fx + A.tx * s * width / 2 + A.nx * n, fz + A.tz * s * width / 2 + A.nz * n))
+      const floorY = heightAt(fx, fz)
+      const prof = DISTRICTS[districtAt(cx, cz)] || DISTRICTS.copacabana
+      const block = { prof, blockFloors: between(rnd, prof.floors), seafront: true }
+      const b = makeBuilding(rnd, block, 'apartment', { x: 0, z: 0, sx: width, sz: depth, nx: 0, nz: 1, mask: faceBit(0, 1), floorY, baseY: Math.min(lowest, floorY) - 0.6 })
+      b.walk = N.end - N.sidewalk // the sidewalk out to the kerb is the avenue's
+      b.ry = ry
+      b.x = cx
+      b.z = cz
+      b.front = [fx + A.tx * width / 2, fz + A.tz * width / 2] // its front's east corner, to tell if the next one is flush
+      row.push(b)
+      toCoast(b.front[0], b.front[1], q)
+      t = q.t
+    }
+
+    /**
+     * Fit a building of about `wanted` metres frontage and `depth` deep,
+     * starting at t: trimmed short of the next cross street, moved along past
+     * the last one, and kept clear of the blocks behind. Null if it can't fit.
+     */
+    function fitRow(t0, wanted, depth) {
+      let t = t0, width = wanted
+      for (let tries = 0; tries < 4; tries++) {
+        coastPoint(t, N.end, P)
+        coastAxes(t, A)
+        const room = (endX - P.x) / A.tx
+        if (room < 6) return null
+        if (room - width < WIDTH.apartment[0]) width = room
+        const tm = t + (width / 2) * A.tx
+        coastAxes(tm, A)
+        coastPoint(tm, N.end, P)
+        const corners = [-1, 1].flatMap((s) => [0, depth].map((n) => [P.x + A.tx * s * width / 2 + A.nx * n, P.z + A.tz * s * width / 2 + A.nz * n]))
+        const xs = corners.map((p) => p[0])
+        const x0 = Math.min(...xs), x1 = Math.max(...xs)
+        const west = P.x - A.tx * width / 2 // the front's west corner
+        const hit = streets.find((x) => x1 > x - STREET_CLEAR && x0 < x + STREET_CLEAR)
+        if (hit === undefined) {
+          if (!corners.every(([x, z]) => clearOfGrid(x, z))) return null
+          return { tm, width, depth }
+        }
+        if (west < hit) {
+          // the street is ahead: stop short of it, or give up if that leaves too little
+          width -= (x1 - (hit - STREET_CLEAR)) / A.tx + 0.05
+          if (width < 6) return null
+        } else {
+          // the street is behind (its corner leans back over it): start further along
+          t += (hit + STREET_CLEAR - x0) / A.tx + 0.05
+        }
+      }
+      return null
+    }
+    // ends of a run (next to a cross street or the end of the avenue) show their side walls
+    // a side wall faces a street where the next building is a street's width
+    // away (a narrow gap, where a fit failed, stays a blank party wall)
+    const gapBefore = row.map((b, i) => (i > 0 ? Math.hypot(row[i - 1].front[0] - frontWest(b)[0], row[i - 1].front[1] - frontWest(b)[1]) : Infinity))
+    row.forEach((b, i) => {
+      const startGap = gapBefore[i] > 8
+      const endGap = i === row.length - 1 || gapBefore[i + 1] > 8
+      const local = { ...b, x: 0, z: 0 }
+      if (startGap) local.mask |= faceBit(-1, 0)
+      if (endGap) local.mask |= faceBit(1, 0)
+      if (startGap || endGap) Object.assign(b, relocal(local, b))
+      placeRotated(b)
+      out.push(b)
+    })
+  })
+}
+
+/** The west corner of a seafront building's front wall. */
+function frontWest(b) {
+  return [b.front[0] - Math.cos(b.ry) * b.sx, b.front[1] + Math.sin(b.ry) * b.sx]
+}
+
+/** Recompute the parts of a building that depend on its street faces, keeping everything else. */
+function relocal(local, b) {
+  const groundBox = { x: 0, z: 0, sx: local.sx, sz: local.sz }
+  if (local.inset) {
+    for (const f of FACES) {
+      if (!(local.mask & f.bit)) continue
+      if (f.nx) { groundBox.sx -= GROUND_INSET; groundBox.x -= f.nx * GROUND_INSET / 2 }
+      else { groundBox.sz -= GROUND_INSET; groundBox.z -= f.nz * GROUND_INSET / 2 }
+    }
+  }
+  return { mask: local.mask, groundBox }
+}
+
+/** Turn a seafront building's local footprint (built about the origin) into the world. */
+function placeRotated(b) {
+  const g = b.groundBox
+  b.localGround = { ...g }
+  const c = Math.cos(b.ry), s = Math.sin(b.ry)
+  b.groundBox = { x: b.x + g.x * c + g.z * s, z: b.z - g.x * s + g.z * c, sx: g.sx, sz: g.sz }
+  delete b.front
+}
+
+/** Whether any of a block's build square falls on the seafront (with half a metre to spare). */
+function onSeafrontBlock(cx, cz) {
+  for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (onSeafront(cx + dx * BUILD_HALF, cz + dz * BUILD_HALF, 0.5)) return true
+  return false
 }
 
 function planBlock(out, rnd, cx, cz, beachfront) {
@@ -355,7 +583,22 @@ export function shopBays(width) {
  */
 export function planDetails(buildings) {
   const out = { slabs: [], rails: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [], names: [], fences: [], bushes: [], solids: [], roofs: [], penthouses: [] }
-  for (const b of buildings) detailBuilding(out, b)
+  for (const b of buildings) {
+    if (!b.ry) {
+      detailBuilding(out, b)
+      continue
+    }
+    // a building turned to face the sea: detail it square about the origin, then turn everything with it
+    const local = { slabs: [], rails: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [], names: [], fences: [], bushes: [], solids: [], roofs: [], penthouses: [] }
+    detailBuilding(local, { ...b, x: 0, z: 0, groundBox: b.localGround })
+    const c = Math.cos(b.ry), s = Math.sin(b.ry)
+    for (const key in local) {
+      for (const it of local[key]) {
+        const x = it.x, z = it.z
+        out[key].push({ ...it, x: b.x + x * c + z * s, z: b.z - x * s + z * c, ry: (it.ry || 0) + b.ry })
+      }
+    }
+  }
   return out
 }
 
@@ -490,7 +733,7 @@ function detailBuilding(out, b) {
           x: front.x, y: front.y, z: front.z, sx: bayWidth - 0.5, sy: SHOP_OPENING, sz: 1, ry,
           c: closed ? pick(rnd, SHUTTER) : kind === SHOP_KIND.bar || kind === SHOP_KIND.grocer ? pick(rnd, SHUTTER) : frame,
           kind, closed, depth: roomDepth, seed: rnd(), slot,
-          kerb: SIDEWALK + (b.inset ? GROUND_INSET : 0), // from the storefront out to the kerb
+          kerb: (b.walk ?? SIDEWALK) + (b.inset ? GROUND_INSET : 0), // from the storefront out to the kerb
         })
         if (awnings) {
           out.awnings.push({ ...faceBox(gf, f, along, 0, b.floorY + 2.3, bayWidth - 0.3, 0.5, 1.45, awningColour), ry, sx: bayWidth - 0.3, sz: 1.45, stripes })

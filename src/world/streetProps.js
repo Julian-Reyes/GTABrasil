@@ -22,11 +22,26 @@ const pick = (rnd, arr) => arr[Math.floor(rnd() * arr.length)]
 class Occupancy {
   constructor() {
     this.cells = new Map()
+    this.boxes = []
+  }
+  /** A turned box nothing may stand in: { x, z, hx, hz, c, s } (cos and sin of its yaw). */
+  addBox(b) {
+    this.boxes.push(b)
+  }
+  inBox(x, z, r) {
+    for (const b of this.boxes) {
+      const dx = x - b.x, dz = z - b.z
+      if (dx * dx + dz * dz > (b.r + r + 1) ** 2) continue
+      const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c
+      if (Math.abs(lx) < b.hx + r && Math.abs(lz) < b.hz + r) return true
+    }
+    return false
   }
   key(x, z) {
     return `${Math.floor(x / 4)},${Math.floor(z / 4)}`
   }
   free(x, z, r) {
+    if (this.inBox(x, z, r)) return false
     for (let i = -1; i <= 1; i++) {
       for (let j = -1; j <= 1; j++) {
         const list = this.cells.get(`${Math.floor(x / 4) + i},${Math.floor(z / 4) + j}`)
@@ -46,6 +61,14 @@ export function planStreetProps(plan, details) {
   const rnd = mulberry32(9001)
   const out = { tables: [], chairs: [], crates: [], fruit: [], boards: [], motos: [], bins: [], kiosks: [], solids: [] }
   const taken = new Occupancy()
+  // along the seafront the buildings come forward to the avenue, over what
+  // would be a block's sidewalk; nothing goes inside them
+  const seafront = plan.buildings.filter((b) => b.ry || b.toAvenue)
+  for (const b of seafront) {
+    const c = Math.cos(b.ry || 0), s = Math.sin(b.ry || 0)
+    const r = Math.hypot(b.sx, b.sz) / 2
+    taken.addBox({ x: b.x, z: b.z, hx: b.sx / 2, hz: b.sz / 2, c, s, r })
+  }
 
   for (const s of details.storefronts) {
     if (s.kind >= SHOP_KIND.lobby) continue

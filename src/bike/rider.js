@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { BikeModel } from './bikeModel.js'
 import { createEngine, stepEngine } from './engine.js'
 import { RIDE, ENGINE, BIKE_SCALE } from './tuning.js'
-import { slideRider, surfaceAt, terrainAt } from '../world/collide.js'
+import { slideRider, surfaceAt, groundAt } from '../world/collide.js'
 
 // The rider's handling, ported from delivery-game (src/bike/rider.ts): arcade
 // throttle / brake / drag, steering that tightens when full lock is held,
@@ -108,7 +108,7 @@ export class Rider {
     this.x = x
     this.z = z
     this.heading = heading
-    this.y = surfaceAt(x, z, terrainAt(x, z) + 0.5, this.ground)
+    this.y = surfaceAt(x, z, groundAt(x, z) + 0.5, this.ground)
     this.speed = 0
     this.vy = 0
     this.stoppedFor = 0

@@ -834,6 +834,7 @@ export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
   const bodies = []
   for (const b of plan.buildings) {
     const common = {
+      ry: b.ry || 0, // the seafront row is turned to face the sea
       c: b.wall,
       more: [b.floors, b.balcony ? (b.nx > 0.5 ? 1 : b.nx < -0.5 ? 2 : b.nz > 0.5 ? 4 : 8) : 0, b.tile ? 1 : 0, (b.shutters ? 1 : 0) + (b.fence ? 2 : 0) + 4 * b.cladding],
       accent: colourArray(b.accent),

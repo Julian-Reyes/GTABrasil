@@ -1,0 +1,597 @@
+// The seafront as plain data: Avenida Atlântica (Copacabana) and Vieira Souto /
+// Delfim Moreira (Ipanema, Leblon), from the waterline to the first buildings.
+//
+// Everything is laid out in shore coordinates (coastFrame.js): t along the
+// shore, n metres straight inland from the shoreline curve. Across the shore,
+// in order: the beach, the black-and-white wave calçadão, a two-way bike lane,
+// two lanes running east (ocean side), a raised central promenade with trees,
+// lamps and mosaic walkways, two lanes running west (city side), and the city
+// sidewalk in front of the buildings. Each band is its own surface at its own
+// height with granite kerbs between, so the steps are real: the rider bumps up
+// kerbs, and the sand lies too far below the calçadão to ride straight up
+// except at the sand ramps by the kiosks and lifeguard posts.
+//
+// Only where the coast is flat: the avenues end where the hills come down to
+// the water (Arpoador, Leme, Dois Irmãos), as the real ones do.
+import { heightAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
+import { coastPoint, coastAxes, toCoast } from './coastFrame.js'
+
+export { coastPoint, coastAxes, toCoast }
+
+/** The two stretches of seafront, west to east, with their lifeguard posts' numbers. */
+export const SPANS = [
+  { name: 'Leblon e Ipanema', t0: -1170, t1: -566, postos: [12, 11, 10, 9, 8, 7] },
+  { name: 'Copacabana', t0: 352, t1: 1034, postos: [6, 5, 4, 3, 2, 1] },
+]
+
+/** Where each band starts, in metres inland of the shoreline curve. */
+export const N = {
+  sea: 8, // the beach surface starts under the water
+  calcadao: 62,
+  bike: 70,
+  oceanRoad: 72.6,
+  median: 80,
+  cityRoad: 89,
+  sidewalk: 96.4,
+  end: 101,
+}
+/** Heights of the bands above the road. The city sidewalk sits level with the plots behind it. */
+export const LEVEL = { calcadao: 0.3, bike: 0.15, road: 0, median: 0.25, sidewalk: 0.15 }
+export const KERB = 0.18 // width of a kerb stone
+export const SEA_EDGE = 0.4 // the granite band along the calçadão's edge
+export const LANE = 3.5
+export const GUTTER = 0.2
+/** The planting strip down the middle of the central promenade. */
+export const GRASS = { n0: 82.6, n1: 86.4 }
+
+const smooth = (a, b, x) => {
+  const k = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return k * k * (3 - 2 * k)
+}
+
+// ---- road level -----------------------------------------------------------------
+// The roads sit one kerb below the ground at the avenue's inland edge, so the
+// city sidewalk meets the plots behind it without a step. The terrain inside
+// the avenue's footprint is hidden (Terrain.jsx), so nothing pokes through.
+
+const LEVEL_STEP = 1
+const levels = SPANS.map((span) => {
+  const raw = []
+  const P = {}
+  for (let t = span.t0 - 20; t <= span.t1 + 20; t += LEVEL_STEP) {
+    coastPoint(t, N.end, P)
+    raw.push(heightAt(P.x, P.z))
+  }
+  // smoothed over ±12 m so the road doesn't follow every ripple of the noise
+  const R = 12
+  return raw.map((_, i) => {
+    let s = 0, k = 0
+    for (let j = Math.max(0, i - R); j <= Math.min(raw.length - 1, i + R); j++, k++) s += raw[j]
+    return s / k - LEVEL.sidewalk
+  })
+})
+
+export function spanAt(t) {
+  for (let i = 0; i < SPANS.length; i++) if (t >= SPANS[i].t0 && t <= SPANS[i].t1) return i
+  return -1
+}
+
+/** Height of the road surface at t along span `si`. */
+export function roadLevel(si, t) {
+  const table = levels[si]
+  const f = (t - (SPANS[si].t0 - 20)) / LEVEL_STEP
+  const i = Math.max(0, Math.min(table.length - 2, Math.floor(f)))
+  const k = Math.min(1, Math.max(0, f - i))
+  return table[i] * (1 - k) + table[i + 1] * k
+}
+
+// ---- the plan (openings in the kerbs, ramps, props) ---------------------------------
+
+let active = null // set by planCoast(); the collision queries read it
+
+/**
+ * Plan the seafront. `streets` is planStreets()' result: every north–south
+ * street that reaches the avenue opens a gap in the city sidewalk, and at the
+ * main ones (and often enough to turn around) a gap in the central promenade.
+ */
+export function planCoast(streets) {
+  const rnd = mulberry32(2024)
+  const plan = { spans: SPANS.map(() => ({ openings: [], gaps: [], ramps: [] })), props: emptyProps(), decals: [], solids: [] }
+  findOpenings(plan, streets)
+  for (let si = 0; si < SPANS.length; si++) planSpan(plan, si, rnd)
+  active = plan
+  return plan
+}
+
+/** The plan the collision queries use (the last one made). */
+export const coastPlan = () => active
+
+function findOpenings(plan, streets) {
+  const q = {}
+  for (let c = 0; c <= cityCols; c++) {
+    const x = CITY.x0 + c * CITY.cell
+    // the point on this street's centre line at the avenue's inland edge
+    let z = 0
+    toCoast(x, 0, q)
+    coastPoint(q.t, N.end, q)
+    z = q.z
+    for (let i = 0; i < 6; i++) {
+      toCoast(x, z, q)
+      z -= (N.end - q.n) * 1.1
+    }
+    toCoast(x, z, q)
+    const si = spanAt(q.t)
+    if (si < 0 || q.t < SPANS[si].t0 + 12 || q.t > SPANS[si].t1 - 12 || Math.abs(q.n - N.end) > 0.05) continue
+    const r = Math.floor((z - CITY.z0) / CITY.cell)
+    if (r < 0 || r >= cityRows || !streets.vEdges[r * (cityCols + 1) + c]) continue
+    plan.spans[si].openings.push({ t: q.t, half: 4.6, c, major: streets.ns[c].major })
+  }
+  // a gap in the central promenade at every main street, and no more than ~180 m apart
+  for (const s of plan.spans) {
+    s.openings.sort((a, b) => a.t - b.t)
+    let last = -Infinity
+    for (let i = 0; i < s.openings.length; i++) {
+      const o = s.openings[i]
+      const next = s.openings[i + 1]
+      if (o.major || (next && next.t - last > 180)) {
+        s.gaps.push({ t: o.t, half: 4.6 })
+        last = o.t
+      }
+    }
+  }
+}
+
+const inRange = (list, t) => {
+  for (const o of list) if (Math.abs(t - o.t) <= o.half) return o
+  return null
+}
+
+// ---- heights ------------------------------------------------------------------------
+
+/** Height of the avenue's deck at (t, n), kerbs included. */
+export function deckHeight(si, t, n, plan = active) {
+  const y0 = roadLevel(si, t)
+  if (n < N.bike) return y0 + LEVEL.calcadao
+  if (n < N.oceanRoad) return y0 + LEVEL.bike
+  if (n < N.median) return y0
+  if (n < N.cityRoad) return plan && inRange(plan.spans[si].gaps, t) ? y0 : y0 + LEVEL.median
+  if (n < N.sidewalk) return y0
+  // a cross street's mouth ramps gently up to the street behind
+  if (plan && inRange(plan.spans[si].openings, t)) return y0 + (LEVEL.sidewalk * (Math.min(n, N.end) - N.sidewalk)) / (N.end - N.sidewalk)
+  return y0 + LEVEL.sidewalk
+}
+
+// value noise for the sand, from an integer hash
+function hash2(i, j) {
+  let h = (Math.imul(i | 0, 374761393) + Math.imul(j | 0, 668265263)) | 0
+  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+function noise2(x, y) {
+  const i = Math.floor(x), j = Math.floor(y)
+  const u = x - i, v = y - j
+  const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v)
+  const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1)
+  return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv
+}
+
+/**
+ * Height of the sand at (t, n): the natural beach slope, a shallow trough at
+ * the foot of the calçadão so it stands clear above the sand, wind-blown
+ * undulation over the dry sand, and ramps up to the calçadão.
+ */
+export function beachHeight(si, t, n, x, z, plan = active) {
+  const span = SPANS[si]
+  const ends = smooth(0, 10, t - span.t0) * smooth(0, 10, span.t1 - t)
+  let h = heightAt(x, z)
+  h -= 0.4 * smooth(N.calcadao - 7, N.calcadao - 0.5, n) * ends
+  const dunes = 0.32 * smooth(24, 34, n) * (1 - smooth(53, 59, n)) * ends
+  if (dunes > 0) h += dunes * ((noise2(t / 11, n / 8) * 0.65 + noise2(t / 4.3 + 17, n / 3.1) * 0.35) * 2 - 1)
+  if (plan) {
+    const r = inRange(plan.spans[si].ramps, t)
+    if (r) {
+      const w = smooth(N.calcadao - 8, N.calcadao - 0.15, n) * (1 - smooth(r.half - 1, r.half, Math.abs(t - r.t)))
+      h += (roadLevel(si, t) + LEVEL.calcadao - h) * w
+    }
+  }
+  return h
+}
+
+const Q = {}, AX = {}, SP = {}
+const sandAt = (si, t, n) => {
+  coastPoint(t, n, SP)
+  return beachHeight(si, t, n, SP.x, SP.z)
+}
+/**
+ * The seafront surface at a world point, or NaN off it. Fills `out` with the
+ * surface normal and `sand` (true on the beach).
+ */
+export function coastGround(x, z, out) {
+  if (x < -1300 || x > 1170) return NaN
+  toCoast(x, z, Q)
+  if (Q.n < N.sea || Q.n > N.end) return NaN
+  const si = spanAt(Q.t)
+  if (si < 0) return NaN
+  if (Q.n >= N.calcadao) {
+    out.sand = false
+    out.nx = 0
+    out.ny = 1
+    out.nz = 0
+    return deckHeight(si, Q.t, Q.n)
+  }
+  out.sand = true
+  const t = Q.t, n = Q.n
+  const h = beachHeight(si, t, n, x, z)
+  // the normal, from the slope half a metre either way along and across the shore
+  const along = sandAt(si, t + 0.5, n) - sandAt(si, t - 0.5, n)
+  const across = sandAt(si, t, n + 0.5) - sandAt(si, t, n - 0.5)
+  coastAxes(t, AX)
+  const gx = along * AX.tx + across * AX.nx, gz = along * AX.tz + across * AX.nz
+  const l = Math.hypot(gx, 1, gz)
+  out.nx = -gx / l
+  out.ny = 1 / l
+  out.nz = -gz / l
+  return h
+}
+
+/** What the seafront is made of at a world point (for the minimap), or '' off it. */
+export function coastKindAt(x, z) {
+  if (x < -1300 || x > 1170) return ''
+  toCoast(x, z, Q)
+  if (Q.n < N.sea || Q.n > N.end || spanAt(Q.t) < 0) return ''
+  const n = Q.n
+  if (n < N.calcadao) return 'sand'
+  if (n < N.bike) return 'calcadao'
+  if (n < N.oceanRoad) return 'bike'
+  if (n < N.median || (n >= N.cityRoad && n < N.sidewalk)) return 'road'
+  if (n < N.cityRoad) return 'median'
+  return 'sidewalk'
+}
+
+// ---- props ----------------------------------------------------------------------------
+
+function emptyProps() {
+  return {
+    kiosks: [], kioskSigns: [], postos: [], signs: [], tables: [], chairs: [], parasols: [], umbrellas: [],
+    beachChairs: [], towels: [], coolers: [], tents: [], nets: [], masts: [], showers: [],
+    palmTrunks: [], palmCrowns: [], trees: [], lamps: [],
+  }
+}
+
+const UMBRELLA = [0xe84a4a, 0xf2c230, 0x2f9de0, 0xf28c28, 0x1f9d55, 0xe05aa0, 0x2d3e9e, 0x13a3a0]
+const FABRIC = [0x1d6fb8, 0xf2c230, 0xe84a4a, 0x1f9d55, 0xf28c28, 0xffffff, 0x8e44ad]
+const TOWEL = [0xe84a4a, 0x2f9de0, 0xf2c230, 0x1f9d55, 0xe05aa0, 0xffffff, 0xf28c28, 0x13a3a0]
+const KIOSK_ACCENT = [0x1f8a4c, 0x1d6fb8, 0xd62828, 0xef7b22, 0x13a3a0, 0xf2b632]
+
+/**
+ * The beach kiosks, after Orla Rio's: a square kiosk with counters all round
+ * and a glazed band under a deep white roof, a lit name sign on top, the stair
+ * down to the toilets and kitchen underneath beside it, and a wooden deck out
+ * over the sand with tables under square parasols. Metres, in the kiosk's own
+ * frame (x along the shore, z out to sea, y up from the calçadão).
+ */
+export const KIOSK = {
+  inset: 2.6, // centre, in from the calçadão's edge
+  body: 3.4,
+  roof: 4.9,
+  signW: 3.2, signH: 0.6, signDepth: 0.26, signY: 2.92,
+  stairX: -3.6, stairW: 1.5, stairL: 2.6,
+  deckZ0: 2.6, deckLen: 4.6, deckHalf: 5.2,
+}
+/** Invented kiosk names, painted on the roof signs. */
+export const KIOSK_NAMES = ['Maresia', 'Onda Azul', 'Coco Gelado', 'Pôr do Sol', 'Sereia', 'Brisa do Mar', 'Canto do Siri', 'Mar Aberto', 'Bossa', 'Cajueiro', 'Ponto 9', 'Água Viva']
+const PLASTIC = [0xf2c200, 0xeeeeee, 0xc62828]
+const TREE = [0x2f6b2c, 0x3d7d33, 0x2a5f2f, 0x4c8a3a]
+const PALM_GREEN = [0x3f8a3a, 0x4f9a3e, 0x2f7a36]
+const PALM_TRUNK = [0x8a745a, 0x7d6a52, 0x96806a]
+
+const pick = (rnd, arr) => arr[Math.floor(rnd() * arr.length)]
+
+/** Yaw for an object whose local +z should point along the world direction (dx, dz). */
+const yawTo = (dx, dz) => Math.atan2(dx, dz)
+/** Yaw for an object whose local +x should point along (dx, dz). */
+const yawX = (dx, dz) => Math.atan2(-dz, dx)
+
+/** A coarse record of what stands where on the sand, so props don't pile up. */
+class Taken {
+  constructor() {
+    this.list = []
+  }
+  free(t, n, r) {
+    return this.list.every((o) => Math.hypot(o.t - t, o.n - n) >= o.r + r)
+  }
+  add(t, n, r) {
+    this.list.push({ t, n, r })
+  }
+}
+
+function planSpan(plan, si, rnd) {
+  const span = SPANS[si]
+  const s = plan.spans[si]
+  const out = plan.props
+  const solids = plan.solids
+  const len = span.t1 - span.t0
+  const P = {}, A = {}
+  const at = (t, n) => {
+    coastPoint(t, n, P)
+    coastAxes(t, A)
+    return P
+  }
+  const sandY = (t, n) => {
+    at(t, n)
+    return beachHeight(si, t, n, P.x, P.z, plan)
+  }
+  const deckY = (t, n) => deckHeight(si, t, n, plan)
+  const taken = new Taken()
+
+  // lifeguard posts, evenly along the beach, and two kiosks between each pair
+  const postoT = span.postos.map((_, k) => span.t0 + ((k + 0.5) * len) / span.postos.length)
+  const kioskT = []
+  for (let k = 0; k < postoT.length; k++) {
+    const a = k === 0 ? span.t0 + 10 : postoT[k - 1], b = postoT[k]
+    for (const f of k === 0 ? [0.55] : [1 / 3, 2 / 3]) kioskT.push(a + (b - a) * f)
+  }
+  kioskT.push(postoT[postoT.length - 1] + (span.t1 - 10 - postoT[postoT.length - 1]) * 0.45)
+  // ramps down to the sand beside every kiosk and in front of every post
+  for (const t of kioskT) s.ramps.push({ t: t + KIOSK.deckHalf + 3.4, half: 2.6 }) // just past the kiosk's deck
+  for (const t of postoT) s.ramps.push({ t, half: 2.6 })
+  s.ramps.sort((a, b) => a.t - b.t)
+
+  // ---- the lifeguard towers (postos), out on the dry sand, facing the sea
+  postoT.forEach((t, k) => {
+    const n = 50
+    at(t, n)
+    const y = sandY(t, n)
+    at(t, n)
+    const ry = yawTo(-A.nx, -A.nz)
+    out.postos.push({ x: P.x, y, z: P.z, ry, sx: 1, sy: 1, sz: 1, c: 0xd8341f })
+    // the number board on both faces of the cabin
+    for (const side of [1, -1]) {
+      out.signs.push({ x: P.x - side * A.nx * 1.17, y: y + 4.05, z: P.z - side * A.nz * 1.17, ry: side > 0 ? ry : ry + Math.PI, sx: 1.6, sy: 0.42, sz: 1, c: 0xffffff, slot: span.postos[k] - 1 })
+    }
+    solids.push({ x: P.x, z: P.z, sx: 2.7, sz: 2.7, ry, top: y + 5.2 })
+    taken.add(t, n, 5)
+  })
+
+  // ---- kiosks on the calçadão's seaward half, each with its deck out over the sand
+  kioskT.forEach((t, k) => {
+    const n = N.calcadao + KIOSK.inset
+    at(t, n)
+    const y = deckY(t, n)
+    const ry = yawTo(-A.nx, -A.nz)
+    const accent = KIOSK_ACCENT[k % KIOSK_ACCENT.length]
+    const slot = k % KIOSK_NAMES.length
+    // the kiosk's own frame: x along the shore, z out to sea
+    const tx = A.tx, tz = A.tz, sx = -A.nx, sz = -A.nz
+    const local = (lx, lz) => ({ x: P.x + lx * tx + lz * sx, z: P.z + lx * tz + lz * sz })
+    out.kiosks.push({ x: P.x, y, z: P.z, ry, sx: 1, sy: 1, sz: 1, c: accent })
+    // its name on the roof sign, facing the sea and the avenue
+    for (const side of [1, -1]) {
+      const q = local(0, side * (KIOSK.signDepth / 2 + 0.01))
+      out.kioskSigns.push({ x: q.x, y: y + KIOSK.signY, z: q.z, ry: side > 0 ? ry : ry + Math.PI, sx: KIOSK.signW - 0.1, sy: KIOSK.signH - 0.08, sz: 1, c: 0xffffff, slot })
+    }
+    solids.push({ x: P.x, z: P.z, sx: KIOSK.body + 0.2, sz: KIOSK.body + 0.2, ry, top: y + 2.5 })
+    const stair = local(KIOSK.stairX, 0)
+    solids.push({ x: stair.x, z: stair.z, sx: KIOSK.stairW + 0.1, sz: KIOSK.stairL + 0.1, ry, top: y + 0.95 })
+    // the deck, level with the calçadão: ride onto it, but it's a wall from the sand
+    const deck = local(0, KIOSK.deckZ0 + KIOSK.deckLen / 2)
+    solids.push({ x: deck.x, z: deck.z, sx: KIOSK.deckHalf * 2, sz: KIOSK.deckLen, ry, top: y + 0.02 })
+    const plastic = pick(rnd, PLASTIC)
+    for (const lx of [-3.3, 0, 3.3]) {
+      for (const lz of [KIOSK.deckZ0 + 1.3, KIOSK.deckZ0 + 3.3]) {
+        const q = local(lx + (rnd() - 0.5) * 0.3, lz + (rnd() - 0.5) * 0.2)
+        const spin = ry + (rnd() - 0.5) * 0.3
+        out.tables.push({ x: q.x, y: y + 0.02, z: q.z, ry: spin, sx: 1, sy: 1, sz: 1, c: plastic })
+        out.parasols.push({ x: q.x, y: y + 0.02, z: q.z, ry, sx: 1, sy: 1, sz: 1, c: accent })
+        for (let c = 0; c < 4; c++) {
+          if (rnd() < 0.2) continue
+          const a = spin + (c * Math.PI) / 2 + (rnd() - 0.5) * 0.3
+          out.chairs.push({ x: q.x + Math.sin(a) * 0.62, y: y + 0.02, z: q.z + Math.cos(a) * 0.62, ry: a + Math.PI, sx: 1, sy: 1, sz: 1, c: plastic })
+        }
+      }
+    }
+    taken.add(t, N.calcadao - KIOSK.deckLen / 2, KIOSK.deckHalf + 1.5)
+  })
+
+  // ---- a shower near every post, and a floodlight mast every so often
+  for (const t of postoT) {
+    const tt = t + 9, nn = N.calcadao - 1.6
+    at(tt, nn)
+    const y = sandY(tt, nn)
+    at(tt, nn)
+    out.showers.push({ x: P.x, y, z: P.z, ry: yawTo(-A.nx, -A.nz), sx: 1, sy: 1, sz: 1, c: 0xd8d8d0 })
+    solids.push({ x: P.x, z: P.z, sx: 0.5, sz: 0.5, ry: 0, top: y + 2.6 })
+    taken.add(tt, nn, 1.2)
+  }
+  for (let t = span.t0 + 40; t < span.t1 - 20; t += 92) {
+    const nn = N.calcadao - 4
+    if (!taken.free(t, nn, 2)) continue
+    at(t, nn)
+    const y = sandY(t, nn)
+    at(t, nn)
+    out.masts.push({ x: P.x, y, z: P.z, ry: yawTo(-A.nx, -A.nz), sx: 1, sy: 1, sz: 1, c: 0x9aa0a4 })
+    solids.push({ x: P.x, z: P.z, sx: 0.5, sz: 0.5, ry: 0, top: y + 13 })
+    taken.add(t, nn, 1.5)
+  }
+
+  // ---- coconut palms in the sand along the foot of the calçadão
+  for (let t = span.t0 + 6; t < span.t1 - 4; t += 19 + rnd() * 8) {
+    const nn = N.calcadao - 1.6 - rnd() * 1.2
+    if (!taken.free(t, nn, 1.6) || inRange(s.ramps, t) || inRange(s.ramps, t - 2) || inRange(s.ramps, t + 2)) continue
+    at(t, nn)
+    const y = sandY(t, nn)
+    at(t, nn)
+    const th = 8 + rnd() * 5
+    // lean toward the sea, each by its own amount
+    const ry = yawX(-A.nx, -A.nz) + (rnd() - 0.5) * 0.9
+    const bend = th * (0.5 + rnd() * 1.1)
+    const top = 0.18 * bend
+    const tilt = Math.atan((2 * top) / th) * 0.8
+    const size = 4.2 + rnd() * 1.6
+    out.palmTrunks.push({ x: P.x, y: y - 0.3, z: P.z, ry, sx: bend, sy: th + 0.3, sz: th, c: pick(rnd, PALM_TRUNK) })
+    out.palmCrowns.push({ x: P.x + Math.cos(ry) * top, y: y + th, z: P.z - Math.sin(ry) * top, ry, rz: -tilt, sx: size, sy: size, sz: size, c: pick(rnd, PALM_GREEN) })
+    solids.push({ x: P.x, z: P.z, sx: 0.7, sz: 0.7, ry: 0, top: y + th })
+    taken.add(t, nn, 1.4)
+  }
+
+  // ---- footvolley nets, the net across the beach, courts along it
+  for (let t = span.t0 + 70; t < span.t1 - 40; t += 105 + rnd() * 30) {
+    const nn = 40 + rnd() * 4
+    if (!taken.free(t, nn, 8)) continue
+    at(t, nn)
+    const y = sandY(t, nn)
+    at(t, nn)
+    out.nets.push({ x: P.x, y, z: P.z, ry: yawTo(A.nx, A.nz), sx: 1, sy: 1, sz: 1, c: 0xffffff })
+    for (const side of [-1, 1]) solids.push({ x: P.x + A.nx * side * 4, z: P.z + A.nz * side * 4, sx: 0.3, sz: 0.3, ry: 0, top: y + 2.6 })
+    taken.add(t, nn, 9)
+  }
+
+  // ---- beach vendors' tents (barracas), each with its regulars' umbrellas around it
+  const tents = []
+  for (let t = span.t0 + 25; t < span.t1 - 15; t += 48 + rnd() * 20) {
+    const nn = 47 + rnd() * 4
+    if (!taken.free(t, nn, 3)) continue
+    at(t, nn)
+    const y = sandY(t, nn)
+    at(t, nn)
+    out.tents.push({ x: P.x, y, z: P.z, ry: yawTo(-A.nx, -A.nz) + (rnd() - 0.5) * 0.3, sx: 1, sy: 1, sz: 1, c: pick(rnd, UMBRELLA) })
+    solids.push({ x: P.x, z: P.z, sx: 2.6, sz: 2.6, ry: yawTo(-A.nx, -A.nz), top: y + 2.6 })
+    taken.add(t, nn, 2.4)
+    tents.push(t)
+  }
+
+  // ---- umbrellas with chairs, towels and coolers: thick around the tents, sparse elsewhere
+  const tries = Math.round(len * 1.2)
+  for (let i = 0; i < tries; i++) {
+    let t, nn
+    if (tents.length && rnd() < 0.7) {
+      t = tents[Math.floor(rnd() * tents.length)] + (rnd() - 0.5) * 34
+      nn = 28 + rnd() * 24
+    } else {
+      t = span.t0 + 8 + rnd() * (len - 16)
+      nn = 26 + rnd() * 28
+    }
+    if (t < span.t0 + 6 || t > span.t1 - 6 || !taken.free(t, nn, 1.5)) continue
+    taken.add(t, nn, 1.5)
+    at(t, nn)
+    const y = sandY(t, nn)
+    at(t, nn)
+    const sea = yawTo(-A.nx, -A.nz)
+    const color = pick(rnd, UMBRELLA)
+    const tiltX = (rnd() - 0.5) * 0.12, tiltZ = (rnd() - 0.5) * 0.12
+    out.umbrellas.push({ x: P.x, y: y - 0.3, z: P.z, ry: rnd() * 6, rx: tiltX, rz: tiltZ, sx: 1, sy: 1, sz: 1, c: color })
+    solids.push({ x: P.x, z: P.z, sx: 0.25, sz: 0.25, ry: 0, top: y + 2.3 })
+    // two chairs in its shade, facing the sea; sometimes a towel and a cooler
+    const fabric = pick(rnd, FABRIC)
+    const chairs = rnd() < 0.8 ? 2 : rnd() < 0.5 ? 1 : 3
+    for (let c = 0; c < chairs; c++) {
+      const off = (c - (chairs - 1) / 2) * 0.75
+      const cx = P.x + A.tx * off - A.nx * 0.4, cz = P.z + A.tz * off - A.nz * 0.4
+      out.beachChairs.push({ x: cx, y, z: cz, ry: sea + (rnd() - 0.5) * 0.5, sx: 1, sy: 1, sz: 1, c: rnd() < 0.7 ? fabric : pick(rnd, FABRIC) })
+    }
+    if (rnd() < 0.45) {
+      const off = (rnd() < 0.5 ? -1 : 1) * (1.3 + rnd() * 0.6)
+      out.towels.push({ x: P.x + A.tx * off - A.nx * 1.2, y: y + 0.01, z: P.z + A.tz * off - A.nz * 1.2, ry: sea + (rnd() - 0.5) * 0.8, sx: 1, sy: 1, sz: 1, c: pick(rnd, TOWEL) })
+    }
+    if (rnd() < 0.3) out.coolers.push({ x: P.x + A.nx * 0.5, y, z: P.z + A.nz * 0.5, ry: rnd() * 6, sx: 1, sy: 1, sz: 1, c: rnd() < 0.6 ? 0x2f6fb0 : 0xd62828 })
+  }
+  // a few towels out on their own, nearer the water
+  for (let i = 0; i < len / 9; i++) {
+    const t = span.t0 + 8 + rnd() * (len - 16), nn = 24 + rnd() * 10
+    if (!taken.free(t, nn, 1)) continue
+    taken.add(t, nn, 1)
+    at(t, nn)
+    const y = sandY(t, nn)
+    at(t, nn)
+    out.towels.push({ x: P.x, y: y + 0.01, z: P.z, ry: yawTo(-A.nx, -A.nz) + (rnd() - 0.5) * 1.2, sx: 1, sy: 1, sz: 1, c: pick(rnd, TOWEL) })
+  }
+
+  // ---- the central promenade: trees down the planting strip, double lamps between them
+  const midN = (GRASS.n0 + GRASS.n1) / 2
+  const clearOfGaps = (t, r) => !s.gaps.some((g) => Math.abs(t - g.t) < g.half + r)
+  for (let t = span.t0 + 6; t < span.t1 - 4; t += 12) {
+    if (clearOfGaps(t, 2.5)) {
+      at(t, midN)
+      const y = deckY(t, midN)
+      const h = 3.2 + rnd() * 1.6
+      out.trees.push({ x: P.x, y, z: P.z, ry: rnd() * 6, sx: 1, sy: h / 4, sz: 1, c: pick(rnd, TREE) })
+      solids.push({ x: P.x, z: P.z, sx: 0.5, sz: 0.5, ry: 0, top: y + h })
+    }
+    const tl = t + 6
+    if (tl < span.t1 - 4 && clearOfGaps(tl, 1.5)) {
+      at(tl, midN)
+      const y = deckY(tl, midN)
+      out.lamps.push({ x: P.x, y, z: P.z, ry: yawTo(A.nx, A.nz), sx: 1, sy: 1, sz: 1, c: 0x4a4f54 })
+      solids.push({ x: P.x, z: P.z, sx: 0.35, sz: 0.35, ry: 0, top: y + 9 })
+    }
+  }
+
+  planDecals(plan, si)
+}
+
+// ---- road paint: zebra crossings, stop lines, arrows, bicycles -------------------------
+
+export const DECAL = { rect: 0, arrow: 1, bike: 2 }
+const WHITE_PAINT = 0xf2f2ec
+
+function planDecals(plan, si) {
+  const span = SPANS[si]
+  const s = plan.spans[si]
+  const P = {}, A = {}
+  const put = (t, n, len, wid, shape, flip = false) => {
+    coastPoint(t, n, P)
+    coastAxes(t, A)
+    const ry = yawX(A.tx, A.tz) + (flip ? Math.PI : 0)
+    plan.decals.push({ x: P.x, y: deckHeight(si, t, n, plan) + 0.012, z: P.z, ry, sx: len, sy: 1, sz: wid, c: WHITE_PAINT, shape })
+  }
+  const zebra = (t, n0, n1) => {
+    for (let n = n0 + 0.5; n < n1 - 0.4; n += 1.0) put(t, n + 0.25, 3, 0.5, DECAL.rect)
+  }
+  const oceanLanes = [N.oceanRoad + GUTTER + LANE / 2, N.oceanRoad + GUTTER + LANE * 1.5]
+  const cityLanes = [N.cityRoad + GUTTER + LANE / 2, N.cityRoad + GUTTER + LANE * 1.5]
+
+  // a zebra across the city lanes beside every cross street, with a stop line
+  // for the westbound traffic coming up to it; at the gaps in the promenade it
+  // carries on across the ocean lanes and the bike lane to the beach
+  for (const o of s.openings) {
+    const tz = o.t - o.half - 2
+    if (tz < span.t0 + 6) continue
+    zebra(tz, N.cityRoad, N.sidewalk)
+    put(tz + 3, (N.cityRoad + N.sidewalk) / 2, 0.4, N.sidewalk - N.cityRoad - 0.5, DECAL.rect)
+    if (inRange(s.gaps, o.t)) {
+      zebra(tz, N.oceanRoad, N.median)
+      put(tz - 3, (N.oceanRoad + N.median) / 2, 0.4, N.median - N.oceanRoad - 0.5, DECAL.rect)
+      for (let n = N.bike + 0.2; n < N.oceanRoad - 0.3; n += 0.6) put(tz, n + 0.25, 3, 0.3, DECAL.rect)
+    }
+  }
+  // arrows in every lane, eastbound on the ocean side and westbound on the city side
+  for (let t = span.t0 + 30; t < span.t1 - 20; t += 55) {
+    if (s.openings.some((o) => Math.abs(t - o.t) < 14)) continue
+    for (const n of oceanLanes) put(t, n, 3.4, 1.0, DECAL.arrow)
+    for (const n of cityLanes) put(t + 20, n, 3.4, 1.0, DECAL.arrow, true)
+  }
+  // bicycles painted down the bike lane, one each way
+  for (let t = span.t0 + 15; t < span.t1 - 10; t += 40) {
+    put(t, N.bike + 0.65, 1.5, 0.9, DECAL.bike)
+    put(t + 20, N.oceanRoad - KERB - 0.6, 1.5, 0.9, DECAL.bike, true)
+  }
+}
+
+// ---- footprint helpers for other planners ---------------------------------------------
+
+/** Whether a world point lies on the seafront (beach or avenue), with `margin` metres to spare inland. */
+export function onSeafront(x, z, margin = 0) {
+  if (x < -1350 || x > 1200) return false
+  toCoast(x, z, Q)
+  if (Q.n > N.end + margin || Q.n < -50) return false
+  for (const s of SPANS) if (Q.t >= s.t0 - margin && Q.t <= s.t1 + margin) return true
+  return false
+}
+
+/** Where the bike starts: in the ocean-side lanes of Avenida Atlântica, riding east. */
+export function spawnPoint() {
+  const t = 420
+  const P = coastPoint(t, N.oceanRoad + GUTTER + LANE / 2)
+  const A = coastAxes(t)
+  return { x: P.x, z: P.z, heading: Math.atan2(A.tx, A.tz) }
+}

@@ -2,8 +2,10 @@ import { useMemo, useLayoutEffect } from 'react'
 import * as THREE from 'three'
 import { coastZ, favelaAt, lagoaE, fbm, sstep, MAP_SIZE, CITY as CITY_GRID, cityCols, cityRows, cityTop, cityFoot, cityPlaza, lagoaShoreDist, LAGOA, JOCKEY } from './terrain.js'
 import { terrainGrid, TERRAIN_SEG as SEG } from './collide.js'
-import { planStreets, pavingAt, ROAD_HALF, KERB_RADIUS, CROSSWALK } from './streets.js'
-import { SIDEWALK, GROUND_INSET } from './buildings.js'
+import { planStreets, pavingAt, ROAD_HALF, KERB_RADIUS, CROSSWALK, CELL } from './streets.js'
+import { SIDEWALK, GROUND_INSET, BUILD_HALF } from './buildings.js'
+import { SPANS, N } from './coast.js'
+import { toCoast } from './coastFrame.js'
 
 const C = (hex) => new THREE.Color(hex)
 const SAND = C('#ecd6a2'), WET = C('#b9a47a'), SEABED = C('#6f7f6a')
@@ -19,10 +21,11 @@ const FOREST1 = C('#2f5d2a'), FOREST2 = C('#4f7f36'), FOREST3 = C('#244a24')
 //  - a paved plot under each block's buildings, grass on the blocks left as squares
 //  - the Jockey Club racetrack west of the lagoon
 //  - the lagoon's perimeter: stone edge, park with a cycle path, ring avenue
-//  - the black-and-white wave promenade along the beaches
-// Per-vertex inputs: `aGround` (x = city mask, y = metres inland from the coast,
-// z = promenade mask) and `aLake` (x = metres from the lagoon's waterline,
-// y = mask for the flat shore). `uCityMap` has one texel per block: r = buildings,
+//  - nothing inside the seafront's footprint: the beach and the avenue are
+//    their own meshes (coastMeshes.js), so the ground under them is cut away
+// Per-vertex inputs: `aGround` (x = city mask, y = metres inland from the coast),
+// `aLake` (x = metres from the lagoon's waterline, y = mask for the flat shore)
+// and `aCoast` (shore coordinates t, n; see coastFrame.js). `uCityMap` has one texel per block: r = buildings,
 // g = footprint / 40 m, b = square, a = paving style. `uStreets` has one texel
 // per grid line (row 0 north–south, row 1 east–west): r = main street,
 // g = one-way, b = direction. `uJunctions` has one texel per junction, its N,
@@ -36,8 +39,9 @@ const GROUND_FUNCS = /* glsl */ `
   uniform vec2 uCityOrigin;
   uniform float uCell;
   uniform vec2 uGrid;
-  varying vec3 vGround;
+  varying vec2 vGround;
   varying vec2 vLake;
+  varying vec2 vCoast;
   varying vec2 vXZ;
 
   // hash without sin(), which loses precision at city-sized coordinates on some GPUs
@@ -105,6 +109,10 @@ const GROUND_FUNCS = /* glsl */ `
 `
 
 const GROUND_FRAG = /* glsl */ `
+  // the seafront's own meshes cover this
+  #ifdef COAST_CUT
+  if (vCoast.y > ${f(N.sea + 0.5)} && vCoast.y < ${f(N.end - 0.02)} && (${SPANS.map((sp) => `(vCoast.x > ${f(sp.t0)} && vCoast.x < ${f(sp.t1)})`).join(' || ')})) discard;
+  #endif
   float px = max(fwidth(vXZ.x), fwidth(vXZ.y)); // metres per pixel
   float fine = 1.0 - smoothstep(0.4, 1.2, px);  // fades thin markings with distance
   vec3 ASPHALT = vec3(0.085, 0.085, 0.095);
@@ -138,19 +146,26 @@ const GROUND_FRAG = /* glsl */ `
     float walk = (1.0 - road) * (1.0 - smoothstep(walkW - px * 0.5, walkW + px * 0.5, inner));
 
     vec3 ground = diffuseColor.rgb;
+    float style = floor(info.a * 255.0 / 64.0 + 0.5);
     if (built > 0.5) {
       // paved plot, shaded where it meets the buildings
       float rnd = hash12(cid);
       ground = mix(vec3(0.36, 0.33, 0.29), vec3(0.44, 0.41, 0.36), rnd);
       vec2 pq = abs(cf - 0.5) * uCell - info.g * ${(MAX_FOOT / 2).toFixed(1)};
       ground *= mix(0.6, 1.0, smoothstep(0.0, 4.0, max(pq.x, pq.y)));
-    } else if (info.b > 0.5) {
+      // in front of the buildings where no street runs (facing the seafront), more sidewalk
+      vec2 e = min(cf, 1.0 - cf) * uCell;
+      if (min(e.x, e.y) < ${f(CITY_GRID.cell / 2 - BUILD_HALF + 0.5)}) ground = pavement(e.x < e.y ? vXZ.y : vXZ.x, 8.0 + mod(min(e.x, e.y), 1.0), style, px);
+    } else if (info.b > 0.75) {
       ground = GRASS; // a square among the buildings (City.jsx plants trees on it)
+    } else if (info.b > 0.25) {
+      // a forecourt between the last buildings and the seafront avenue, paved over
+      ground = pavement(vXZ.x, 8.0 + mod(vXZ.y, 64.0), style, px);
     }
 
     if (walk > 0.001) {
       float u = q.x < q.y ? vXZ.y : vXZ.x;
-      ground = mix(ground, pavement(u, inner, floor(info.a * 255.0 / 64.0 + 0.5), px), walk);
+      ground = mix(ground, pavement(u, inner, style, px), walk);
     }
 
     if (road > 0.001) {
@@ -248,13 +263,6 @@ const GROUND_FRAG = /* glsl */ `
     diffuseColor.rgb = mix(diffuseColor.rgb, lg, lakeMask);
   }
 
-  // calçadão: wavy black-and-white stone stripes running along the beach
-  float prom = smoothstep(0.35, 0.65, vGround.z) * smoothstep(61.0 - px, 62.0, vGround.y) * (1.0 - smoothstep(72.0, 73.0 + px, vGround.y));
-  if (prom > 0.0) {
-    float stripe = step(0.5, fract((vGround.y + 1.1 * sin(vXZ.x * 0.9)) / 2.4));
-    vec3 stone = mix(mix(vec3(0.03), vec3(0.75), stripe), vec3(0.36), smoothstep(0.3, 1.0, px));
-    diffuseColor.rgb = mix(diffuseColor.rgb, stone, prom);
-  }
 `
 
 export default function Terrain() {
@@ -263,7 +271,9 @@ export default function Terrain() {
     g.rotateX(-Math.PI / 2)
     const pos = g.attributes.position
     const colors = new Float32Array(pos.count * 3)
-    const ground = new Float32Array(pos.count * 3)
+    const ground = new Float32Array(pos.count * 2)
+    const coast = new Float32Array(pos.count * 2)
+    const sc = {}
     const lake = new Float32Array(pos.count * 2)
     const col = new THREE.Color()
     const tmp = new THREE.Color()
@@ -294,7 +304,7 @@ export default function Terrain() {
         col.copy(DIRT).lerp(FOREST2, 0.25 + 0.25 * n)
       } else if (y < 22 && d > 60) {
         col.copy(CITY).offsetHSL(0, 0, n * 0.04)
-        ground[i * 3] = 1
+        ground[i * 2] = 1
         // parkland around the lagoon, thinning out into the city
         const park = 1 - sstep(70, 150, lagoaShoreDist(x, z))
         if (park > 0) col.lerp(tmp.copy(FOREST2).lerp(FOREST1, 0.5 + 0.5 * n), park * 0.85)
@@ -303,20 +313,46 @@ export default function Terrain() {
         tmp.copy(FOREST3)
         col.lerp(tmp, Math.min(0.6, y / 900))
       }
-      ground[i * 3 + 1] = d
+      ground[i * 2 + 1] = d
       const ld = lagoaShoreDist(x, z)
       lake[i * 2] = Math.max(-40, Math.min(120, ld))
       if (ld < 75 && y < 5 && y > -5) lake[i * 2 + 1] = 1
-      // promenade: Leblon to Leme, skipping the Arpoador rock (same span as the palms)
-      if (x > -1720 && x < 1470 && Math.abs(x + 120) > 110 && y > 0.8 && y < 5 && lagoaE(x, z) > 1.1) ground[i * 3 + 2] = 1
+      // shore coordinates near the seafront, so the shader can cut the ground away under it
+      if (x > -1300 && x < 1170 && Math.abs(d) < 170) {
+        toCoast(x, z, sc)
+        coast[i * 2] = sc.t
+        coast[i * 2 + 1] = sc.n
+      } else {
+        coast[i * 2] = -1e4
+        coast[i * 2 + 1] = -1e4
+      }
       colors[i * 3] = col.r
       colors[i * 3 + 1] = col.g
       colors[i * 3 + 2] = col.b
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    g.setAttribute('aGround', new THREE.BufferAttribute(ground, 3))
+    g.setAttribute('aGround', new THREE.BufferAttribute(ground, 2))
+    g.setAttribute('aCoast', new THREE.BufferAttribute(coast, 2))
     g.setAttribute('aLake', new THREE.BufferAttribute(lake, 2))
     g.computeVertexNormals()
+    // Triangles near the seafront go last, in their own group drawn with the
+    // material that cuts the ground away under the beach and avenue. A shader
+    // that can discard costs the GPU its early depth test, so the rest of the
+    // terrain keeps the plain one.
+    const index = g.index.array
+    const plain = [], cut = []
+    const nearCoast = (v) => {
+      const t = coast[v * 2], n = coast[v * 2 + 1]
+      return n > N.sea - 20 && n < N.end + 20 && SPANS.some((sp) => t > sp.t0 - 20 && t < sp.t1 + 20)
+    }
+    for (let k = 0; k < index.length; k += 3) {
+      const tri = [index[k], index[k + 1], index[k + 2]]
+      ;(tri.some(nearCoast) ? cut : plain).push(...tri)
+    }
+    g.setIndex([...plain, ...cut])
+    g.clearGroups()
+    g.addGroup(0, plain.length, 0)
+    g.addGroup(plain.length, cut.length, 1)
     return g
   }, [])
 
@@ -329,21 +365,27 @@ export default function Terrain() {
     const cityMap = tex(cityCols, cityRows)
     const streetMap = tex(Math.max(cityCols, cityRows) + 1, 2)
     const junctionMap = tex(cityCols + 1, cityRows + 1)
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 })
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.uCityMap = { value: cityMap }
-      shader.uniforms.uStreets = { value: streetMap }
-      shader.uniforms.uJunctions = { value: junctionMap }
-      shader.uniforms.uCityOrigin = { value: new THREE.Vector2(CITY_GRID.x0, CITY_GRID.z0) }
-      shader.uniforms.uCell = { value: CITY_GRID.cell }
-      shader.uniforms.uGrid = { value: new THREE.Vector2(cityCols, cityRows) }
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 aGround;\nattribute vec2 aLake;\nvarying vec3 vGround;\nvarying vec2 vLake;\nvarying vec2 vXZ;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;\nvLake = aLake;\nvXZ = position.xz;')
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + GROUND_FUNCS)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n' + GROUND_FRAG)
+    const make = (cut) => {
+      const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 })
+      if (cut) material.defines = { COAST_CUT: '' }
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.uCityMap = { value: cityMap }
+        shader.uniforms.uStreets = { value: streetMap }
+        shader.uniforms.uJunctions = { value: junctionMap }
+        shader.uniforms.uCityOrigin = { value: new THREE.Vector2(CITY_GRID.x0, CITY_GRID.z0) }
+        shader.uniforms.uCell = { value: CITY_GRID.cell }
+        shader.uniforms.uGrid = { value: new THREE.Vector2(cityCols, cityRows) }
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute vec2 aGround;\nattribute vec2 aLake;\nattribute vec2 aCoast;\nvarying vec2 vGround;\nvarying vec2 vLake;\nvarying vec2 vCoast;\nvarying vec2 vXZ;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;\nvLake = aLake;\nvCoast = aCoast;\nvXZ = position.xz;')
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\n' + GROUND_FUNCS)
+          .replace('#include <color_fragment>', '#include <color_fragment>\n' + GROUND_FRAG)
+      }
+      material.customProgramCacheKey = () => (cut ? 'terrain-cut' : 'terrain')
+      return material
     }
+    const material = [make(false), make(true)]
     return { material, cityMap, streetMap, junctionMap }
   }, [])
 
@@ -355,12 +397,12 @@ export default function Terrain() {
       const z = CITY_GRID.z0 + (Math.floor(i / cityCols) + 0.5) * CITY_GRID.cell
       data[i * 4] = cityTop[i] ? 255 : 0
       data[i * 4 + 1] = Math.min(255, (cityFoot[i] / MAX_FOOT) * 255)
-      data[i * 4 + 2] = cityPlaza[i] ? 255 : 0
+      data[i * 4 + 2] = cityPlaza[i] === CELL.square ? 255 : cityPlaza[i] === CELL.forecourt ? 128 : 0
       data[i * 4 + 3] = pavingAt(x, z) * 64
     }
     cityMap.needsUpdate = true
 
-    const streets = planStreets(cityTop)
+    const streets = planStreets(cityTop, cityPlaza)
     const lines = streetMap.image.data
     const W = streetMap.image.width
     const put = (k, s) => {

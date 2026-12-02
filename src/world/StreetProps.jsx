@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { game } from '../game.js'
+import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from './propParts.js'
 
 // Draws the sidewalk props planned in streetProps.js, streamed: the whole
 // city's worth (tens of thousands of chairs, crates and bikes) would be
@@ -15,40 +16,6 @@ const RADIUS = 170
 const STEP = 12
 const CELL = 40
 
-// ---- geometry ---------------------------------------------------------------
-// A prop is a few low-poly parts merged into one geometry. Each part has its
-// own vertex colour and a tint flag: tinted parts are multiplied by the
-// instance colour (a table's plastic, a bike's paint), the rest keep their own
-// colour (tyres, a seat, the orange of a bin).
-
-function part(geometry, hex, tint, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0 } = {}) {
-  const g = geometry.index ? geometry.toNonIndexed() : geometry
-  g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)))
-  const n = g.attributes.position.count
-  const c = new THREE.Color(hex)
-  const colors = new Float32Array(n * 3)
-  for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3)
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-  g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(n).fill(tint), 1))
-  if (g.attributes.uv) g.deleteAttribute('uv')
-  return g
-}
-const box = (w, h, d) => new THREE.BoxGeometry(w, h, d)
-const cyl = (r, h, seg = 8) => new THREE.CylinderGeometry(r, r, h, seg)
-const WHITE = 0xffffff
-
-/** A bar table, 0.7 m square: top and four legs, all in the instance's plastic colour. */
-function tableGeo() {
-  const parts = [part(box(0.7, 0.04, 0.7), WHITE, 1, { y: 0.72 })]
-  for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) parts.push(part(box(0.04, 0.72, 0.04), WHITE, 1, { x, y: 0.36, z }))
-  return mergeGeometries(parts)
-}
-/** A plastic chair facing +z. */
-function chairGeo() {
-  const parts = [part(box(0.42, 0.04, 0.42), WHITE, 1, { y: 0.44 }), part(box(0.42, 0.42, 0.04), WHITE, 1, { y: 0.68, z: -0.2, rx: -0.12 })]
-  for (const [x, z] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) parts.push(part(box(0.035, 0.44, 0.035), WHITE, 1, { x, y: 0.22, z }))
-  return mergeGeometries(parts)
-}
 /** A crate, open at the top: in the instance colour (wood, or plastic). */
 function crateGeo() {
   return mergeGeometries([
@@ -128,20 +95,6 @@ function kioskGeo() {
   return mergeGeometries(parts)
 }
 
-function propMaterial() {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75 })
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aTint;')
-      .replace('#include <color_vertex>', /* glsl */ `
-        vColor = vec3(1.0);
-        vColor *= color;
-        vColor = mix(vColor, vColor * instanceColor.xyz, aTint);`)
-  }
-  mat.customProgramCacheKey = () => 'street-prop'
-  return mat
-}
-
 // ---- streaming ----------------------------------------------------------------
 
 const dummy = new THREE.Object3D()
@@ -203,19 +156,25 @@ class Streamed {
 
 /** The sidewalk props from planStreetProps(), drawn around the rider. */
 export default function StreetProps({ props }) {
-  const streams = useMemo(() => {
+  const kinds = useMemo(() => {
     const mat = propMaterial()
     return [
-      new Streamed(tableGeo(), mat, props.tables),
-      new Streamed(chairGeo(), mat, props.chairs),
-      new Streamed(crateGeo(), mat, props.crates),
-      new Streamed(fruitGeo(), mat, props.fruit),
-      new Streamed(boardGeo(), mat, props.boards),
-      new Streamed(motoGeo(), mat, props.motos),
-      new Streamed(binGeo(), mat, props.bins),
-      new Streamed(kioskGeo(), mat, props.kiosks),
+      [tableGeo(), mat, props.tables],
+      [chairGeo(), mat, props.chairs],
+      [crateGeo(), mat, props.crates],
+      [fruitGeo(), mat, props.fruit],
+      [boardGeo(), mat, props.boards],
+      [motoGeo(), mat, props.motos],
+      [binGeo(), mat, props.bins],
+      [kioskGeo(), mat, props.kiosks],
     ]
   }, [props])
+  return <StreamedProps kinds={kinds} />
+}
+
+/** Any props, as [geometry, material, items] per kind, drawn only near the rider. */
+export function StreamedProps({ kinds }) {
+  const streams = useMemo(() => kinds.map(([geometry, material, items]) => new Streamed(geometry, material, items)), [kinds])
   const last = useRef({ x: Infinity, z: Infinity })
 
   useFrame(() => {

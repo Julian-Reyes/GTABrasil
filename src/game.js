@@ -1,13 +1,11 @@
 import * as THREE from 'three'
-import { coastZ } from './world/terrain.js'
+import { spawnPoint } from './world/coast.js'
 import { resetTouchInput } from './input.js'
 import { CAMERA_VIEWS } from './bike/chaseCamera.js'
 
-// Spawn: on the Copacabana promenade, between the palms and the sand, riding
-// east along the beach toward Pão de Açúcar.
-const SPAWN_X = 300
-const beachSlope = (coastZ(SPAWN_X + 1) - coastZ(SPAWN_X - 1)) / 2
-export const SPAWN = { x: SPAWN_X, z: coastZ(SPAWN_X) - 64.5, heading: Math.atan2(1, beachSlope) }
+// Spawn: in the ocean-side lanes of Avenida Atlântica, riding east along the
+// beach toward Pão de Açúcar.
+export const SPAWN = spawnPoint()
 
 const VIEW_KEY = 'groundrunner-camera-view'
 function loadView() {

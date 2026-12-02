@@ -7,9 +7,13 @@ const plan = planCity()
 const details = planDetails(plan.buildings)
 const props = planStreetProps(plan, details)
 
+// the ground floor's footprint, turned with the building if it faces the sea at an angle
 const insideBuilding = (x, z) => plan.buildings.some((b) => {
   const g = b.groundBox
-  return Math.abs(x - g.x) < g.sx / 2 - 0.05 && Math.abs(z - g.z) < g.sz / 2 - 0.05
+  const c = Math.cos(b.ry || 0), s = Math.sin(b.ry || 0)
+  const dx = x - g.x, dz = z - g.z
+  const lx = dx * c - dz * s, lz = dx * s + dz * c
+  return Math.abs(lx) < g.sx / 2 - 0.05 && Math.abs(lz) < g.sz / 2 - 0.05
 })
 
 test('the same props on every load', () => {

@@ -4,6 +4,8 @@ import { planCity, planDetails, BUILD_HALF, GROUND_FLOOR, UPPER_FLOOR, PARAPET, 
 import { CITY, cityCols } from './terrain.js'
 
 const plan = planCity()
+const grid = plan.buildings.filter((b) => !b.ry) // the seafront row follows the shore instead (coast.test.js)
+const square = grid.filter((b) => !b.toAvenue) // and some fronts come forward to meet the avenue
 const blockCentre = (i) => ({ x: CITY.x0 + ((i % cityCols) + 0.5) * CITY.cell, z: CITY.z0 + (Math.floor(i / cityCols) + 0.5) * CITY.cell })
 const blockOf = (b) => {
   const c = Math.floor((b.x - CITY.x0) / CITY.cell)
@@ -19,7 +21,7 @@ test('the plan is the same on every load', () => {
 
 test('buildings stay off the street and sidewalk, and never overlap', () => {
   const byBlock = new Map()
-  for (const b of plan.buildings) {
+  for (const b of square) {
     const i = blockOf(b)
     const { x, z } = blockCentre(i)
     assert.ok(Math.abs(b.x - x) + b.sx / 2 <= BUILD_HALF + 1e-6, 'inside the build line (x)')
@@ -41,7 +43,7 @@ test('buildings stay off the street and sidewalk, and never overlap', () => {
 
 test('every block is lined wall to wall along its north and south sides', () => {
   const byBlock = new Map()
-  for (const b of plan.buildings) {
+  for (const b of grid) {
     if (b.nz === 0) continue
     const key = `${blockOf(b)}:${b.nz}`
     byBlock.set(key, (byBlock.get(key) || 0) + b.sx)
@@ -90,7 +92,7 @@ test('shops get a storefront in every bay, of the kind their sign says', () => {
 })
 
 test('shopping streets set the ground floor back under the floors above', () => {
-  for (const b of plan.buildings) {
+  for (const b of grid) {
     if (!b.inset) {
       assert.deepEqual(b.groundBox, { x: b.x, z: b.z, sx: b.sx, sz: b.sz })
       continue

@@ -7,7 +7,10 @@ import { makeInstanced } from './instancing.js'
 import { planCity, planDetails, BUILD_HALF } from './buildings.js'
 import { buildingMeshes } from './buildingMeshes.js'
 import { planStreetProps } from './streetProps.js'
-import StreetProps from './StreetProps.jsx'
+import StreetProps, { StreamedProps } from './StreetProps.jsx'
+import { planStreets, CELL } from './streets.js'
+import { planCoast } from './coast.js'
+import { coastMeshes, coastStreamed } from './coastMeshes.js'
 import {
   heightAt, coastZ, lagoaShoreDist, fbm, mulberry32, FAVELAS,
   CITY, cityCols, cityTop, cityFoot, cityPlaza, JOCKEY, LAGOA,
@@ -139,18 +142,22 @@ const LEGACY_CITY_RAND_CALLS = 4465
 function buildCity() {
   for (let i = 0; i < LEGACY_CITY_RAND_CALLS; i++) rand()
   const plan = planCity()
-  for (const i of plan.plazas) cityPlaza[i] = 1
+  for (const i of plan.plazas) cityPlaza[i] = CELL.square
+  for (const i of plan.forecourts) cityPlaza[i] = CELL.forecourt
   for (const { i, top } of plan.blocks) {
     cityTop[i] = top
     cityFoot[i] = BUILD_HALF * 2
   }
   // the rider meets the ground floor, which is set back under the floors above on shopping streets
-  for (const b of plan.buildings) addSolid(b.groundBox.x, b.groundBox.z, b.groundBox.sx, b.groundBox.sz, 0, b.floorY + b.height, 'building')
+  for (const b of plan.buildings) addSolid(b.groundBox.x, b.groundBox.z, b.groundBox.sx, b.groundBox.sz, b.ry || 0, b.floorY + b.height, 'building')
   const details = planDetails(plan.buildings)
-  for (const s of details.solids) addSolid(s.x, s.z, s.sx, s.sz, 0, s.top, 'fence') // lobby fences and planters
+  for (const s of details.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry || 0, s.top, 'fence') // lobby fences and planters
   const props = planStreetProps(plan, details)
   for (const s of props.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // kiosks, parked bikes, crates
-  return { meshes: buildingMeshes(plan, details), props }
+  // the seafront: its kerbs open where the streets reach it, so it needs them first
+  const coast = planCoast(planStreets(cityTop, cityPlaza))
+  for (const s of coast.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop')
+  return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast)], props, beach: coastStreamed(coast) }
 }
 
 // Trees: a row or two around the lagoon's park, and a handful in each city square.
@@ -178,7 +185,7 @@ function buildTrees() {
   }
   // city squares
   for (let i = 0; i < cityPlaza.length; i++) {
-    if (!cityPlaza[i]) continue
+    if (cityPlaza[i] !== CELL.square) continue
     const cx = CITY.x0 + ((i % cityCols) + 0.5) * CITY.cell
     const cz = CITY.z0 + (Math.floor(i / cityCols) + 0.5) * CITY.cell
     const n = 5 + Math.floor(tr() * 4)
@@ -247,90 +254,24 @@ function buildFavelas() {
   return [makeInstanced(boxGeo, facadeMat('favela-facade', FAVELA_FACADE), houses), makeInstanced(tankGeo, flatMat(), tanks, { cast: false })]
 }
 
-// Palm trunk: a thin tapered cylinder of unit height that curves toward +x.
-// Instances scale x for how far it leans and y for height.
-const PALM_BEND = 0.18
-function palmTrunkGeo() {
-  const g = new THREE.CylinderGeometry(0.022, 0.036, 1, 5, 5).translate(0, 0.5, 0)
-  const p = g.attributes.position
-  for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + PALM_BEND * p.getY(i) ** 2)
-  g.computeVertexNormals()
-  return g
-}
-
-// Palm crown: arching fronds of unit length, each folded along its midrib so
-// the two halves catch the light differently. About 130 triangles per palm.
-function palmCrownGeo() {
-  const jitter = mulberry32(11)
-  const pos = []
-  const frond = (angle, len, rise, droop, width) => {
-    const ca = Math.cos(angle), sa = Math.sin(angle)
-    // midrib as [distance out, height], arching up then hanging down at the tip
-    const rib = [[0, 0], [0.35 * len, rise], [0.72 * len, rise * 0.9 - droop * 0.35], [len, rise * 0.3 - droop]]
-    const half = [width * 0.6, width, width * 0.75, 0]
-    const P = (i, side) => {
-      const [d, h] = rib[i]
-      const o = half[i] * side
-      return [ca * d - sa * o, h - Math.abs(o) * 0.45, sa * d + ca * o]
-    }
-    for (let i = 0; i < 3; i++) {
-      for (const side of [-1, 1]) {
-        if (half[i + 1] > 0) pos.push(...P(i, 0), ...P(i + 1, 0), ...P(i + 1, side))
-        pos.push(...P(i, 0), ...P(i + 1, side), ...P(i, side))
-      }
-    }
-  }
-  const OUTER = 9, INNER = 5
-  for (let k = 0; k < OUTER; k++) frond((k + jitter() * 0.6) * ((Math.PI * 2) / OUTER), 0.85 + jitter() * 0.15, 0.2, 0.45 + jitter() * 0.2, 0.2)
-  for (let k = 0; k < INNER; k++) frond((k + jitter() * 0.6) * ((Math.PI * 2) / INNER) + 0.3, 0.55 + jitter() * 0.1, 0.42, 0.05, 0.15)
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  g.computeVertexNormals()
-  return g
-}
-
-function buildBeach() {
-  const trunks = [], crowns = [], poles = [], umbrellas = []
-  const palmRand = mulberry32(7) // separate stream so the rest of the city keeps its layout
-  // palms on the promenade from Leblon to Leme
+// The beach, its avenue and everything on them are planned in coast.js and drawn
+// by coastMeshes.js. The palms and umbrellas that used to stand here drew from
+// the shared `rand` stream; replaying those draws keeps the clouds and boats
+// (built afterwards) exactly where they were.
+function burnLegacyBeachRand() {
   for (let x = -1700; x < 1450; x += 26) {
-    if (Math.abs(x + 120) < 110) continue // Arpoador rock
-    const z = coastZ(x) - 68 + (rand() - 0.5) * 4
-    const h = Math.max(heightAt(x, z), 1.5)
-    const th = 9 + rand() * 5
-    const lean = (rand() - 0.5) * 0.25
-    // trunks curve mostly toward the sea (+z), each by a different amount
-    const ry = -Math.PI / 2 + lean * 6 + (palmRand() - 0.5) * 0.8
-    const bend = th * (0.5 + palmRand() * 1.1)
-    const top = PALM_BEND * bend
-    const tilt = Math.atan((2 * top) / th) * 0.8
-    const size = 4.2 + palmRand() * 1.6
-    rand() // (was the old crown's rotation; keeps the shared sequence aligned)
-    trunks.push({ x, y: h - 0.3, z, ry, sx: bend, sy: th + 0.3, sz: th, c: ['#8a745a', '#7d6a52', '#96806a'][Math.floor(palmRand() * 3)] })
-    addSolid(x, z, 0.7, 0.7, 0, h + th, 'tree')
-    crowns.push({ x: x + Math.cos(ry) * top, y: h + th, z: z - Math.sin(ry) * top, ry, rz: -tilt, sx: size, sy: size, sz: size, c: pick(['#3f8a3a', '#4f9a3e', '#2f7a36']) })
+    if (Math.abs(x + 120) < 110) continue
+    for (let k = 0; k < 5; k++) rand()
   }
-  // beach umbrellas (barracas)
-  const UMB = ['#e84a4a', '#f2c230', '#2f9de0', '#f28c28', '#1f9d55', '#ffffff', '#e05aa0']
   for (let i = 0; i < 900; i++) {
     const x = -1680 + rand() * 3100
     if (Math.abs(x + 120) < 130) continue
     const z = coastZ(x) - (14 + rand() * 42)
     const h = heightAt(x, z)
     if (h < 0.3 || h > 4) continue
-    poles.push({ x, y: h, z, sx: 0.08, sy: 2.4, sz: 0.08, c: '#dddddd' })
-    addSolid(x, z, 0.25, 0.25, 0, h + 2.4, 'pole')
-    umbrellas.push({ x, y: h + 2.2, z, ry: rand() * 6, sx: 1.6, sy: 0.7, sz: 1.6, c: pick(UMB) })
+    rand()
+    rand()
   }
-  const frondMat = flatMat()
-  frondMat.side = THREE.DoubleSide
-  const coneGeo = new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0)
-  return [
-    makeInstanced(palmTrunkGeo(), flatMat(), trunks),
-    makeInstanced(palmCrownGeo(), frondMat, crowns),
-    makeInstanced(boxGeo, flatMat(), poles, { cast: false }),
-    makeInstanced(coneGeo, flatMat(), umbrellas),
-  ]
 }
 
 function buildClouds() {
@@ -509,12 +450,12 @@ function JockeyStands() {
 }
 
 export default function City() {
-  const { objects, props } = useMemo(() => {
+  const { objects, props, beach } = useMemo(() => {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
     const city = buildCity()
-    const objects = [...city.meshes, ...buildFavelas(), ...buildBeach(), buildClouds(), ...buildBoats(), ...buildTrees()]
-    return { objects, props: city.props }
+    const objects = [...city.meshes, ...buildFavelas(), ...(burnLegacyBeachRand(), []), buildClouds(), ...buildBoats(), ...buildTrees()]
+    return { objects, props: city.props, beach: city.beach }
   }, [])
   return (
     <group>
@@ -522,6 +463,7 @@ export default function City() {
         <primitive key={i} object={o} />
       ))}
       <StreetProps props={props} />
+      <StreamedProps kinds={beach} />
       <CableCar />
       <HangGliders />
       <CristoRedentor />

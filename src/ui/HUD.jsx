@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { game, startRide, cycleView, keys } from '../game.js'
 import { coastZ, favelaAt } from '../world/terrain.js'
 import { terrainAt, allSolids } from '../world/collide.js'
+import { coastKindAt } from '../world/coast.js'
 import { bikeAudio } from '../bike/bikeAudio.js'
 import { ENGINE } from '../bike/tuning.js'
 import TouchControls from './TouchControls.jsx'
@@ -16,6 +17,7 @@ const MM = 180
 const VIEW = 520 // metres shown across the minimap
 const BAKE = { x0: -3300, x1: 2500, z0: -2300, z1: 1000, mpp: 4 } // metres per pixel
 const SOLID_COLORS = { building: '#6b655c', house: '#9a5a3c', wall: '#55504a' }
+const COAST_COLORS = { sand: [236, 214, 162], calcadao: [222, 220, 212], bike: [190, 90, 70], road: [150, 148, 144], median: [130, 165, 110], sidewalk: [214, 208, 196] }
 function bakeMinimap() {
   const w = Math.round((BAKE.x1 - BAKE.x0) / BAKE.mpp)
   const h = Math.round((BAKE.z1 - BAKE.z0) / BAKE.mpp)
@@ -29,8 +31,10 @@ function bakeMinimap() {
       const x = BAKE.x0 + (i + 0.5) * BAKE.mpp
       const z = BAKE.z0 + (j + 0.5) * BAKE.mpp
       const y = terrainAt(x, z)
+      const coast = Math.abs(coastZ(x) - z) < 130 ? coastKindAt(x, z) : ''
       let r, g, b
-      if (y < 0) { const k = Math.min(1, -y / 30); r = 40 - 20 * k; g = 150 - 60 * k; b = 170 - 30 * k }
+      if (coast && y > -0.2) [r, g, b] = COAST_COLORS[coast]
+      else if (y < 0) { const k = Math.min(1, -y / 30); r = 40 - 20 * k; g = 150 - 60 * k; b = 170 - 30 * k }
       else if (coastZ(x) - z < 60.5 && y < 5) { r = 236; g = 214; b = 162 }
       else if (favelaAt(x, z)) { r = 176; g = 120; b = 88 }
       else if (y < 22) { r = 196; g = 190; b = 178 } // streets: everything not built on

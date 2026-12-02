@@ -11,6 +11,7 @@
 // down into the ground, so each is a column from below the terrain up to its
 // roof. A roof can be ridden on; a wall pushes the rider's circle back out.
 import { heightAt, coastZ, MAP_SIZE, HALF } from './terrain.js'
+import { coastGround } from './coast.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
 
 export const TERRAIN_SEG = 420
@@ -65,6 +66,30 @@ export function terrainAt(x, z, out) {
     out.nz = nz / l
   }
   return h
+}
+
+// The seafront (coast.js) is its own set of surfaces: sand, then the avenue's
+// bands, each at its own height. Inside its footprint they replace the terrain.
+const cg = { nx: 0, ny: 1, nz: 0, sand: false }
+let onCoast = false // whether the last groundAt() landed on the seafront
+let onSand = false
+
+/** Height of the ground the rider rides on at (x, z): the seafront where it is, else the terrain mesh. */
+export function groundAt(x, z, out) {
+  const h = coastGround(x, z, cg)
+  if (h === h) {
+    onCoast = true
+    onSand = cg.sand
+    if (out) {
+      out.nx = cg.nx
+      out.ny = cg.ny
+      out.nz = cg.nz
+    }
+    return h
+  }
+  onCoast = false
+  onSand = false
+  return terrainAt(x, z, out)
 }
 
 // ---- solids -----------------------------------------------------------------
@@ -132,7 +157,7 @@ const inside = (b, x, z) => {
 
 /** Highest solid thing at (x, z): the terrain or a roof. For camera rays. */
 export function solidTopAt(x, z) {
-  let h = terrainAt(x, z)
+  let h = groundAt(x, z)
   const n = near(x, z, 0)
   for (let i = 0; i < n; i++) {
     const b = found[i]
@@ -147,7 +172,7 @@ export function solidTopAt(x, z) {
  * `roof` (true on a roof), and returns y.
  */
 export function surfaceAt(x, z, reachY, out) {
-  let h = terrainAt(x, z, out)
+  let h = groundAt(x, z, out)
   out.roof = false
   const n = near(x, z, 0)
   for (let i = 0; i < n; i++) {
@@ -167,12 +192,14 @@ export function surfaceAt(x, z, reachY, out) {
 }
 
 /**
- * Whether the ground at (x, z) is paved: city streets, the promenade and
+ * Whether the ground at (x, z) is paved: city streets, the seafront avenue and
  * roofs are; the beach and the wild hills are not. Used for the rumble sound.
  */
 export function isPaved(x, z, onRoof) {
   if (onRoof) return true
-  return coastZ(x) - z > 60.5 && terrainAt(x, z) < 22
+  const h = groundAt(x, z)
+  if (onCoast) return !onSand
+  return coastZ(x) - z > 60.5 && h < 22
 }
 
 // ---- moving the rider ---------------------------------------------------------
@@ -253,10 +280,12 @@ function tryMove(x, y, z, tx, tz) {
   P.z = tz
   P.hit = false
   for (let i = 0; i < 3 && pushOut(y); i++) P.hit = true
-  const h = terrainAt(P.x, P.z, tn)
+  const h = groundAt(P.x, P.z, tn)
   if (P.hit && overlapsWall(y)) return false
   if (Math.abs(P.x) > LIMIT || Math.abs(P.z) > LIMIT) return false
   if (h < WATER_EDGE || h > y + CATCH) return false
+  // the seafront's steps are walls when they're taller than a kerb (the calçadão above the sand)
+  if (onCoast && !onSand && h > y + STEP_UP) return false
   const mx = P.x - x, mz = P.z - z
   const dist = Math.hypot(mx, mz)
   // Only the slope we would actually ride on counts, not the hill under a roof.
