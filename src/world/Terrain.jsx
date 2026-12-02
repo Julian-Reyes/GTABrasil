@@ -2,6 +2,8 @@ import { useMemo, useLayoutEffect } from 'react'
 import * as THREE from 'three'
 import { coastZ, favelaAt, lagoaE, fbm, sstep, MAP_SIZE, CITY as CITY_GRID, cityCols, cityRows, cityTop, cityFoot, cityPlaza, lagoaShoreDist, LAGOA, JOCKEY } from './terrain.js'
 import { terrainGrid, TERRAIN_SEG as SEG } from './collide.js'
+import { planStreets, pavingAt, ROAD_HALF, KERB_RADIUS, CROSSWALK } from './streets.js'
+import { SIDEWALK, GROUND_INSET } from './buildings.js'
 
 const C = (hex) => new THREE.Color(hex)
 const SAND = C('#ecd6a2'), WET = C('#b9a47a'), SEABED = C('#6f7f6a')
@@ -10,53 +12,208 @@ const ROCK = C('#6f675f'), GRANITE = C('#a09486')
 const FOREST1 = C('#2f5d2a'), FOREST2 = C('#4f7f36'), FOREST3 = C('#244a24')
 
 // Ground detail is drawn in the fragment shader on top of the vertex colours:
-//  - streets (asphalt, dashed centre line, pavement) only along block edges that
-//    have a tower on one side, a paved plot under each tower, grass on the
-//    blocks left as squares
+//  - the streets, along block edges with buildings on one side (see streets.js):
+//    asphalt with patches and manholes, yellow centre lines on two-way streets,
+//    white lane lines and arrows on one-way ones, zebra crossings and stop lines,
+//    rounded kerbs, and sidewalks paved the way each neighbourhood paves them
+//  - a paved plot under each block's buildings, grass on the blocks left as squares
 //  - the Jockey Club racetrack west of the lagoon
 //  - the lagoon's perimeter: stone edge, park with a cycle path, ring avenue
 //  - the black-and-white wave promenade along the beaches
 // Per-vertex inputs: `aGround` (x = city mask, y = metres inland from the coast,
 // z = promenade mask) and `aLake` (x = metres from the lagoon's waterline,
-// y = mask for the flat shore). `uCityMap` has one texel per block: r = tower,
-// g = tower footprint / 40 m, b = square.
+// y = mask for the flat shore). `uCityMap` has one texel per block: r = buildings,
+// g = footprint / 40 m, b = square, a = paving style. `uStreets` has one texel
+// per grid line (row 0 north–south, row 1 east–west): r = main street,
+// g = one-way, b = direction. `uJunctions` has one texel per junction, its N,
+// E, S, W arms in r, g, b, a: 0 no street, 0.5 a street, 1 a street with a zebra.
 const MAX_FOOT = 40
+const f = (v) => v.toFixed(2)
+const GROUND_FUNCS = /* glsl */ `
+  uniform sampler2D uCityMap;
+  uniform sampler2D uStreets;
+  uniform sampler2D uJunctions;
+  uniform vec2 uCityOrigin;
+  uniform float uCell;
+  uniform vec2 uGrid;
+  varying vec3 vGround;
+  varying vec2 vLake;
+  varying vec2 vXZ;
+
+  // hash without sin(), which loses precision at city-sized coordinates on some GPUs
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), u = fract(p);
+    u = u * u * (3.0 - 2.0 * u);
+    return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+  // 1 between a and b, antialiased over w
+  float band(float x, float a, float b, float w) {
+    return smoothstep(a - w * 0.5, a + w * 0.5, x) - smoothstep(b - w * 0.5, b + w * 0.5, x);
+  }
+  // stripes of the given period and duty, fading to their average when too fine to draw
+  float stripes(float x, float period, float duty, float px) {
+    float w = px / period;
+    float t = abs(fract(x / period) - 0.5);
+    float s = 1.0 - smoothstep(duty * 0.5 - w * 0.5, duty * 0.5 + w * 0.5, t);
+    return mix(s, duty, smoothstep(0.3, 0.6, w));
+  }
+
+  // Sidewalk paving: u runs along the street, v in from the kerb (metres).
+  vec3 pavement(float u, float v, float style, float px) {
+    vec3 WHITE = vec3(0.58, 0.56, 0.51), BLACK = vec3(0.075, 0.075, 0.085), KERB = vec3(0.47, 0.46, 0.43);
+    float grain = 1.0 - smoothstep(0.012, 0.04, px);
+    float pattern = 1.0 - smoothstep(0.15, 0.45, px); // fine motifs blur to their average beyond this
+    vec3 c;
+    if (style > 2.5) {
+      // concrete slabs with sawn joints
+      vec2 slab = floor(vec2(u / 1.2, v / 0.9));
+      c = vec3(0.50, 0.48, 0.44) * (0.94 + 0.08 * hash12(slab));
+      float ju = abs(fract(u / 1.2 + 0.5) - 0.5) * 1.2, jv = abs(fract(v / 0.9 + 0.5) - 0.5) * 0.9;
+      c *= 1.0 - 0.3 * (1.0 - smoothstep(0.015, 0.03, min(ju, jv))) * grain;
+    } else {
+      // pedra portuguesa: a white field of small stones, a black band along the kerb
+      float ink = band(v, 0.2, 0.5, px);
+      if (style > 1.5) {
+        // Ipanema and Leblon: rows of black diamonds
+        vec2 g = abs(fract(vec2(u, v - 0.8) / 0.9) - 0.5);
+        float diamond = 1.0 - smoothstep(0.26 - px * 0.6, 0.26 + px * 0.6, g.x + g.y);
+        ink = max(ink, mix(0.27, diamond, pattern) * smoothstep(0.7, 0.75, v));
+      } else if (style > 0.5) {
+        // Copacabana: a border of black and white squares inside the kerb band
+        float chk = mod(floor(u / 0.3) + floor((v - 0.7) / 0.3), 2.0);
+        ink = max(ink, mix(0.5, chk, pattern) * band(v, 0.7, 1.3, px));
+      }
+      c = mix(WHITE, BLACK, ink);
+      if (grain > 0.0) {
+        // each stone a little lighter or darker, with dark joints between them
+        vec2 sp = vec2(u, v) / 0.11;
+        sp.y += hash12(vec2(floor(sp.x), 7.0)); // each course of stones laid at its own offset
+        vec2 id = floor(sp), e = fract(sp);
+        float edge = min(min(e.x, 1.0 - e.x), min(e.y, 1.0 - e.y));
+        c *= 1.0 + (0.18 * (hash12(id) - 0.5) - 0.28 * (1.0 - smoothstep(0.0, 0.2, edge))) * grain;
+      }
+    }
+    // the granite kerb stone
+    c = mix(c, KERB * (0.95 + 0.1 * hash12(floor(vec2(u, 0.0) / 0.9))), 1.0 - smoothstep(0.17 - px * 0.5, 0.17 + px * 0.5, v));
+    return c;
+  }
+`
+
 const GROUND_FRAG = /* glsl */ `
   float px = max(fwidth(vXZ.x), fwidth(vXZ.y)); // metres per pixel
   float fine = 1.0 - smoothstep(0.4, 1.2, px);  // fades thin markings with distance
   vec3 ASPHALT = vec3(0.085, 0.085, 0.095);
   vec3 PAVING = vec3(0.46, 0.43, 0.38);
   vec3 GRASS = vec3(0.09, 0.22, 0.05);
+  vec3 PAINT = vec3(0.72, 0.72, 0.68);
+  vec3 YELLOW = vec3(0.78, 0.52, 0.06);
   float cityMask = smoothstep(0.35, 0.65, vGround.x);
 
   vec2 cg = (vXZ - uCityOrigin) / uCell;
   vec2 cid = floor(cg);
   if (cityMask > 0.0 && cid.x >= 0.0 && cid.y >= 0.0 && cid.x < uGrid.x && cid.y < uGrid.y) {
     vec2 cf = cg - cid;
-    vec2 e = min(cf, 1.0 - cf) * uCell; // metres to the block's edges
     vec4 info = texture2D(uCityMap, (cid + 0.5) / uGrid);
     float built = step(0.5, info.r);
-    // a street runs along a block edge only if a tower stands on either side of it
-    vec2 side = step(0.5, cf) * 2.0 - 1.0;
-    float onX = max(built, step(0.5, texture2D(uCityMap, (cid + vec2(side.x, 0.0) + 0.5) / uGrid).r));
-    float onZ = max(built, step(0.5, texture2D(uCityMap, (cid + vec2(0.0, side.y) + 0.5) / uGrid).r));
-    vec2 on = vec2(onX, onZ);
-    vec2 road = (1.0 - smoothstep(3.6 - px, 3.6 + px, e)) * on;
-    vec2 walk = (1.0 - smoothstep(5.6 - px, 5.6 + px, e)) * on;
-    vec2 dash = (1.0 - smoothstep(0.18, 0.18 + px, e)) * step(0.5, fract(vXZ.yx / 7.0)) * on;
+
+    // the nearest junction, and whether the streets through it run on this side
+    vec2 J = floor(cg + 0.5);
+    vec2 o = (cg - J) * uCell; // metres from the junction's centre
+    vec2 ao = abs(o);
+    vec4 jn = texture2D(uJunctions, (J + 0.5) / vec2(${cityCols + 1}.0, ${cityRows + 1}.0));
+    float armV = step(0.25, o.y < 0.0 ? jn.r : jn.b); // the north–south street
+    float armH = step(0.25, o.x < 0.0 ? jn.a : jn.g); // the east–west street
+
+    // metres in from the kerb (negative out on the road), corners rounded
+    vec2 q = vec2(armV > 0.5 ? ao.x - ${f(ROAD_HALF)} : 99.0, armH > 0.5 ? ao.y - ${f(ROAD_HALF)} : 99.0);
+    vec2 qc = ${f(KERB_RADIUS)} - q;
+    float inner = (qc.x > 0.0 && qc.y > 0.0) ? ${f(KERB_RADIUS)} - length(qc) : min(q.x, q.y);
+    float walkW = ${f(SIDEWALK)} + ${f(GROUND_INSET)} * built; // on under the set-back shopfronts
+    float road = 1.0 - smoothstep(-px * 0.5, px * 0.5, inner);
+    float walk = (1.0 - road) * (1.0 - smoothstep(walkW - px * 0.5, walkW + px * 0.5, inner));
 
     vec3 ground = diffuseColor.rgb;
     if (built > 0.5) {
-      // paved plot, shaded where it meets the tower
-      float rnd = fract(sin(dot(cid, vec2(127.1, 311.7))) * 43758.5453);
+      // paved plot, shaded where it meets the buildings
+      float rnd = hash12(cid);
       ground = mix(vec3(0.36, 0.33, 0.29), vec3(0.44, 0.41, 0.36), rnd);
-      vec2 q = abs(cf - 0.5) * uCell - info.g * ${(MAX_FOOT / 2).toFixed(1)};
-      ground *= mix(0.6, 1.0, smoothstep(0.0, 4.0, max(q.x, q.y)));
+      vec2 pq = abs(cf - 0.5) * uCell - info.g * ${(MAX_FOOT / 2).toFixed(1)};
+      ground *= mix(0.6, 1.0, smoothstep(0.0, 4.0, max(pq.x, pq.y)));
     } else if (info.b > 0.5) {
-      ground = GRASS; // a square among the towers (City.jsx plants trees on it)
+      ground = GRASS; // a square among the buildings (City.jsx plants trees on it)
     }
-    ground = mix(ground, PAVING, max(walk.x, walk.y));
-    ground = mix(ground, mix(ASPHALT, vec3(0.6), max(dash.x, dash.y) * fine), max(road.x, road.y));
+
+    if (walk > 0.001) {
+      float u = q.x < q.y ? vXZ.y : vXZ.x;
+      ground = mix(ground, pavement(u, inner, floor(info.a * 255.0 / 64.0 + 0.5), px), walk);
+    }
+
+    if (road > 0.001) {
+      // worn and patched in broad strokes, with the aggregate's grain up close (which also breaks up banding in the dark)
+      vec3 asphalt = ASPHALT * (0.86 + 0.28 * vnoise(vXZ * 0.15));
+      asphalt *= 1.0 + 0.22 * (hash12(floor(vXZ * 30.0)) - 0.5) * (1.0 - smoothstep(0.01, 0.04, px));
+      float paint = 0.0, yellow = 0.0;
+      bool inV = armV > 0.5 && ao.x < ${f(ROAD_HALF)};
+      bool inH = armH > 0.5 && ao.y < ${f(ROAD_HALF)};
+      if (inV != inH) {
+        // on one street, away from the junction box: across it and along it
+        float lat = inV ? o.x : o.y;
+        float along = inV ? o.y : o.x;
+        float aa = abs(along);
+        vec4 st = texture2D(uStreets, vec2(((inV ? J.x : J.y) + 0.5) / ${f(Math.max(cityCols, cityRows) + 1)}, inV ? 0.25 : 0.75));
+        float major = step(0.5, st.r), oneWay = step(0.5, st.g), dir = st.b > 0.5 ? 1.0 : -1.0;
+        // traffic on this side heads into the junction: all of a one-way street,
+        // or the right-hand lane of a two-way one
+        float approach = oneWay > 0.5 ? step(along * dir, 0.0) : step(0.0, (inV ? 1.0 : -1.0) * lat * along);
+        // a different stretch of asphalt for each block's length of street
+        vec2 seg = vec2(inV ? J.x : J.y, (inV ? J.y : J.x) * 2.0 + step(0.0, along)) + (inV ? 0.0 : 500.0);
+        float h1 = hash12(seg), h2 = hash12(seg + 17.3), h3 = hash12(seg + 41.9);
+
+        // a patch of newer, darker asphalt, and a crack sealed with tar
+        float patchA = 6.0 + h1 * 6.0;
+        asphalt *= 1.0 - 0.28 * step(0.45, h2) * band(aa, patchA, patchA + 2.0 + h3 * 4.0, px) * band(lat * sign(h3 - 0.5), 0.2, 1.4 + h1 * 1.6, px);
+        float crack = abs(lat - (h2 - 0.5) * 4.0 - 0.6 * sin(aa * 0.7 + h1 * 6.3) - 0.2 * sin(aa * 2.3));
+        asphalt *= 1.0 - 0.25 * (1.0 - smoothstep(0.02, 0.02 + px, crack)) * step(0.7, h3) * fine;
+        // a manhole cover in the middle of each stretch
+        float mh = length(vec2(aa - 13.0 - h1 * 3.0, lat - (h2 > 0.5 ? 1.5 : -1.5)));
+        asphalt = mix(asphalt, vec3(0.13, 0.12, 0.11) * (0.8 + 0.4 * step(0.5, fract((lat + aa) * 6.0))), (1.0 - smoothstep(0.34, 0.34 + px, mh)) * step(0.3, h3) * fine);
+        asphalt *= 1.0 - 0.5 * band(mh, 0.34, 0.4, px) * step(0.3, h3) * fine;
+
+        // zebra crossing and stop line, where this arm of the junction has one
+        float zebra = step(0.75, inV ? (along < 0.0 ? jn.r : jn.b) : (along < 0.0 ? jn.a : jn.g));
+        float bars = stripes(lat + 0.25, 1.0, 0.5, px) * (1.0 - smoothstep(${f(ROAD_HALF - 0.4)}, ${f(ROAD_HALF - 0.4)} + px, abs(lat)));
+        paint = max(paint, zebra * band(aa, ${f(CROSSWALK.from)}, ${f(CROSSWALK.to)}, px) * bars);
+        paint = max(paint, zebra * approach * band(aa, ${f(CROSSWALK.stop)}, ${f(CROSSWALK.stop + 0.4)}, px) * (1.0 - smoothstep(${f(ROAD_HALF - 0.25)}, ${f(ROAD_HALF - 0.25)} + px, abs(lat))));
+
+        // lane markings, stopping short of the junction
+        float lanes = step(${f(CROSSWALK.stop + 1.2)}, aa) * fine;
+        if (oneWay > 0.5) {
+          // a dashed white line between the two lanes, and an arrow in each before the junction
+          paint = max(paint, lanes * (1.0 - smoothstep(0.06, 0.06 + px, abs(lat))) * step(0.55, fract(along / 6.0)));
+          float s = 14.5 - aa, w = abs(abs(lat) - 1.8);
+          float arrow = band(s, 0.0, 2.3, px) * (1.0 - smoothstep(0.09, 0.09 + px, w));
+          arrow = max(arrow, band(s, 2.2, 3.4, px) * (1.0 - smoothstep(0.42 * (3.4 - s) / 1.2, 0.42 * (3.4 - s) / 1.2 + px, w)));
+          paint = max(paint, arrow * approach * fine);
+        } else if (major > 0.5) {
+          // two solid yellow lines down the middle of a main street
+          yellow = lanes * band(abs(lat), 0.07, 0.19, px);
+        } else {
+          yellow = lanes * (1.0 - smoothstep(0.06, 0.06 + px, abs(lat))) * step(0.5, fract(along / 7.0));
+        }
+      }
+      // paint wears: lighter where the tyres run
+      float wear = 0.8 + 0.2 * hash12(floor(vXZ * 4.0));
+      asphalt = mix(asphalt, PAINT * wear, paint);
+      asphalt = mix(asphalt, YELLOW * wear, yellow);
+      // the kerb's shadow along the gutter
+      asphalt *= 1.0 - 0.45 * (1.0 - smoothstep(-0.25, -0.02, inner));
+      ground = mix(ground, asphalt, road);
+    }
     diffuseColor.rgb = mix(diffuseColor.rgb, ground, cityMask);
   }
 
@@ -86,7 +243,7 @@ const GROUND_FRAG = /* glsl */ `
     vec2 lc = vXZ - vec2(${LAGOA.x.toFixed(1)}, ${LAGOA.z.toFixed(1)});
     float lap = atan(lc.y, lc.x) * 360.0; // roughly metres around the lake
     float ldash = (1.0 - smoothstep(0.18, 0.18 + px, abs(ld - 33.0))) * step(0.5, fract(lap / 7.0)) * fine;
-    lg = mix(lg, mix(ASPHALT, vec3(0.6), ldash), avenue);
+    lg = mix(lg, mix(ASPHALT, YELLOW, ldash), avenue);
     lg = mix(lg, PAVING, smoothstep(38.0 - px, 38.0 + px, ld));
     diffuseColor.rgb = mix(diffuseColor.rgb, lg, lakeMask);
   }
@@ -163,12 +320,20 @@ export default function Terrain() {
     return g
   }, [])
 
-  const { material, cityMap } = useMemo(() => {
-    const cityMap = new THREE.DataTexture(new Uint8Array(cityCols * cityRows * 4), cityCols, cityRows, THREE.RGBAFormat)
-    cityMap.magFilter = cityMap.minFilter = THREE.NearestFilter
+  const { material, cityMap, streetMap, junctionMap } = useMemo(() => {
+    const tex = (w, h) => {
+      const t = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h, THREE.RGBAFormat)
+      t.magFilter = t.minFilter = THREE.NearestFilter
+      return t
+    }
+    const cityMap = tex(cityCols, cityRows)
+    const streetMap = tex(Math.max(cityCols, cityRows) + 1, 2)
+    const junctionMap = tex(cityCols + 1, cityRows + 1)
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 })
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uCityMap = { value: cityMap }
+      shader.uniforms.uStreets = { value: streetMap }
+      shader.uniforms.uJunctions = { value: junctionMap }
       shader.uniforms.uCityOrigin = { value: new THREE.Vector2(CITY_GRID.x0, CITY_GRID.z0) }
       shader.uniforms.uCell = { value: CITY_GRID.cell }
       shader.uniforms.uGrid = { value: new THREE.Vector2(cityCols, cityRows) }
@@ -176,22 +341,40 @@ export default function Terrain() {
         .replace('#include <common>', '#include <common>\nattribute vec3 aGround;\nattribute vec2 aLake;\nvarying vec3 vGround;\nvarying vec2 vLake;\nvarying vec2 vXZ;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;\nvLake = aLake;\nvXZ = position.xz;')
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uCityMap;\nuniform vec2 uCityOrigin;\nuniform float uCell;\nuniform vec2 uGrid;\nvarying vec3 vGround;\nvarying vec2 vLake;\nvarying vec2 vXZ;')
+        .replace('#include <common>', '#include <common>\n' + GROUND_FUNCS)
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + GROUND_FRAG)
     }
-    return { material, cityMap }
+    return { material, cityMap, streetMap, junctionMap }
   }, [])
 
   // City.jsx fills cityTop / cityFoot while it renders, so read them afterwards.
   useLayoutEffect(() => {
     const data = cityMap.image.data
     for (let i = 0; i < cityCols * cityRows; i++) {
+      const x = CITY_GRID.x0 + ((i % cityCols) + 0.5) * CITY_GRID.cell
+      const z = CITY_GRID.z0 + (Math.floor(i / cityCols) + 0.5) * CITY_GRID.cell
       data[i * 4] = cityTop[i] ? 255 : 0
       data[i * 4 + 1] = Math.min(255, (cityFoot[i] / MAX_FOOT) * 255)
       data[i * 4 + 2] = cityPlaza[i] ? 255 : 0
+      data[i * 4 + 3] = pavingAt(x, z) * 64
     }
     cityMap.needsUpdate = true
-  }, [cityMap])
 
-  return <mesh geometry={geometry} material={material} receiveShadow />
+    const streets = planStreets(cityTop)
+    const lines = streetMap.image.data
+    const W = streetMap.image.width
+    const put = (k, s) => {
+      lines[k * 4] = s.major ? 255 : 0
+      lines[k * 4 + 1] = s.oneWay ? 255 : 0
+      lines[k * 4 + 2] = s.dir > 0 ? 255 : 0
+    }
+    streets.ns.forEach((s, c) => put(c, s))
+    streets.ew.forEach((s, r) => put(W + r, s))
+    streetMap.needsUpdate = true
+    junctionMap.image.data.set(streets.arms.map((v) => v * 127))
+    junctionMap.needsUpdate = true
+  }, [cityMap, streetMap, junctionMap])
+
+  // drawn after the buildings, so the depth test skips the ground hidden behind them
+  return <mesh geometry={geometry} material={material} receiveShadow renderOrder={1} />
 }
