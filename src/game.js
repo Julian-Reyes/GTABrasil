@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { spawnPoint } from './world/coast.js'
 import { resetTouchInput } from './input.js'
 import { CAMERA_VIEWS } from './bike/chaseCamera.js'
+import { createShift, summarizeShift } from './delivery/delivery.js'
 
 // Spawn: in the ocean-side lanes of Vieira Souto in Ipanema, riding east along
 // the beach toward Arpoador.
@@ -20,6 +21,10 @@ function loadView() {
 // state here after each frame and the HUD reads it on rAF.
 export const game = {
   phase: 'title', // title | riding
+  mode: 'free', // free | shift
+  shift: null,
+  summary: null,
+  lastShiftEventId: 0,
   pos: new THREE.Vector3(SPAWN.x, 0, SPAWN.z),
   heading: SPAWN.heading,
   speed: 0, // m/s along the heading, negative while backing up
@@ -37,11 +42,42 @@ export const game = {
 }
 
 export function startRide() {
+  if (game.shift) return false
   resetTouchInput()
+  game.mode = 'free'
   game.phase = 'riding'
   game.respawn = true
   game.message = 'Free ride: explore the South Zone'
   game.messageT = 3.5
+  return true
+}
+
+export function startShift() {
+  resetTouchInput()
+  const params = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search)
+  const seed = params?.has('seed') ? Number(params.get('seed')) >>> 0 : Date.now() >>> 0
+  game.mode = 'shift'
+  game.shift = createShift(seed)
+  game.summary = null
+  game.lastShiftEventId = 0
+  game.phase = 'riding'
+  game.respawn = true
+}
+
+export function resumeShift() {
+  if (!game.shift) return false
+  game.mode = 'shift'
+  game.phase = 'riding'
+  return true
+}
+
+export function endShift() {
+  if (!game.shift) return false
+  game.summary = summarizeShift(game.shift)
+  game.shift = null
+  game.mode = 'free'
+  game.phase = 'title'
+  return true
 }
 
 export function cycleView() {

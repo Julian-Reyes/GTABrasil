@@ -7,6 +7,8 @@ import { ChaseCamera } from './bike/chaseCamera.js'
 import { bikeAudio } from './bike/bikeAudio.js'
 import { isPaved } from './world/collide.js'
 import { landmarkAt } from './world/terrain.js'
+import { stepShift, currentTarget, acceptOffer, penalizeRespawn } from './delivery/delivery.js'
+import { deliveryWorld } from './delivery/deliveryWorld.js'
 
 // The player's motorcycle: reads input, runs the rider at a fixed 60 Hz step
 // with interpolated rendering (as delivery-game does), drives the chase camera
@@ -40,9 +42,27 @@ export default function Bike() {
       chase.snap()
     }
     game.rider = rider
+    if (import.meta.env.DEV) window.__delivery = {
+      get world() { return deliveryWorld() },
+      goTarget() {
+        const target = currentTarget(game.shift)
+        if (!target) return false
+        game.teleport(target.stop.x, target.stop.z, Math.atan2(target.door.x - target.stop.x, target.door.z - target.stop.z))
+        return true
+      },
+      accept(i) { return game.shift && acceptOffer(game.shift, i) },
+      fastForward(seconds) {
+        const world = deliveryWorld()
+        if (!game.shift || !world) return false
+        const n = Math.max(0, Math.floor(seconds * 60))
+        for (let i = 0; i < n; i++) stepShift(game.shift, { dt: STEP, pos: rider, sample: { ...rider.sample, dt: STEP, speed: 0, accel: 0, yawRate: 0, lateral: 0, lean: 0, landing: 0, scrape: 0, grounded: true } }, world)
+        return true
+      },
+    }
     return () => {
       game.teleport = null
       game.rider = null
+      if (import.meta.env.DEV) delete window.__delivery
     }
   }, [rider, chase])
 
@@ -79,6 +99,7 @@ export default function Bike() {
     }
     if (game.respawn) {
       game.respawn = false
+      if (game.mode === 'shift' && game.shift && game.shift.order) penalizeRespawn(game.shift)
       rider.respawn()
       chase.snap()
       s.acc = 0
@@ -90,6 +111,13 @@ export default function Bike() {
     s.acc += dt
     while (s.acc >= STEP) {
       rider.step(STEP, s.input)
+      if (game.mode === 'shift' && game.shift) {
+        stepShift(game.shift, { dt: STEP, pos: rider, sample: rider.sample }, deliveryWorld())
+        if (game.shift.eventId !== game.lastShiftEventId) {
+          game.lastShiftEventId = game.shift.eventId
+          if (game.shift.message) { game.message = game.shift.message; game.messageT = 2.5 }
+        }
+      }
       s.acc -= STEP
     }
     rider.render(s.acc / STEP)
