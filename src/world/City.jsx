@@ -10,6 +10,9 @@ import { planStreetProps } from './streetProps.js'
 import StreetProps, { StreamedProps } from './StreetProps.jsx'
 import { planStreets, CELL } from './streets.js'
 import { planCoast } from './coast.js'
+import { planSpots } from '../delivery/spots.js'
+import { setDeliveryWorld } from '../delivery/deliveryWorld.js'
+import { districtAt } from './buildings.js'
 import { coastMeshes, coastStreamed } from './coastMeshes.js'
 import { planParks } from './parks.js'
 import { parkMeshes } from './parkMeshes.js'
@@ -161,6 +164,9 @@ function buildCity() {
   // the seafront: its kerbs open where the streets reach it, so it needs them first
   const coast = planCoast(streets)
   for (const s of coast.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // its signal posts too
+  const spots = planSpots({ details, streets, districtAt, solids: [...props.solids, ...coast.solids] })
+  setDeliveryWorld({ ...spots, streets })
+  if (import.meta.env.DEV) console.info(`Delivery spots: ${spots.pickups.length} pickups, ${spots.dropoffs.length} drop-offs`)
   // the avenue's traffic lights stream and run with the streets'
   for (const k of ['lightPoles', 'arms', 'heads', 'signs']) if (props[k]) props[k].push(...coast.signals[k])
   return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast)], props, beach: coastStreamed(coast), coast }
