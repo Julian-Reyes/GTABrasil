@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { game, startRide, cycleView, keys } from '../game.js'
+import { game, startRide, startShift, resumeShift, endShift, saveShiftResult, cycleView, keys } from '../game.js'
 import { coastZ, favelaAt } from '../world/terrain.js'
 import { terrainAt, allSolids } from '../world/collide.js'
 import { coastKindAt } from '../world/coast.js'
@@ -8,6 +8,12 @@ import { ENGINE } from '../bike/tuning.js'
 import TouchControls from './TouchControls.jsx'
 import { resetTouchInput } from '../input.js'
 import { QUALITY_LEVELS, QUALITY_CHOICES } from '../quality.js'
+import { acceptOffer, cancelOrder, dismissResult, currentTarget } from '../delivery/delivery.js'
+import { formatMoney } from '../delivery/pay.js'
+import { guideBearing } from '../delivery/route.js'
+import { HOLD_TIME, OFFER_REFRESH } from '../delivery/tuning.js'
+
+const CARGO_LABEL = { fragile: 'Marmita', drinks: 'Bebidas', pizza: 'Pizza', frozen: 'Açaí', parcel: 'Remédios', groceries: 'Compras' }
 
 // ---------- minimap ----------------------------------------------------------
 // A street map of the whole ridable area, baked once into a canvas the first
@@ -76,6 +82,29 @@ function Minimap() {
       ctx.fillStyle = '#2e6f7a'
       ctx.fillRect(0, 0, MM, MM)
       ctx.drawImage(bg, cx - span / 2, cz - span / 2, span, span, 0, 0, MM, MM)
+      const target = game.mode === 'shift' ? currentTarget(game.shift) : null
+      if (target && game.shift.phase !== 'result') {
+        const dx = (target.stop.x - game.pos.x) * MM / VIEW
+        const dz = (target.stop.z - game.pos.z) * MM / VIEW
+        const distance = Math.hypot(dx, dz)
+        const radius = MM / 2 - 12
+        const x = MM / 2 + dx * Math.min(1, radius / Math.max(1, distance))
+        const y = MM / 2 + dz * Math.min(1, radius / Math.max(1, distance))
+        ctx.fillStyle = target.kind === 'pickup' ? '#33e07a' : '#3aa0ff'
+        ctx.strokeStyle = '#10243a'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        if (distance <= radius) ctx.arc(x, y, 6, 0, Math.PI * 2)
+        else {
+          const angle = Math.atan2(dz, dx)
+          ctx.moveTo(x + Math.cos(angle) * 8, y + Math.sin(angle) * 8)
+          ctx.lineTo(x + Math.cos(angle + 2.5) * 7, y + Math.sin(angle + 2.5) * 7)
+          ctx.lineTo(x + Math.cos(angle - 2.5) * 7, y + Math.sin(angle - 2.5) * 7)
+          ctx.closePath()
+        }
+        ctx.fill()
+        ctx.stroke()
+      }
       // heading arrow: forward is (sin h, cos h) in world x/z, and z points down the map
       ctx.translate(MM / 2, MM / 2)
       ctx.rotate(Math.atan2(Math.cos(game.heading), Math.sin(game.heading)) + Math.PI / 2)
@@ -147,10 +176,20 @@ export default function HUD({ quality, level, onQuality }) {
       if (e.repeat) return
       if (e.code === 'KeyM') game.muted = !game.muted
       if (game.phase === 'riding') {
+        if (game.mode === 'shift' && game.shift) {
+          const index = ['Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3'].indexOf(e.code)
+          if (index >= 0) acceptOffer(game.shift, index % 3)
+          if (e.code === 'KeyX' && cancelOrder(game.shift)) saveShiftResult()
+          if (e.code === 'Enter' || e.code === 'Space') dismissResult(game.shift)
+        }
         if (e.code === 'KeyR') game.respawn = true
         if (e.code === 'KeyV') cycleView()
         if (e.code === 'Escape') { game.phase = 'title'; resetTouchInput(); keys.clear() }
-      } else if (e.code === 'Enter') begin()
+      } else if (e.code === 'Enter') {
+        if (game.summary) game.summary = null
+        else if (game.shift) { bikeAudio.start(); resumeShift() }
+        else { bikeAudio.start(); startShift() }
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -161,9 +200,20 @@ export default function HUD({ quality, level, onQuality }) {
     keys.clear()
     startRide()
   }
+  const beginShift = () => { bikeAudio.start(); keys.clear(); startShift() }
+  const resume = () => { bikeAudio.start(); keys.clear(); resumeShift() }
+  const finishShift = () => { endShift(); keys.clear() }
 
   const g = game
   const riding = g.phase === 'riding'
+  const shift = g.mode === 'shift' ? g.shift : null
+  const target = shift && currentTarget(shift)
+  const active = shift && ['toPickup', 'loading', 'toDropoff', 'handover'].includes(shift.phase)
+  const targetDistance = target ? Math.hypot(target.stop.x - g.pos.x, target.stop.z - g.pos.z) : 0
+  const bearing = target ? guideBearing(g.pos, target, g.heading) : 0
+  const elapsed = active && shift.order.pickedAt != null ? shift.clock - shift.order.pickedAt + (shift.order.timePenalty || 0) : 0
+  const clockText = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+  const distanceText = (metres) => metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km`
   const revs = Math.max(0, Math.min(1, (g.rpm - ENGINE.idleRpm) / (ENGINE.redlineRpm - ENGINE.idleRpm)))
 
   return (
@@ -176,11 +226,22 @@ export default function HUD({ quality, level, onQuality }) {
             <div className="kicker">Rio de Janeiro · golden hour</div>
             <h1>Groundrunner</h1>
             <p className="sub">Ride a delivery motorcycle through Rio's South Zone: the beachfront at Copacabana and Ipanema, the streets around the Lagoa, up to the foot of the favelas on the hills.</p>
-            <div className="buttons">
-              <button className="primary" onClick={begin}>
-                Ride <span>free ride · deliveries coming soon</span>
-              </button>
-            </div>
+            {g.summary ? <div className="shift-summary">
+              <h2>Shift summary</h2>
+              <p>{g.summary.deliveries} deliveries · {g.summary.failed} failed</p>
+              <p>{formatMoney(g.summary.earnings)} earned · {g.summary.averageStars.toFixed(1)} ★ average</p>
+              <p>Best delivery {formatMoney(g.summary.bestDelivery)}</p>
+              <button className="primary" onClick={() => { g.summary = null }}>OK</button>
+            </div> : <div className="buttons">
+              {g.shift ? <>
+                <button className="primary" onClick={resume}>Resume shift</button>
+                <button onClick={finishShift}>End shift</button>
+              </> : <>
+                <button className="primary" onClick={beginShift}>Start shift <span>deliveries · earn R$</span></button>
+                <button onClick={begin}>Free ride</button>
+              </>}
+            </div>}
+            <div className="lifetime">{formatMoney(g.progress?.earnings || 0)} total · {g.progress?.deliveries || 0} deliveries</div>
             <div className="quality" role="group" aria-label="Graphics quality">
               <span className="qlabel">Quality</span>
               {QUALITY_CHOICES.map((c) => (
@@ -199,6 +260,7 @@ export default function HUD({ quality, level, onQuality }) {
               <div>Hold brake when stopped to back up</div>
               <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> steer (hold for a tighter turn)</div>
               <div><kbd>V</kbd> camera · <kbd>R</kbd> respawn · <kbd>M</kbd> mute · <kbd>Esc</kbd> menu</div>
+              <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> accept · <kbd>X</kbd> cancel · <kbd>Enter</kbd> continue</div>
             </div>}
           </div>
         </div>
@@ -207,8 +269,60 @@ export default function HUD({ quality, level, onQuality }) {
       {riding && (
         <>
           <div className="topleft">
-            <div className="small">Free ride{!touch && ' · V camera · Esc for menu'}</div>
+            <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas` : 'Free ride'}{!touch && ' · V camera · Esc for menu'}</div>
+            {active && <div className="order-card">
+              <strong>{shift.order.target === 'pickup' ? 'Coletar em' : 'Entregar em'} {target.name}</strong>
+              <div className="order-meta"><span className={`cargo-chip ${shift.order.offer.cargo}`}>{CARGO_LABEL[shift.order.offer.cargo]}</span>
+                <span className={elapsed > shift.order.offer.par ? 'late' : ''}>{clockText(elapsed)} / {clockText(shift.order.offer.par)}</span></div>
+              <div key={shift.order.cargo.events.length} className={`condition ${shift.order.cargo.events.length ? 'hit' : ''}`}>
+                <div style={{ width: `${shift.order.cargo.condition * 100}%`, background: shift.order.cargo.condition > 0.65 ? '#33e07a' : shift.order.cargo.condition > 0.3 ? '#f2c230' : '#ff5a4a' }} /></div>
+              <div className="order-foot"><span>{Math.round(shift.order.cargo.condition * 100)}% condition</span>
+                <button onClick={() => { if (cancelOrder(shift)) saveShiftResult() }}>{touch ? 'Cancel' : 'X cancelar'}</button></div>
+            </div>}
           </div>
+          {shift?.phase === 'offers' && <div className="order-board">
+            <div className="board-title">Orders nearby</div>
+            {shift.offers.map((offer, i) => <button key={offer.id} className="offer" onClick={() => acceptOffer(shift, i)}>
+              <span className="offer-head"><b>[{i + 1}] {offer.pickup.name}</b><span className={`cargo-chip ${offer.cargo}`}>{CARGO_LABEL[offer.cargo]}</span></span>
+              <span>→ {offer.dropoff.name} · {offer.dropoff.street}</span>
+              <span>{distanceText(offer.route)} · até {formatMoney(offer.estPay)}</span>
+            </button>)}
+            <div className="refresh"><div style={{ width: `${Math.max(0, 100 * (1 - shift.offersAge / OFFER_REFRESH))}%` }} /></div>
+          </div>}
+          {target && shift.phase !== 'result' && targetDistance >= 12 && <div className="guide">
+            <div className="guide-plane" aria-hidden="true">
+              <div className="guide-arrow" style={{ transform: `rotate(${bearing}rad)` }}>
+                <svg viewBox="0 0 64 64">
+                  <path d="M34 8 58 36 45 36 45 57 23 57 23 36 10 36Z" fill="#24435a" />
+                  <path d="M54 31 58 36 45 36 41 31ZM41 31 45 36 45 57 41 52ZM19 52 41 52 45 57 23 57Z" fill="#597b8b" />
+                  <path d="M6 31 10 36 23 36 19 31Z" fill="#9db7bb" />
+                  <path d="M30 3 54 31 41 31 41 52 19 52 19 31 6 31Z" fill="#e6f4f5" stroke="#e8ffff" strokeWidth="1.2" strokeLinejoin="round" />
+                  <path d="M30 3 6 31 19 31 19 52 30 52Z" fill="#fff9df" />
+                  <path d="M30 3 54 31 41 31 41 52 30 52Z" fill="#9dd8dd" />
+                  <path d="M30 5 30 51" stroke="#ffffff" strokeOpacity="0.85" strokeWidth="1.4" />
+                </svg>
+              </div>
+            </div>
+            <div>{distanceText(targetDistance)}</div>
+          </div>}
+          {active && shift.hold > 0 && <div className="hold-progress">
+            <div className="hold-circle" style={{ background: `conic-gradient(${target.kind === 'pickup' ? '#33e07a' : '#3aa0ff'} ${shift.hold / HOLD_TIME * 100}%, rgba(255,255,255,.2) 0)` }} />
+            <span>{shift.phase === 'loading' ? 'Coletando…' : 'Entregando…'}</span>
+          </div>}
+          {shift?.phase === 'result' && <div className="delivery-result">
+            <div className="result-card">
+              <h2>{shift.result.ok ? 'Entregue!' : 'Pedido perdido'}</h2>
+              <div className="stars">{'★'.repeat(shift.result.stars)}{'☆'.repeat(5 - shift.result.stars)}</div>
+              <p>{shift.result.offer.pickup.name} → {shift.result.offer.dropoff.name}</p>
+              <p>{clockText(shift.result.time)} / {clockText(shift.result.par)} · {Math.round(shift.result.condition * 100)}% condition</p>
+              {[...shift.result.events].sort((a, b) => b.amount - a.amount).slice(0, 3).map((event, i) =>
+                <div key={i} className="damage-event">{event.what} −{Math.round(event.amount * 100)}%</div>)}
+              <p>Base {formatMoney(shift.result.base)} · Approach {formatMoney(shift.result.approach)} · Tip {formatMoney(shift.result.tip)}
+                {shift.result.deductions > 0 && ` · Guincho −${formatMoney(shift.result.deductions)}`}</p>
+              <strong>Total {formatMoney(shift.result.total)}</strong>
+              <button className="primary" onClick={() => dismissResult(shift)}>Continue <span>{touch ? 'Tap' : 'Enter'} to continue</span></button>
+            </div>
+          </div>}
           <Minimap />
           {touch && <>
             <div className="ride-toolbar">

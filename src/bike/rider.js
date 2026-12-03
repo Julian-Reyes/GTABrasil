@@ -54,6 +54,10 @@ export class Rider {
     this.telemetry = {
       speed: 0, throttle: 0, brake: 0, grounded: true, airtime: 0, landing: 0, scrape: 0, reversing: false,
     }
+    // Reused by the delivery simulation: no per-step object allocation.
+    this.sample = { dt: 0, speed: 0, accel: 0, yawRate: 0, lateral: 0, lean: 0,
+      grounded: true, airtime: 0, landing: 0, scrape: 0 }
+    this.skipSample = true
     /** Revs, gear and load, for the engine sound. */
     this.engine = createEngine()
     /** The ground under the rider after the last step: y, normal, roof. */
@@ -117,12 +121,16 @@ export class Rider {
     this.lean = 0
     this.pitch = 0
     this.grounded = true
+    this.skipSample = true
+    this.sample.accel = this.sample.yawRate = this.sample.lateral = this.sample.landing = 0
     this.savePrevious()
   }
 
   /** One fixed step. `input` is { throttle 0..1, brake 0..1, steer -1 (left)..1 (right) }. */
   step(dt, input) {
     this.savePrevious()
+    const prevSpeed = this.speed
+    const prevHeading = this.heading
 
     const braking = input.brake > 0.5 && input.throttle < 0.1
     this.stoppedFor = Math.abs(this.speed) < STOPPED && braking ? this.stoppedFor + dt : 0
@@ -189,8 +197,12 @@ export class Rider {
 
     const wasGrounded = this.grounded
     const fallSpeed = -this.vy
+    let landing = 0
     if (hit.y >= ballisticY - STICK) {
-      if (!wasGrounded) this.telemetry.landing = Math.max(this.telemetry.landing, fallSpeed)
+      if (!wasGrounded) {
+        landing = Math.max(0, fallSpeed)
+        this.telemetry.landing = Math.max(this.telemetry.landing, landing)
+      }
       this.grounded = true
       this.y = hit.y
       // Rate of climb of a point sliding over this surface at our speed. Using
@@ -217,6 +229,19 @@ export class Rider {
     t.airtime = this.grounded ? 0 : t.airtime + dt
     t.scrape = scrape
     t.reversing = this.speed < -STOPPED
+    const sample = this.sample
+    const yaw = Math.atan2(Math.sin(this.heading - prevHeading), Math.cos(this.heading - prevHeading)) / dt
+    sample.dt = dt
+    sample.speed = this.speed
+    sample.accel = this.skipSample ? 0 : (this.speed - prevSpeed) / dt
+    sample.yawRate = this.skipSample ? 0 : yaw
+    sample.lateral = Math.abs(this.speed * sample.yawRate)
+    sample.lean = this.lean
+    sample.grounded = this.grounded
+    sample.airtime = t.airtime
+    sample.landing = this.skipSample ? 0 : landing
+    sample.scrape = scrape
+    this.skipSample = false
     stepEngine(this.engine, { speed: this.speed, throttle: input.throttle, grounded: this.grounded }, dt)
 
     // What the model shows: bars turned by the steering, wheels rolling, feet

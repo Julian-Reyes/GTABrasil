@@ -1,0 +1,20 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { parTime, computePay, formatMoney } from './pay.js'
+
+test('par and pay grow with distance', () => {
+  assert.ok(parTime(1000, 'parcel') < parTime(1000, 'groceries'))
+  assert.ok(computePay({ distance: 1500, par: 200 }).total > computePay({ distance: 300, par: 200 }).total)
+})
+test('late or damaged cargo loses tips and stars', () => {
+  const perfect = computePay({ distance: 800, condition: 1, time: 40, par: 120 })
+  assert.equal(perfect.stars, 5)
+  assert.ok(perfect.tip > computePay({ distance: 800, condition: 0.5, time: 40, par: 120 }).tip)
+  assert.ok(perfect.tip > computePay({ distance: 800, condition: 1, time: 180, par: 120 }).tip)
+  const ruined = computePay({ distance: 800, condition: 0, time: 40, par: 120 })
+  assert.equal(ruined.total, 0)
+  assert.equal(ruined.stars, 1)
+})
+test('BRL formatting preserves cents', () => {
+  assert.equal(formatMoney(12.4).replace(/\u00a0/g, ' '), 'R$ 12,40')
+})

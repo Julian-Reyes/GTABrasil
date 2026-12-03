@@ -9,6 +9,7 @@ import Water from './world/Water.jsx'
 import Sky from './world/Sky.jsx'
 import City from './world/City.jsx'
 import Bike from './Bike.jsx'
+import DeliveryMarkers from './delivery/DeliveryMarkers.jsx'
 import Lights from './Lights.jsx'
 import HUD from './ui/HUD.jsx'
 import { QUALITY_LEVELS, AUTO_START, AUTO_FALLBACK, loadQuality, saveQuality } from './quality.js'
@@ -102,6 +103,7 @@ export default function App() {
         <Water />
         <City />
         <Bike />
+        <DeliveryMarkers />
         <EffectComposer ref={composer} multisampling={0} disableNormalPass>
           <Bloom mipmapBlur intensity={0.7} luminanceThreshold={0.85} luminanceSmoothing={0.2} />
           <Vignette offset={0.25} darkness={0.55} />

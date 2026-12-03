@@ -262,6 +262,27 @@ export class BikeAudio {
     // The suspension bottoming out.
     this.burst(g, 'lowpass', 500, 0.4 * strength, 0.12)
   }
+
+  /** Short order cues through the existing master gain, including its mute. */
+  playChime(kind) {
+    const g = this.graph
+    if (!g || g.context.state !== 'running' || this.level <= 0) return
+    const notes = kind === 'pickup' ? [523, 784] : kind === 'delivery' ? [523, 659, 988] : [160, 115]
+    const now = g.context.currentTime
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * (kind === 'delivery' ? 0.11 : 0.13)
+      const oscillator = g.context.createOscillator()
+      oscillator.type = kind === 'fail' || kind === 'hit' ? 'triangle' : 'sine'
+      oscillator.frequency.value = notes[i]
+      const gain = g.context.createGain()
+      gain.gain.setValueAtTime(0.001, start)
+      gain.gain.linearRampToValueAtTime(kind === 'hit' ? 0.07 : 0.13, start + 0.018)
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22)
+      oscillator.connect(gain).connect(g.master)
+      oscillator.start(start)
+      oscillator.stop(start + 0.23)
+    }
+  }
 }
 
 /** The one bike sound in the game, started from the Ride button. */
