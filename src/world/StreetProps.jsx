@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { game } from '../game.js'
 import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from './propParts.js'
+import CarField from './cars/CarField.jsx'
 
 // Draws the sidewalk props planned in streetProps.js, streamed: the whole
 // city's worth (tens of thousands of chairs, crates and bikes) would be
@@ -81,26 +82,6 @@ function binGeo() {
     part(new THREE.CylinderGeometry(0.18, 0.18, 0.04, 10), 0xd95a08, 0, { y: 1.13, z: 0.18 }),
   ])
 }
-/** A banca de jornal: a green kiosk with a roof, magazines across the front. */
-/** A small hatchback, the kind that fills Rio's kerbs, facing +z: body in the instance colour, dark glass, wheels, lights. */
-function carGeo() {
-  const GLASS = 0x1b2329, TYRE = 0x111111, TRIM = 0x2a2c2e
-  const parts = [
-    part(box(1.7, 0.62, 3.9), WHITE, 1, { y: 0.56 }),
-    part(box(1.66, 0.12, 3.6), WHITE, 1, { y: 0.92, z: -0.1 }),
-    part(box(1.5, 0.5, 2.0), GLASS, 0, { y: 1.18, z: -0.35 }),
-    part(box(1.46, 0.06, 1.8), WHITE, 1, { y: 1.45, z: -0.45 }),
-    part(box(1.52, 0.42, 0.06), WHITE, 1, { y: 1.18, z: 0.6, rx: -0.55 }), // a pillar line round the windscreen
-    part(box(1.72, 0.18, 0.12), TRIM, 0, { y: 0.4, z: 1.96 }),
-    part(box(1.72, 0.18, 0.12), TRIM, 0, { y: 0.4, z: -1.96 }),
-  ]
-  for (const x of [-0.62, 0.62]) {
-    parts.push(part(box(0.3, 0.12, 0.04), 0xf4f0dc, 0, { x, y: 0.72, z: 1.96 })) // headlights
-    parts.push(part(box(0.3, 0.12, 0.04), 0xb01c14, 0, { x, y: 0.75, z: -1.96 })) // tail lights
-  }
-  for (const [x, z] of [[-0.78, 1.25], [0.78, 1.25], [-0.78, -1.25], [0.78, -1.25]]) parts.push(part(cyl(0.31, 0.2, 10), TYRE, 0, { x, y: 0.31, z, rz: Math.PI / 2 }))
-  return mergeGeometries(parts)
-}
 /** A street light on a galvanised pole, its arm reaching out over the road (local +z). */
 function streetLightGeo() {
   return mergeGeometries([
@@ -110,6 +91,7 @@ function streetLightGeo() {
     part(box(0.22, 0.03, 0.5), 0xf4efd8, 0, { y: 7.23, z: 1.85 }),
   ])
 }
+/** A banca de jornal: a green kiosk with a roof, magazines across the front. */
 function kioskGeo() {
   const parts = [
     part(box(2.2, 2.2, 1.3), WHITE, 1, { y: 1.1 }),
@@ -197,11 +179,15 @@ export default function StreetProps({ props }) {
       [motoGeo(), mat, props.motos],
       [binGeo(), mat, props.bins],
       [kioskGeo(), mat, props.kiosks],
-      [carGeo(), mat, props.cars || []],
       [streetLightGeo(), mat, props.lights || []],
     ]
   }, [props])
-  return <StreamedProps kinds={kinds} />
+  return (
+    <>
+      <StreamedProps kinds={kinds} />
+      <CarField cars={props.cars || []} />
+    </>
+  )
 }
 
 /** Any props, as [geometry, material, items] per kind, drawn only near the rider. */
