@@ -63,6 +63,20 @@ Roadmap: step 1 (done) is a drivable motorcycle on the map. Step 2 (done) is the
 - The traffic stopping at the traffic lights (they already run their cycle; `streetSigns.js` `SIGNAL`)
 - The rest of the street furniture: bus shelters, bollards
 - Wheelies, crashes and respawn at the last safe spot
+- A second bike, chosen on the title screen: the CG-class bike we ride now, or a sport bike that's faster with sharper handling, locked at the start and unlocked later (e.g. by delivery earnings or progress once the delivery loop exists). Needs its own model, tuning (speed, acceleration, steering) and engine sound, and a saved unlock
+- Unlockables:
+  - Bike upgrades as well as whole bikes: a bigger delivery box (two orders at once), better tyres (grip on sand and cobbles), a stronger engine
+  - Looks: bike paint, helmet and jacket colours, delivery-box brands (cheap: the bike is coloured per part)
+  - Neighbourhoods opening up: start in Copacabana and Ipanema, unlock the favelas (hilly, harder, better pay), Lagoa, Botafogo
+  - A night shift, once night mode exists: higher tips, darker streets
+- Gameplay:
+  - A rating that carries over: a poor average lowers the next orders' pay (each delivery already gets a tip and stars)
+  - Rush hour: heavier traffic and better pay at set times
+  - Shortcuts and risk: the calçadão or the bike lane is quicker but can mean a fine, or lost stars with pedestrians once they exist
+  - Fines (or a rating hit) for running red lights, now the traffic lights cycle (`streetSigns.js` `SIGNAL`)
+  - Fuel and upkeep: refuelling at petrol stations (optional; can feel like a chore)
+  - Daily challenge: the same set of orders for everyone that day, with a best time to share
+  - Landmark deliveries: one-off milestone orders to the Christ lookout, a beach kiosk, Sugarloaf
 - Gravity along slopes (the delivery-game handling ignores it; fine on its roads, less so on open hillsides)
 - Night mode: emissive windows in the favelas and along Avenida Atlântica, beach lights, headlight; this is where the bloom will shine
 - Deploy: Vercel, or a subpath of julianreyes.dev; record a 20–30 s clip for social
