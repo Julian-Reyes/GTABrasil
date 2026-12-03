@@ -77,6 +77,19 @@ Roadmap: step 1 (done) is a drivable motorcycle on the map. Step 2 (done) is the
   - Fuel and upkeep: refuelling at petrol stations (optional; can feel like a chore)
   - Daily challenge: the same set of orders for everyone that day, with a best time to share
   - Landmark deliveries: one-off milestone orders to the Christ lookout, a beach kiosk, Sugarloaf
+- Delivery loop, next ideas (picks first: daily goals + streaks, rush orders, customer reactions on the results card, wrong-way / red-light fines):
+  - Daily goals ("deliver 5 pizzas", "3 deliveries above 90%", "earn R$ 80 in a shift") with bonuses; streaks of 5-star deliveries multiplying tips, reset by a ruined order
+  - Rush orders: tight time, flame icon, bonus pay
+  - Customer reactions on the results card ("Chegou quentinho! 🔥", "Tá tudo derramado…") from condition and time
+  - Fines: wrong way down a one-way street, red lights, speed cameras on Av. Atlântica, riding on the calçadão or bike lane
+  - Customer notes: "deliver to the doorman", "back entrance" (a different drop-off round the block), "be quick"
+  - Last metres on foot: park and walk to the lobby at some buildings
+  - Combo orders: two pickups for one drop-off, or one pickup with two nearby drop-offs
+  - Rare special cargo worth a lot: a wedding cake, a stack of pizzas, a big drinks order
+  - Levels / app rank from XP, unlocking better orders, neighbourhoods and the sport bike; regular customers who tip more after good deliveries
+  - Light costs: fuel, repairs, the app's commission
+  - Time of day (lunch marmitas, evening pizza, late-night pharmacy runs), rain (slippery, better tips, more orders), events (match day, Carnaval closures, a beach festival with kiosk orders), rival couriers racing you to a pickup
+  - The order board as a phone in the corner that buzzes on new orders; end-of-shift stats (distance, top speed, best delivery, red lights run)
 - Gravity along slopes (the delivery-game handling ignores it; fine on its roads, less so on open hillsides)
 - Night mode: emissive windows in the favelas and along Avenida Atlântica, beach lights, headlight; this is where the bloom will shine
 - Deploy: Vercel, or a subpath of julianreyes.dev; record a 20–30 s clip for social
