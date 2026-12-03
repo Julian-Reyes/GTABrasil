@@ -159,7 +159,10 @@ kbd {
 }
 .order-board { position: absolute; left: 20px; bottom: 22px; width: min(340px, calc(100vw - 40px));
   padding: 12px; display: grid; gap: 7px; pointer-events: auto; }
-.board-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .14em; color: #ffe7b8; }
+.board-title { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .14em; color: #ffe7b8; }
+.board-rating { letter-spacing: .04em; text-transform: none; color: #fff; }
+.board-rating.up, .rating-change.up b, .rating-change.up { color: #7dffa8; }
+.board-rating.down, .rating-change.down b, .rating-change.down { color: #ff9d8f; }
 .offer { display: grid; gap: 3px; width: 100%; padding: 9px 11px; font-size: 12px; font-weight: 500;
   background: rgba(255, 255, 255, .08); border-radius: 8px; line-height: 1.25; }
 .offer span { margin: 0; opacity: 1; font-size: inherit; }
@@ -218,6 +221,12 @@ kbd {
 .result-card h2 { font-size: 25px; }
 .result-card p { font-size: 13px; line-height: 1.4; }
 .result-card .stars { color: #f2c230; font-size: 25px; letter-spacing: .07em; }
+.result-card .scores { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 10px; font-size: 12px; text-align: left; }
+.result-card .scores .late { color: #ff7777; font-weight: 800; }
+.score-bar { height: 8px; border-radius: 5px; overflow: hidden; background: rgba(255,255,255,.2); }
+.score-bar div { height: 100%; border-radius: inherit; }
+.rating-change { font-size: 13px; display: grid; gap: 2px; }
+.rating-change span { font-size: 11px; opacity: .8; }
 .result-card .damage-event { font-size: 12px; color: #ffad9d; }
 .result-card > strong { color: #7dffa8; font-size: 20px; }
 .result-card button { justify-self: center; text-align: center; }

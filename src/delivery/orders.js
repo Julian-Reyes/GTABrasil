@@ -5,7 +5,7 @@ import { computePay, parTime } from './pay.js'
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const point = (p) => p.stop || p
 
-export function makeOffers(world, riderPos, rnd, count = 3, excludeIds = []) {
+export function makeOffers(world, riderPos, rnd, count = 3, excludeIds = [], factor = 1) {
   const excluded = new Set(excludeIds)
   const origin = point(riderPos)
   const eligible = (max) => world.pickups.filter((p) => {
@@ -27,8 +27,8 @@ export function makeOffers(world, riderPos, rnd, count = 3, excludeIds = []) {
     const routeToPickup = routeDistance(origin, pickup)
     const route = routeDistance(pickup, dropoff)
     const par = parTime(route, pickup.cargo)
-    const estPay = computePay({ distance: route, approach: routeToPickup, condition: 1, time: 0, par }).total
-    offers.push({ id: `${pickup.id}:${dropoff.id}`, pickup, dropoff, cargo: pickup.cargo, routeToPickup, route, par, estPay })
+    const estPay = computePay({ distance: route, approach: routeToPickup, condition: 1, time: 0, par, factor }).total
+    offers.push({ id: `${pickup.id}:${dropoff.id}`, pickup, dropoff, cargo: pickup.cargo, routeToPickup, route, par, estPay, factor })
   }
   return offers
 }

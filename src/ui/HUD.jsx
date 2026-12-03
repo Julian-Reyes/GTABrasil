@@ -10,6 +10,7 @@ import CargoIcon, { cargoIconKind } from './CargoIcon.jsx'
 import { resetTouchInput } from '../input.js'
 import { QUALITY_LEVELS, QUALITY_CHOICES } from '../quality.js'
 import { acceptOffer, cancelOrder, dismissResult, currentTarget } from '../delivery/delivery.js'
+import { courierRating, payFactor, formatRating } from '../delivery/rating.js'
 import { formatMoney } from '../delivery/pay.js'
 import { guideBearing } from '../delivery/route.js'
 import { HOLD_TIME, OFFER_REFRESH } from '../delivery/tuning.js'
@@ -215,6 +216,9 @@ export default function HUD({ quality, level, onQuality }) {
   const elapsed = active && shift.order.pickedAt != null ? shift.clock - shift.order.pickedAt + (shift.order.timePenalty || 0) : 0
   const clockText = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
   const distanceText = (metres) => metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km`
+  const rating = courierRating(shift ? shift.ratings : g.progress?.ratings || [])
+  const percent = (factor) => factor === 1 ? 'standard pay' : `pay ${factor > 1 ? '+' : '−'}${Math.round(Math.abs(factor - 1) * 100)}%`
+  const scoreColor = (x) => x > 0.65 ? '#33e07a' : x > 0.3 ? '#f2c230' : '#ff5a4a'
   const revs = Math.max(0, Math.min(1, (g.rpm - ENGINE.idleRpm) / (ENGINE.redlineRpm - ENGINE.idleRpm)))
 
   return (
@@ -231,6 +235,7 @@ export default function HUD({ quality, level, onQuality }) {
               <h2>Shift summary</h2>
               <p>{g.summary.deliveries} deliveries · {g.summary.failed} failed</p>
               <p>{formatMoney(g.summary.earnings)} earned · {g.summary.averageStars.toFixed(1)} ★ average</p>
+              <p>Courier rating ★ {formatRating(g.summary.rating)} · {percent(payFactor(g.summary.rating))}</p>
               <p>Best delivery {formatMoney(g.summary.bestDelivery)}</p>
               <button className="primary" onClick={() => { g.summary = null }}>OK</button>
             </div> : <div className="buttons">
@@ -242,7 +247,7 @@ export default function HUD({ quality, level, onQuality }) {
                 <button onClick={begin}>Free ride</button>
               </>}
             </div>}
-            <div className="lifetime">{formatMoney(g.progress?.earnings || 0)} total · {g.progress?.deliveries || 0} deliveries</div>
+            <div className="lifetime">★ {formatRating(rating)} · {formatMoney(g.progress?.earnings || 0)} total · {g.progress?.deliveries || 0} deliveries</div>
             <div className="quality" role="group" aria-label="Graphics quality">
               <span className="qlabel">Quality</span>
               {QUALITY_CHOICES.map((c) => (
@@ -270,7 +275,7 @@ export default function HUD({ quality, level, onQuality }) {
       {riding && (
         <>
           <div className="topleft">
-            <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas` : 'Free ride'}{!touch && ' · V camera · Esc for menu'}</div>
+            <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas · ★ ${formatRating(rating)}` : 'Free ride'}{!touch && ' · V camera · Esc for menu'}</div>
             {active && <div className="order-card">
               <strong>{shift.order.target === 'pickup' ? 'Coletar em' : 'Entregar em'} {target.name}</strong>
               <div className="order-meta"><span className={`cargo-chip ${shift.order.offer.cargo}`}>{CARGO_LABEL[shift.order.offer.cargo]}</span>
@@ -295,7 +300,7 @@ export default function HUD({ quality, level, onQuality }) {
             </div>
           })()}
           {shift?.phase === 'offers' && <div className="order-board">
-            <div className="board-title">Orders nearby</div>
+            <div className="board-title"><span>Orders nearby</span><span className={`board-rating ${payFactor(rating) > 1 ? 'up' : payFactor(rating) < 1 ? 'down' : ''}`}>★ {formatRating(rating)} · {percent(payFactor(rating))}</span></div>
             {shift.offers.map((offer, i) => <button key={offer.id} className="offer" onClick={() => acceptOffer(shift, i)}>
               <span className="offer-head"><span className="offer-icon"><CargoIcon kind={cargoIconKind(offer)} size={26} /></span><b>[{i + 1}] {offer.pickup.name}</b><span className={`cargo-chip ${offer.cargo}`}>{CARGO_LABEL[offer.cargo]}</span></span>
               <span>→ {offer.dropoff.name} · {offer.dropoff.street}</span>
@@ -328,12 +333,25 @@ export default function HUD({ quality, level, onQuality }) {
               <h2>{shift.result.ok ? 'Entregue!' : 'Pedido perdido'}</h2>
               <div className="stars">{'★'.repeat(shift.result.stars)}{'☆'.repeat(5 - shift.result.stars)}</div>
               <p>{shift.result.offer.pickup.name} → {shift.result.offer.dropoff.name}</p>
-              <p>{clockText(shift.result.time)} / {clockText(shift.result.par)} · {Math.round(shift.result.condition * 100)}% condition</p>
+              <div className="scores">
+                <span>Speed</span><div className="score-bar"><div style={{ width: `${shift.result.timeScore * 100}%`, background: scoreColor(shift.result.timeScore) }} /></div>
+                <span className={shift.result.time > shift.result.par ? 'late' : ''}>{clockText(shift.result.time)} / {clockText(shift.result.par)}</span>
+                <span>Condition</span><div className="score-bar"><div style={{ width: `${shift.result.condition * 100}%`, background: scoreColor(shift.result.condition) }} /></div>
+                <span>{Math.round(shift.result.condition * 100)}%</span>
+              </div>
               {[...shift.result.events].sort((a, b) => b.amount - a.amount).slice(0, 3).map((event, i) =>
                 <div key={i} className="damage-event">{event.what} −{Math.round(event.amount * 100)}%</div>)}
               <p>Base {formatMoney(shift.result.base)} · Approach {formatMoney(shift.result.approach)} · Tip {formatMoney(shift.result.tip)}
                 {shift.result.deductions > 0 && ` · Guincho −${formatMoney(shift.result.deductions)}`}</p>
               <strong>Total {formatMoney(shift.result.total)}</strong>
+              {(() => {
+                const { ratingBefore: before, rating: after } = shift.result
+                const delta = Math.round((after - before) * 100) / 100
+                return <div className={`rating-change ${delta > 0 ? 'up' : delta < 0 ? 'down' : ''}`}>
+                  <div>Courier rating ★ {formatRating(before)} → <b>{formatRating(after)}</b> {delta > 0 ? '▲' : delta < 0 ? '▼' : ''}</div>
+                  <span>next orders: {percent(payFactor(after))}</span>
+                </div>
+              })()}
               <button className="primary" onClick={() => dismissResult(shift)}>Continue <span>{touch ? 'Tap' : 'Enter'} to continue</span></button>
             </div>
           </div>}

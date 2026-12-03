@@ -15,3 +15,7 @@ export const RESULT_TIME = 6
 export const CANCEL_PENALTY = 2
 export const RESPAWN_PENALTY = 1
 export const RESPAWN_TIME = 5
+// Courier rating: the average of the last `window` deliveries' stars (lost and
+// cancelled orders count as 1). Pay for base and approach is multiplied by
+// 1 + slope × (rating − par), held between min and max: 5.0 pays +10%, 4.0 −15%.
+export const RATING = { window: 20, prior: 5, par: 4.6, slope: 0.25, min: 0.75, max: 1.1, failed: 1 }

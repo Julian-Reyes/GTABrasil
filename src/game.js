@@ -60,7 +60,7 @@ export function startShift() {
   const params = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search)
   const seed = params?.has('seed') ? Number(params.get('seed')) >>> 0 : Date.now() >>> 0
   game.mode = 'shift'
-  game.shift = createShift(seed)
+  game.shift = createShift(seed, game.progress.ratings)
   game.messageT = 0
   game.summary = null
   game.lastShiftEventId = 0
