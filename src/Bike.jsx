@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { game, keys, SPAWN } from './game.js'
+import { game, keys, SPAWN, saveShiftResult } from './game.js'
 import { touchInput } from './input.js'
 import { Rider } from './bike/rider.js'
 import { ChaseCamera } from './bike/chaseCamera.js'
@@ -115,6 +115,7 @@ export default function Bike() {
         stepShift(game.shift, { dt: STEP, pos: rider, sample: rider.sample }, deliveryWorld())
         if (game.shift.eventId !== game.lastShiftEventId) {
           game.lastShiftEventId = game.shift.eventId
+          if (game.shift.eventKind === 'delivery' || game.shift.eventKind === 'fail') saveShiftResult()
           if (game.shift.message) { game.message = game.shift.message; game.messageT = 2.5 }
         }
       }

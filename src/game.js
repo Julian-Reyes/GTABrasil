@@ -3,6 +3,7 @@ import { spawnPoint } from './world/coast.js'
 import { resetTouchInput } from './input.js'
 import { CAMERA_VIEWS } from './bike/chaseCamera.js'
 import { createShift, summarizeShift } from './delivery/delivery.js'
+import { loadProgress, saveProgress, syncProgress } from './delivery/progress.js'
 
 // Spawn: in the ocean-side lanes of Vieira Souto in Ipanema, riding east along
 // the beach toward Arpoador.
@@ -24,6 +25,8 @@ export const game = {
   mode: 'free', // free | shift
   shift: null,
   summary: null,
+  progress: loadProgress(),
+  savedShift: { earnings: 0, deliveries: 0, failed: 0 },
   lastShiftEventId: 0,
   pos: new THREE.Vector3(SPAWN.x, 0, SPAWN.z),
   heading: SPAWN.heading,
@@ -60,6 +63,7 @@ export function startShift() {
   game.shift = createShift(seed)
   game.summary = null
   game.lastShiftEventId = 0
+  game.savedShift = { earnings: 0, deliveries: 0, failed: 0 }
   game.phase = 'riding'
   game.respawn = true
 }
@@ -73,11 +77,20 @@ export function resumeShift() {
 
 export function endShift() {
   if (!game.shift) return false
+  syncProgress(game.progress, game.shift, game.savedShift)
+  game.progress.shifts++
+  saveProgress(game.progress)
   game.summary = summarizeShift(game.shift)
   game.shift = null
   game.mode = 'free'
   game.phase = 'title'
   return true
+}
+
+export function saveShiftResult() {
+  if (!game.shift) return
+  syncProgress(game.progress, game.shift, game.savedShift)
+  saveProgress(game.progress)
 }
 
 export function cycleView() {
