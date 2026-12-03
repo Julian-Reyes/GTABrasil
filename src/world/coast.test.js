@@ -144,3 +144,16 @@ test('the seafront row stands on the sidewalk, wall to wall, broken only by the 
     for (const o of city.buildings) if (o !== b && Math.hypot(o.x - b.x, o.z - b.z) < 40) assert.ok(!corners(b, 0.3).some((p) => (o.ry ? inside(o, p) : Math.abs(p[0] - o.x) < o.sx / 2 && Math.abs(p[1] - o.z) < o.sz / 2)), 'two buildings overlap')
   }
 })
+
+test('traffic lights at every cross street on the avenue, and for the ocean lanes at every gap', () => {
+  const sig = plan.signals
+  const openings = plan.spans.reduce((a, s) => a + s.openings.length, 0)
+  const gaps = plan.spans.reduce((a, s) => a + s.gaps.length, 0)
+  assert.ok(openings > 10 && gaps > 4)
+  // per opening: the city lanes' pole and median post, the cross street's pole; per gap, up to two more
+  assert.ok(sig.lightPoles.length >= openings * 3 + gaps && sig.lightPoles.length <= openings * 3 + gaps * 2)
+  assert.equal(sig.signs.length, openings, 'a sign of the moves allowed for every street coming down')
+  const groups = new Set(sig.heads.map((h) => h.aSignal[0]))
+  assert.deepEqual([...groups].sort(), [0, 1], 'the avenue and the cross streets take turns')
+  for (const p of sig.lightPoles) assert.ok(plan.solids.some((s) => s.x === p.x && s.z === p.z), 'every post is solid')
+})

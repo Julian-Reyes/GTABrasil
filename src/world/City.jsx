@@ -160,7 +160,9 @@ function buildCity() {
   for (const s of props.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // kiosks, parked bikes and cars, crates, street trees and lights
   // the seafront: its kerbs open where the streets reach it, so it needs them first
   const coast = planCoast(streets)
-  for (const s of coast.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop')
+  for (const s of coast.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // its signal posts too
+  // the avenue's traffic lights stream and run with the streets'
+  for (const k of ['lightPoles', 'arms', 'heads', 'signs']) if (props[k]) props[k].push(...coast.signals[k])
   return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast)], props, beach: coastStreamed(coast), coast }
 }
 

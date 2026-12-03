@@ -13,6 +13,7 @@ import { SHOP_KIND, districtAt } from './buildings.js'
 import { SIDEWALK, blockEdges } from './streetGrid.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
 import { CAR_MODELS, MODEL } from './cars/carModels.js'
+import { planStreetSigns } from './streetSigns.js'
 
 const TABLE = [0xf2c200, 0xf2c200, 0xf2c200, 0xc62828, 0xeeeeee] // mostly the classic yellow plastic
 const FRUIT = [0xa11208, 0xe06a0a, 0xe2c21a, 0x3f8a1a, 0x5a1440, 0x8fbf3a]
@@ -72,6 +73,13 @@ export function planStreetProps(plan, details, streets = null) {
     const c = Math.cos(b.ry || 0), s = Math.sin(b.ry || 0)
     const r = Math.hypot(b.sx, b.sz) / 2
     taken.addBox({ x: b.x, z: b.z, hx: b.sx / 2, hz: b.sz / 2, c, s, r })
+  }
+  // traffic lights and street signs first: everything else keeps clear of their posts
+  if (streets) {
+    const signs = planStreetSigns(streets, taken)
+    for (const k of ['signPoles', 'lightPoles', 'arms', 'heads', 'signs', 'plates', 'plaques']) out[k] = signs[k]
+    out.solids.push(...signs.solids)
+    out.streets = streets // the plaques are named from it
   }
 
   for (const s of details.storefronts) {
@@ -166,8 +174,9 @@ export function planStreetProps(plan, details, streets = null) {
       const sx = rnd() < 0.5 ? -1 : 1, sz = rnd() < 0.5 ? -1 : 1
       const alongX = rnd() < 0.5 // which of the corner's two streets it faces
       const ex = edge(sx, 0), ez = edge(0, sz)
-      const x = alongX ? cx + sx * (ex - 2.2) : cx + sx * (ex + 1.5)
-      const z = alongX ? cz + sz * (ez + 1.5) : cz + sz * (ez - 2.2)
+      // a few metres up from the corner, clear of the sign post by the stop line
+      const x = alongX ? cx + sx * (ex - 4.6) : cx + sx * (ex + 1.5)
+      const z = alongX ? cz + sz * (ez + 1.5) : cz + sz * (ez - 4.6)
       if (taken.free(x, z, 1.3)) {
         taken.add(x, z, 1.4)
         const ry = alongX ? (sz > 0 ? 0 : Math.PI) : (sx > 0 ? Math.PI / 2 : -Math.PI / 2)
