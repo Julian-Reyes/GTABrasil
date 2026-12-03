@@ -35,6 +35,13 @@ export default function Bike() {
   const rider = useMemo(() => new Rider(SPAWN), [])
   const chase = useMemo(() => new ChaseCamera(camera), [camera])
   const sim = useRef({ acc: 0, input: { throttle: 0, brake: 0, steer: 0 }, wasTitle: true, view: null })
+  const syncShiftEvent = () => {
+    if (!game.shift || game.shift.eventId === game.lastShiftEventId) return
+    game.lastShiftEventId = game.shift.eventId
+    if (game.shift.eventKind === 'delivery' || game.shift.eventKind === 'fail') saveShiftResult()
+    if (game.shift.eventKind) bikeAudio.playChime(game.shift.eventKind)
+    if (game.shift.message) { game.message = game.shift.message; game.messageT = 2.5 }
+  }
 
   useEffect(() => {
     game.teleport = (x, z, heading = 0) => {
@@ -56,6 +63,7 @@ export default function Bike() {
         if (!game.shift || !world) return false
         const n = Math.max(0, Math.floor(seconds * 60))
         for (let i = 0; i < n; i++) stepShift(game.shift, { dt: STEP, pos: rider, sample: { ...rider.sample, dt: STEP, speed: 0, accel: 0, yawRate: 0, lateral: 0, lean: 0, landing: 0, scrape: 0, grounded: true } }, world)
+        syncShiftEvent()
         return true
       },
     }
@@ -113,11 +121,7 @@ export default function Bike() {
       rider.step(STEP, s.input)
       if (game.mode === 'shift' && game.shift) {
         stepShift(game.shift, { dt: STEP, pos: rider, sample: rider.sample }, deliveryWorld())
-        if (game.shift.eventId !== game.lastShiftEventId) {
-          game.lastShiftEventId = game.shift.eventId
-          if (game.shift.eventKind === 'delivery' || game.shift.eventKind === 'fail') saveShiftResult()
-          if (game.shift.message) { game.message = game.shift.message; game.messageT = 2.5 }
-        }
+        syncShiftEvent()
       }
       s.acc -= STEP
     }

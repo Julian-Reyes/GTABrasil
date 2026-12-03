@@ -25,9 +25,25 @@ test('frozen cargo melts more quickly after par; condition is clamped', () => {
   const frozen = ride('frozen', 3600, sample(), 60)
   assert.ok(frozen.condition > 0.9)
   for (let i = 0; i < 3600; i++) stepCargo(frozen, sample(), CARGO.frozen, { par: 60 })
-  assert.ok(frozen.condition < 0.1)
+  assert.ok(frozen.condition < 0.55)
   assert.ok(frozen.condition >= 0)
+  const late = ride('frozen', 16200, sample(), 150)
+  assert.equal(late.condition, 0)
 })
 test('same samples produce the same result', () => {
   assert.deepEqual(ride('fragile', 180, sample({ accel: -12, scrape: 0.5 })), ride('fragile', 180, sample({ accel: -12, scrape: 0.5 })))
+})
+
+test('careful frozen deliveries stay sound while repeated hard landings ruin soup', () => {
+  assert.ok(ride('frozen', 9000, sample(), 150).condition >= 0.85)
+  const soup = freshCargo()
+  for (let i = 0; i < 3; i++) stepCargo(soup, sample({ landing: 4 }), CARGO.fragile, { par: 150 })
+  assert.ok(soup.condition < 0.5)
+})
+
+test('groceries lose condition on a landing; parcels only slightly on a scrape', () => {
+  const groceries = ride('groceries', 1, sample({ landing: 4 }))
+  const parcel = ride('parcel', 60, sample({ scrape: 1, speed: 8 }))
+  assert.ok(Math.abs(groceries.condition - 0.88) < 0.001)
+  assert.ok(parcel.condition < 1 && parcel.condition > 0.9)
 })

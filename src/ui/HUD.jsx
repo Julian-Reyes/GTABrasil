@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { game, startRide, startShift, resumeShift, endShift, cycleView, keys } from '../game.js'
+import { game, startRide, startShift, resumeShift, endShift, saveShiftResult, cycleView, keys } from '../game.js'
 import { coastZ, favelaAt } from '../world/terrain.js'
 import { terrainAt, allSolids } from '../world/collide.js'
 import { coastKindAt } from '../world/coast.js'
@@ -178,7 +178,7 @@ export default function HUD({ quality, level, onQuality }) {
         if (game.mode === 'shift' && game.shift) {
           const index = ['Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3'].indexOf(e.code)
           if (index >= 0) acceptOffer(game.shift, index % 3)
-          if (e.code === 'KeyX') cancelOrder(game.shift)
+          if (e.code === 'KeyX' && cancelOrder(game.shift)) saveShiftResult()
           if (e.code === 'Enter' || e.code === 'Space') dismissResult(game.shift)
         }
         if (e.code === 'KeyR') game.respawn = true
@@ -276,7 +276,7 @@ export default function HUD({ quality, level, onQuality }) {
               <div key={shift.order.cargo.events.length} className={`condition ${shift.order.cargo.events.length ? 'hit' : ''}`}>
                 <div style={{ width: `${shift.order.cargo.condition * 100}%`, background: shift.order.cargo.condition > 0.65 ? '#33e07a' : shift.order.cargo.condition > 0.3 ? '#f2c230' : '#ff5a4a' }} /></div>
               <div className="order-foot"><span>{Math.round(shift.order.cargo.condition * 100)}% condition</span>
-                <button onClick={() => cancelOrder(shift)}>{touch ? 'Cancel' : 'X cancelar'}</button></div>
+                <button onClick={() => { if (cancelOrder(shift)) saveShiftResult() }}>{touch ? 'Cancel' : 'X cancelar'}</button></div>
             </div>}
           </div>
           {shift?.phase === 'offers' && <div className="order-board">
@@ -304,7 +304,8 @@ export default function HUD({ quality, level, onQuality }) {
               <p>{clockText(shift.result.time)} / {clockText(shift.result.par)} · {Math.round(shift.result.condition * 100)}% condition</p>
               {[...shift.result.events].sort((a, b) => b.amount - a.amount).slice(0, 3).map((event, i) =>
                 <div key={i} className="damage-event">{event.what} −{Math.round(event.amount * 100)}%</div>)}
-              <p>Base {formatMoney(shift.result.base)} · Tip {formatMoney(shift.result.tip)}</p>
+              <p>Base {formatMoney(shift.result.base)} · Approach {formatMoney(shift.result.approach)} · Tip {formatMoney(shift.result.tip)}
+                {shift.result.deductions > 0 && ` · Guincho −${formatMoney(shift.result.deductions)}`}</p>
               <strong>Total {formatMoney(shift.result.total)}</strong>
               <button className="primary" onClick={() => dismissResult(shift)}>Continue <span>{touch ? 'Tap' : 'Enter'} to continue</span></button>
             </div>

@@ -204,7 +204,8 @@ kbd {
 .touch-ui .guide { top: max(12px, env(safe-area-inset-top)); }
 .touch-ui .hold-progress { bottom: 76px; }
 @media (max-height: 540px) {
-  .touch-ui .order-board { left: 40%; top: 8px; bottom: auto; width: min(260px, 38vw); max-height: calc(100vh - 105px); }
+  .touch-ui .order-board { left: 35%; top: 8px; bottom: auto; width: min(260px, 38vw); max-height: calc(100vh - 105px); }
+  .touch-ui .ride-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 140px; }
   .touch-ui .offer { font-size: 11px; padding: 6px; }
   .touch-ui .guide { top: 8px; left: 35%; }
   .touch-ui .order-card { max-width: 220px; }

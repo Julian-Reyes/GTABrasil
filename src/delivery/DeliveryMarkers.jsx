@@ -31,9 +31,9 @@ export default function DeliveryMarkers() {
   const fillGeo = useMemo(() => new THREE.CircleGeometry(2.55, 48).rotateX(-Math.PI / 2), [])
   const beamGeo = useMemo(() => new THREE.CylinderGeometry(0.6, 0.6, 40, 16, 1, true), [])
   const beamMat = useMemo(() => new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: PICKUP.clone() }, uOpacity: { value: 0.35 } },
+    uniforms: { uColor: { value: PICKUP.clone() }, uOpacity: { value: 0.8 } },
     vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide, toneMapped: false,
   }), [])
 
@@ -53,7 +53,10 @@ export default function DeliveryMarkers() {
     fill.current.material.color.copy(color)
     beamMat.uniforms.uColor.value.copy(color)
     const distance = Math.hypot(game.pos.x - target.stop.x, game.pos.z - target.stop.z)
-    beamMat.uniforms.uOpacity.value = 0.35 * Math.min(1, Math.max(0, (distance - 15) / 25))
+    // Keep the beam a few pixels wide from several blocks away.
+    const width = Math.min(3, Math.max(1, distance / 100))
+    beam.current.scale.set(width, 1, width)
+    beamMat.uniforms.uOpacity.value = 0.8 * Math.min(1, Math.max(0, (distance - 15) / 25))
   })
 
   return <group ref={group} visible={false}>
