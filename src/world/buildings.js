@@ -654,14 +654,19 @@ function entrance(out, rnd, b, main) {
 
   // the lobby's glass front, and the canopy and name over the door
   const lobby = at(mid, 0.012, b.floorY + 1.45)
-  out.storefronts.push({ x: lobby.x, y: lobby.y, z: lobby.z, sx: lobbyW, sy: 2.9, sz: 1, ry, c: pick(rnd, LOBBY_FRAME), kind: SHOP_KIND.lobby, closed: false, depth: Math.min(5, depth), seed: rnd(), slot: -1 })
+  const lobbyEntry = { x: lobby.x, y: lobby.y, z: lobby.z, sx: lobbyW, sy: 2.9, sz: 1, ry, c: pick(rnd, LOBBY_FRAME), kind: SHOP_KIND.lobby, closed: false, depth: Math.min(5, depth), seed: rnd(), slot: -1 }
+  out.storefronts.push(lobbyEntry)
   const canopyW = Math.min(lobbyW, 3.6) + 0.4
   out.slabs.push(faceBox(gf, main, mid, 0.65, b.floorY + 2.95, canopyW, 0.15, 1.3, MARQUISE))
   // the name stands in metal letters along the canopy's front edge, where it
   // shows from the street (on the wall above, the canopy would hide it)
   const nameW = Math.min(canopyW - 0.3, 3.1)
   const name = at(mid, 1.27, b.floorY + 3.1 + nameW / 24)
-  out.names.push({ x: name.x, y: name.y, z: name.z, sx: nameW, sy: nameW / 12, sz: 1, ry, c: pick(rnd, LETTERS), slot: Math.floor(rnd() * BUILDING_NAMES.length) })
+  const letters = pick(rnd, LETTERS)
+  const nameSlot = Math.floor(rnd() * BUILDING_NAMES.length)
+  out.names.push({ x: name.x, y: name.y, z: name.z, sx: nameW, sy: nameW / 12, sz: 1, ry, c: letters, slot: nameSlot })
+  lobbyEntry.name = nameSlot
+  lobbyEntry.kerb = (b.walk ?? SIDEWALK) + (b.inset ? GROUND_INSET : 0)
 
   if (garage) {
     const g = side * (GW / 2 - 0.35 - GARAGE_W / 2)
