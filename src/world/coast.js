@@ -254,7 +254,7 @@ function emptyProps() {
   return {
     kiosks: [], kioskSigns: [], postos: [], signs: [], tables: [], chairs: [], parasols: [], umbrellas: [],
     beachChairs: [], towels: [], coolers: [], tents: [], nets: [], masts: [], showers: [],
-    palmTrunks: [], palmCrowns: [], trees: [], lamps: [], // trees: { x, y, z, species, s, ry } for TreeField
+    trees: [], lamps: [], // trees: { x, y, z, species, s, ry } for TreeField
   }
 }
 
@@ -428,8 +428,10 @@ function planSpan(plan, si, rnd) {
     const top = 0.18 * bend
     const tilt = Math.atan((2 * top) / th) * 0.8
     const size = 4.2 + rnd() * 1.6
-    out.palmTrunks.push({ x: P.x, y: y - 0.3, z: P.z, ry, sx: bend, sy: th + 0.3, sz: th, c: pick(rnd, PALM_TRUNK) })
-    out.palmCrowns.push({ x: P.x + Math.cos(ry) * top, y: y + th, z: P.z - Math.sin(ry) * top, ry, rz: -tilt, sx: size, sy: size, sz: size, c: pick(rnd, PALM_GREEN) })
+    const trunkColor = pick(rnd, PALM_TRUNK), crownColor = pick(rnd, PALM_GREEN)
+    void trunkColor, crownColor, bend, top, tilt, size // (drawn anyway, so everything planned after stays put)
+    // the detailed coconut palm from trees/, drawn by TreeField
+    out.trees.push({ x: P.x, y: y - 0.2, z: P.z, species: 'palm', s: th / 9.5, ry })
     solids.push({ x: P.x, z: P.z, sx: 0.7, sz: 0.7, ry: 0, top: y + th })
     taken.add(t, nn, 1.4)
   }

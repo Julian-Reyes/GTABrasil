@@ -7,7 +7,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { makeInstanced } from './instancing.js'
 import { SPANS, N, LEVEL, KERB, SEA_EDGE, GRASS, LANE, GUTTER, DECAL, KIOSK, KIOSK_NAMES, coastPoint, coastAxes, roadLevel, deckHeight, beachHeight } from './coast.js'
-import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial, palmTrunkGeo, palmCrownGeo } from './propParts.js'
+import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from './propParts.js'
 
 // surface kinds, read by the deck shader
 const S = { calcadao: 0, bike: 1, road: 2, plain: 3, walk: 4, grass: 5, sidewalk: 6, kerb: 7, face: 8 }
@@ -692,9 +692,6 @@ function kioskSignMaterial() {
 function buildProps(plan) {
   const p = plan.props
   const mat = propMaterial()
-  const flat = () => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 })
-  const frond = flat()
-  frond.side = THREE.DoubleSide
   const meshes = [
     makeInstanced(kioskGeo(), mat, p.kiosks),
     makeInstanced(postoGeo(), mat, p.postos),
@@ -706,8 +703,6 @@ function buildProps(plan) {
     makeInstanced(netGeo(), mat, p.nets),
     makeInstanced(mastGeo(), mat, p.masts),
     makeInstanced(lampGeo(), mat, p.lamps),
-    makeInstanced(palmTrunkGeo(), flat(), p.palmTrunks),
-    makeInstanced(palmCrownGeo(), frond, p.palmCrowns),
   ]
   return meshes.filter((m) => m.count > 0)
 }
