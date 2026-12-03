@@ -15,6 +15,7 @@
 // the water (Arpoador, Leme, Dois Irmãos), as the real ones do.
 import { heightAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
 import { coastPoint, coastAxes, toCoast } from './coastFrame.js'
+import { signalPost, SIGN } from './streetSigns.js'
 
 export { coastPoint, coastAxes, toCoast }
 
@@ -97,6 +98,8 @@ let active = null // set by planCoast(); the collision queries read it
 export function planCoast(streets) {
   const rnd = mulberry32(2024)
   const plan = { spans: SPANS.map(() => ({ openings: [], gaps: [], ramps: [] })), props: emptyProps(), decals: [], solids: [] }
+  // traffic lights and signs, drawn with the streets' own (streetSignMeshes.js)
+  plan.signals = { lightPoles: [], arms: [], heads: [], signs: [], solids: plan.solids }
   findOpenings(plan, streets)
   for (let si = 0; si < SPANS.length; si++) planSpan(plan, si, rnd)
   active = plan
@@ -254,7 +257,7 @@ function emptyProps() {
   return {
     kiosks: [], kioskSigns: [], postos: [], signs: [], tables: [], chairs: [], parasols: [], umbrellas: [],
     beachChairs: [], towels: [], coolers: [], tents: [], nets: [], masts: [], showers: [],
-    trees: [], lamps: [], // trees: { x, y, z, species, s, ry } for TreeField
+    trees: [], lamps: [], seaLamps: [], cityLamps: [], // trees: { x, y, z, species, s, ry } for TreeField
   }
 }
 
@@ -530,7 +533,76 @@ function planSpan(plan, si, rnd) {
     }
   }
 
+  // ---- street lights down both sidewalks: along the calçadão's sea edge, an
+  // arm over the calçadão and the bike lane and a lamp turned to the sand; at
+  // the kerb of the city sidewalk, an arm over the westbound lanes. Kept off
+  // the kiosks, the ramps down to the sand and the cross streets' mouths.
+  const SPACING = 30
+  const clearOf = (list, t, r) => !list.some((o) => Math.abs(t - o.t) < o.half + r)
+  for (let t = span.t0 + 8; t < span.t1 - 6; t += SPACING) {
+    const n = N.calcadao + 0.7
+    if (kioskT.some((k) => Math.abs(t - k) < KIOSK.body / 2 + 2.5) || !clearOf(s.ramps, t, 1.5) || !taken.free(t, n, 1.2)) continue
+    at(t, n)
+    const y = deckY(t, n)
+    out.seaLamps.push({ x: P.x, y, z: P.z, ry: yawTo(A.nx, A.nz), sx: 1, sy: 1, sz: 1, c: 0x7c8388 })
+    solids.push({ x: P.x, z: P.z, sx: 0.3, sz: 0.3, ry: 0, top: y + 8 })
+  }
+  for (let t = span.t0 + 8 + SPACING / 2; t < span.t1 - 6; t += SPACING) {
+    const n = N.sidewalk + 0.5
+    if (!clearOf(s.openings, t, 1.5)) continue
+    at(t, n)
+    const y = deckY(t, n)
+    out.cityLamps.push({ x: P.x, y, z: P.z, ry: yawTo(-A.nx, -A.nz), sx: 1, sy: 1, sz: 1, c: 0x7c8388 })
+    solids.push({ x: P.x, z: P.z, sx: 0.3, sz: 0.3, ry: 0, top: y + 8 })
+  }
+
+  planSignals(plan, si, kioskT)
   planDecals(plan, si)
+}
+
+/**
+ * Traffic lights where the cross streets meet the avenue, the avenue (group
+ * 0) and the cross street (group 1) taking turns. For the westbound city
+ * lanes a pole on the city sidewalk at the near corner of the street's mouth,
+ * its arm over the lanes, and a second signal on the promenade's edge; for
+ * the cross street coming down, a pole at its mouth with a sign of the moves
+ * allowed (right only, onto the westbound lanes, or straight across too where
+ * the promenade has a gap); and where it has one, for the eastbound ocean
+ * lanes a pole by the bike lane before the zebra and one on the promenade.
+ */
+function planSignals(plan, si, kioskT) {
+  const s = plan.spans[si]
+  const out = plan.signals
+  const P = {}, A = {}
+  const place = (t, n) => {
+    coastPoint(t, n, P)
+    coastAxes(t, A)
+    return { x: P.x, z: P.z, y: n < N.end ? deckHeight(si, t, n, plan) : heightAt(P.x, P.z) }
+  }
+  for (const o of s.openings) {
+    const offset = (Math.sin(o.t * 12.9898) * 43758.5453) % 1
+    const off = Math.abs(offset)
+    const gap = inRange(s.gaps, o.t)
+    // westbound city lanes, coming from +t: the near (east) corner of the mouth
+    let p = place(o.t + o.half + 0.6, N.sidewalk + 0.6)
+    signalPost(out, p.x, p.y, p.z, yawTo(A.tx, A.tz), N.sidewalk - N.cityRoad - 1.4, -A.nx, -A.nz, 0, off)
+    p = place(o.t + (gap ? gap.half : 0) + 0.9, N.cityRoad - 0.5)
+    signalPost(out, p.x, p.y, p.z, yawTo(A.tx, A.tz), 0, -A.nx, -A.nz, 0, off, 3.4)
+    // the cross street, coming down toward the sea: on its right (the west side)
+    const road = o.half - 1
+    p = place(o.t - road - 0.45, N.end + 3)
+    signalPost(out, p.x, p.y, p.z, yawTo(A.nx, A.nz), road / 2 + 0.9, A.tx, A.tz, 1, off)
+    out.signs.push({ x: p.x + A.nx * 0.15, y: p.y + 1.95, z: p.z + A.nz * 0.15, sx: 1, sy: 1, sz: 1, ry: yawTo(A.nx, A.nz), c: 0xffffff, aTile: gap ? SIGN.straightRight : SIGN.right })
+    if (!gap) continue
+    // eastbound ocean lanes, coming from -t, before the zebra across them
+    const tz = o.t - o.half - 2
+    if (!kioskT.some((k) => Math.abs(tz - 3.6 - k) < KIOSK.body / 2 + 1)) {
+      p = place(tz - 3.6, N.bike - 0.45)
+      signalPost(out, p.x, p.y, p.z, yawTo(-A.tx, -A.tz), N.oceanRoad - N.bike + 0.45 + LANE, A.nx, A.nz, 0, off)
+    }
+    p = place(o.t - gap.half - 0.9, N.median + 0.5)
+    signalPost(out, p.x, p.y, p.z, yawTo(-A.tx, -A.tz), 0, A.nx, A.nz, 0, off, 3.4)
+  }
 }
 
 // ---- road paint: zebra crossings, stop lines, arrows, bicycles -------------------------

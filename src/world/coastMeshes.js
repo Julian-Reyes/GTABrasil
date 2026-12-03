@@ -635,6 +635,35 @@ function lampGeo() {
 }
 
 /**
+ * A seafront street light: a slender tapering pole, its arm curving out over
+ * the road (local +z) to a flat lamp head; on the calçadão (`sea`) a second,
+ * smaller lamp on a bracket turned back to light the sand.
+ */
+function orlaLampGeo(sea) {
+  const POLE = 0x7c8388, HEAD = 0x5d6368, LENS = 0xf6f1dc
+  const parts = [part(new THREE.CylinderGeometry(0.055, 0.11, 8, 8), POLE, 1, { y: 4 }), part(new THREE.CylinderGeometry(0.16, 0.18, 0.5, 8), POLE, 1, { y: 0.25 })]
+  // the arm: a few straight pieces bending from upright to level
+  let y = 8, z = 0
+  for (let k = 0; k < 5; k++) {
+    const a = ((k + 0.5) / 5) * (Math.PI / 2) // its angle from vertical
+    const len = 0.42
+    const dy = Math.cos(a) * len, dz = Math.sin(a) * len
+    parts.push(part(new THREE.CylinderGeometry(0.045, 0.05, len + 0.02, 6), POLE, 1, { y: y + dy / 2, z: z + dz / 2, rx: a }))
+    y += dy
+    z += dz
+  }
+  parts.push(part(box(0.06, 0.06, 0.5), POLE, 1, { y, z: z + 0.25 }))
+  parts.push(part(box(0.32, 0.1, 0.7), HEAD, 0, { y: y - 0.02, z: z + 0.75, rx: -0.06 }))
+  parts.push(part(box(0.26, 0.02, 0.58), LENS, 0, { y: y - 0.08, z: z + 0.76, rx: -0.06 }))
+  if (sea) {
+    parts.push(part(box(0.05, 0.05, 0.45), POLE, 1, { y: 6.6, z: -0.22 }))
+    parts.push(part(box(0.36, 0.26, 0.14), HEAD, 0, { y: 6.55, z: -0.5, rx: -0.5 }))
+    parts.push(part(box(0.3, 0.2, 0.02), LENS, 0, { y: 6.5, z: -0.58, rx: -0.5 }))
+  }
+  return mergeGeometries(parts)
+}
+
+/**
  * Signs painted onto a canvas atlas, one row per label, and a material whose
  * instances pick their row with `aSlot`.
  */
@@ -703,6 +732,8 @@ function buildProps(plan) {
     makeInstanced(netGeo(), mat, p.nets),
     makeInstanced(mastGeo(), mat, p.masts),
     makeInstanced(lampGeo(), mat, p.lamps),
+    makeInstanced(orlaLampGeo(true), mat, p.seaLamps || []),
+    makeInstanced(orlaLampGeo(false), mat, p.cityLamps || []),
   ]
   return meshes.filter((m) => m.count > 0)
 }

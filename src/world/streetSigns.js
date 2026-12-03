@@ -86,16 +86,37 @@ const POLE = 0x6b7075 // galvanised grey
 const SIGN_POLE = 3.15, LIGHT_POLE = 5.7, ARM_Y = 5.45
 
 /**
+ * One traffic-light post into `out` ({ lightPoles, arms, heads, solids }):
+ * a pole at (x, y, z), its signals facing `face` (a yaw: toward the oncoming
+ * drivers); with `reach` > 0 an arm reaching that far along (rdx, rdz) over
+ * the lanes with a head hanging from it, and always a head on the pole; or,
+ * given a lower `height` and no reach, a short post with just the one head
+ * (on a median, say). `group` and `offset` place it in the cycle.
+ */
+export function signalPost(out, x, y, z, face, reach, rdx, rdz, group, offset, height = LIGHT_POLE) {
+  out.lightPoles.push({ x, y, z, sx: 1, sy: height, sz: 1, ry: 0, c: POLE })
+  out.solids.push({ x, z, sx: 0.24, sz: 0.24, ry: 0, top: y + height })
+  const fx = Math.sin(face), fz = Math.cos(face)
+  const aSignal = [group, offset]
+  if (reach > 0) {
+    out.arms.push({ x, y: y + ARM_Y, z, sx: 1, sy: 1, sz: reach, ry: Math.atan2(rdx, rdz), c: POLE })
+    out.heads.push({ x: x + rdx * reach, y: y + ARM_Y - 0.62, z: z + rdz * reach, sx: 1, sy: 1, sz: 1, ry: face, c: 0xffffff, aSignal })
+  }
+  const hy = reach > 0 ? 4.05 : height - 0.55
+  out.heads.push({ x: x + rdx * 0.12 + fx * 0.1, y: y + hy, z: z + rdz * 0.12 + fz * 0.1, sx: 0.8, sy: 0.8, sz: 0.8, ry: face, c: 0xffffff, aSignal })
+}
+
+/**
  * Plan every junction's signs and lights. `taken` (optional) is the props'
  * occupancy record, so later props keep clear of the posts.
  */
 export function planStreetSigns(streets, taken = null) {
   const out = { signPoles: [], lightPoles: [], arms: [], heads: [], signs: [], plates: [], plaques: [], solids: [] }
   const { arms, ns, ew, width: W, height: H } = streets
-  const post = (x, z, height, light) => {
+  const post = (x, z, height) => {
     const y = heightAt(x, z)
-    ;(light ? out.lightPoles : out.signPoles).push({ x, y, z, sx: 1, sy: height, sz: 1, ry: 0, c: POLE })
-    out.solids.push({ x, z, sx: light ? 0.24 : 0.14, sz: light ? 0.24 : 0.14, ry: 0, top: y + height })
+    out.signPoles.push({ x, y, z, sx: 1, sy: height, sz: 1, ry: 0, c: POLE })
+    out.solids.push({ x, z, sx: 0.14, sz: 0.14, ry: 0, top: y + height })
     if (taken) taken.add(x, z, 0.5)
     return y
   }
@@ -126,17 +147,15 @@ export function planStreetSigns(streets, taken = null) {
         const along = cross.half + 4.9, lat = street.half + 0.45
         const x = jx - hx * along + rx * lat, z = jz - hz * along + rz * lat
         const light = signalled && comes
-        const y = post(x, z, light ? LIGHT_POLE : SIGN_POLE, light)
         const face = Math.atan2(-hx, -hz) // toward the oncoming driver
-
+        let y
         if (light) {
           // the arm reaches out over the lanes, the signal hanging at its end, another on the pole
+          y = heightAt(x, z)
+          if (taken) taken.add(x, z, 0.5)
           const reach = street.oneWay ? street.half + 0.45 : street.half / 2 + 0.9
-          out.arms.push({ x, y: y + ARM_Y, z, sx: 1, sy: 1, sz: reach, ry: Math.atan2(-rx, -rz), c: POLE })
-          const group = k % 2 === 0 ? 0 : 1
-          out.heads.push({ x: x - rx * reach, y: y + ARM_Y - 0.62, z: z - rz * reach, sx: 1, sy: 1, sz: 1, ry: face, c: 0xffffff, aSignal: [group, offset] })
-          out.heads.push({ x: x - rx * 0.12 - hx * 0.1, y: y + 4.05, z: z - rz * 0.12 - hz * 0.1, sx: 0.8, sy: 0.8, sz: 0.8, ry: face, c: 0xffffff, aSignal: [group, offset] })
-        }
+          signalPost(out, x, y, z, face, reach, -rx, -rz, k % 2 === 0 ? 0 : 1, offset)
+        } else y = post(x, z, SIGN_POLE)
         // the street names, crosswise at the top, and under each which way it runs; each
         // hangs off the pole like a flag along its own street, out over the corner
         const pr = light ? 0.1 : 0.045
@@ -163,7 +182,7 @@ export function planStreetSigns(streets, taken = null) {
         const rx = -dz, rz = dx // right of someone heading into the arm
         const street = streetOf(k), cross = streetOf(k + 1)
         const x = jx + dx * (cross.half + 3.2) + rx * (street.half + 0.45), z = jz + dz * (cross.half + 3.2) + rz * (street.half + 0.45)
-        const y = post(x, z, 2.6, false)
+        const y = post(x, z, 2.6)
         out.signs.push({ x: x - dx * 0.09, y: y + 2.2, z: z - dz * 0.09, sx: 1, sy: 1, sz: 1, ry: Math.atan2(-dx, -dz), c: 0xffffff, aTile: SIGN.noEntry })
       }
     }
