@@ -10,6 +10,7 @@ import { resetTouchInput } from '../input.js'
 import { QUALITY_LEVELS, QUALITY_CHOICES } from '../quality.js'
 import { acceptOffer, cancelOrder, dismissResult, currentTarget } from '../delivery/delivery.js'
 import { formatMoney } from '../delivery/pay.js'
+import { guideBearing } from '../delivery/route.js'
 import { HOLD_TIME, OFFER_REFRESH } from '../delivery/tuning.js'
 
 const CARGO_LABEL = { fragile: 'Marmita', drinks: 'Bebidas', pizza: 'Pizza', frozen: 'Açaí', parcel: 'Remédios', groceries: 'Compras' }
@@ -209,7 +210,7 @@ export default function HUD({ quality, level, onQuality }) {
   const target = shift && currentTarget(shift)
   const active = shift && ['toPickup', 'loading', 'toDropoff', 'handover'].includes(shift.phase)
   const targetDistance = target ? Math.hypot(target.stop.x - g.pos.x, target.stop.z - g.pos.z) : 0
-  const bearing = target ? Math.atan2(target.stop.x - g.pos.x, target.stop.z - g.pos.z) - g.heading : 0
+  const bearing = target ? guideBearing(g.pos, target, g.heading) : 0
   const elapsed = active && shift.order.pickedAt != null ? shift.clock - shift.order.pickedAt + (shift.order.timePenalty || 0) : 0
   const clockText = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
   const distanceText = (metres) => metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km`

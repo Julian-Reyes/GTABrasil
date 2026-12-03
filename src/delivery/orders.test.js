@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mulberry32 } from '../world/terrain.js'
 import { makeOffers } from './orders.js'
-import { routeDistance } from './route.js'
+import { routeDistance, guideBearing } from './route.js'
 
 const spot = (id, x, z, cargo = 'fragile') => ({ id, name: id, stop: { x, z }, door: { x, z }, cargo, street: 'R. das Acácias' })
 const world = {
@@ -37,4 +37,13 @@ test('route estimate follows grid, except seafront pairs', () => {
   const a = { ...spot('a', 0, 0), street: 'Av. Atlântica' }
   const b = { ...spot('b', 100, 100), street: 'Av. Atlântica' }
   assert.ok(Math.abs(routeDistance(a, b) - Math.hypot(100, 100) * 1.15) < 1e-9)
+})
+
+test('guide points to the rider’s left and right at cardinal headings', () => {
+  const pos = { x: 0, z: 0 }
+  assert.ok(Math.abs(guideBearing(pos, { x: 0, z: 100 }, 0)) < 1e-9, 'southbound, target ahead')
+  assert.ok(Math.abs(guideBearing(pos, { x: 100, z: 0 }, 0) + Math.PI / 2) < 1e-9, 'southbound, east is left')
+  assert.ok(Math.abs(guideBearing(pos, { x: -100, z: 0 }, 0) - Math.PI / 2) < 1e-9, 'southbound, west is right')
+  assert.ok(Math.abs(guideBearing(pos, { x: 0, z: -100 }, Math.PI / 2) + Math.PI / 2) < 1e-9, 'eastbound, north is left')
+  assert.ok(Math.abs(guideBearing(pos, { x: 0, z: 100 }, Math.PI / 2) - Math.PI / 2) < 1e-9, 'eastbound, south is right')
 })
