@@ -290,7 +290,17 @@ export default function HUD({ quality, level, onQuality }) {
             <div className="refresh"><div style={{ width: `${Math.max(0, 100 * (1 - shift.offersAge / OFFER_REFRESH))}%` }} /></div>
           </div>}
           {target && shift.phase !== 'result' && targetDistance >= 12 && <div className="guide">
-            <div className="guide-arrow" style={{ transform: `rotate(${bearing}rad)` }}>↑</div>
+            <div className="guide-arrow" style={{ transform: `rotate(${bearing}rad)` }} aria-hidden="true">
+              <svg viewBox="0 0 64 64">
+                <path d="M34 8 58 36 45 36 45 57 23 57 23 36 10 36Z" fill="#24435a" />
+                <path d="M54 31 58 36 45 36 41 31ZM41 31 45 36 45 57 41 52ZM19 52 41 52 45 57 23 57Z" fill="#597b8b" />
+                <path d="M6 31 10 36 23 36 19 31Z" fill="#9db7bb" />
+                <path d="M30 3 54 31 41 31 41 52 19 52 19 31 6 31Z" fill="#e6f4f5" stroke="#e8ffff" strokeWidth="1.2" strokeLinejoin="round" />
+                <path d="M30 3 6 31 19 31 19 52 30 52Z" fill="#fff9df" />
+                <path d="M30 3 54 31 41 31 41 52 30 52Z" fill="#9dd8dd" />
+                <path d="M30 5 30 51" stroke="#ffffff" strokeOpacity="0.85" strokeWidth="1.4" />
+              </svg>
+            </div>
             <div>{distanceText(targetDistance)}</div>
           </div>}
           {active && shift.hold > 0 && <div className="hold-progress">
