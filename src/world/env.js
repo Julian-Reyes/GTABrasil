@@ -6,5 +6,5 @@ export const SUN_COLOR = new THREE.Color('#ffc58a')
 export const FOG_COLOR = new THREE.Color('#e9b98f')
 export const HORIZON = new THREE.Color('#f2c29a')
 export const ZENITH = new THREE.Color('#3f6fb0')
-export const FOG_NEAR = 700
-export const FOG_FAR = 5200
+export const FOG_NEAR = 1100
+export const FOG_FAR = 6500

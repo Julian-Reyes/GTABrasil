@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { makeInstanced } from './instancing.js'
 import { SPANS, N, LEVEL, KERB, SEA_EDGE, GRASS, LANE, GUTTER, DECAL, KIOSK, KIOSK_NAMES, coastPoint, coastAxes, roadLevel, deckHeight, beachHeight } from './coast.js'
 import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial, palmTrunkGeo, palmCrownGeo } from './propParts.js'
+import { treeMeshes } from './parkMeshes.js'
 
 // surface kinds, read by the deck shader
 const S = { calcadao: 0, bike: 1, road: 2, plain: 3, walk: 4, grass: 5, sidewalk: 6, kerb: 7, face: 8 }
@@ -228,9 +229,14 @@ const DECK_FRAG_FUNCS = /* glsl */ `
     u = u * u * (3.0 - 2.0 * u);
     return mix(mix(h12(i), h12(i + vec2(1.0, 0.0)), u.x), mix(h12(i + vec2(0.0, 1.0)), h12(i + vec2(1.0, 1.0)), u.x), u.y);
   }
-  // 1 on a line of width w centred on c, antialiased
+  // a painted line of width w centred on c: never thinner than a pixel, as faint
+  // as the share of the pixel it covers, so it stays visible far up the road
   float line(float x, float c, float w, float px) {
-    return 1.0 - smoothstep(w * 0.5 - px * 0.5, w * 0.5 + px * 0.5, abs(x - c));
+    float lw = max(w, px);
+    return (1.0 - smoothstep(lw * 0.5 - px * 0.5, lw * 0.5 + px * 0.5, abs(x - c))) * min(1.0, w / px);
+  }
+  float dashes(float along, float period, float on, float px) {
+    return mix(step(1.0 - on, fract(along / period)), on, smoothstep(period * 0.2, period * 0.5, px));
   }
   // small hand-laid stones: each a little lighter or darker, dark joints between
   float stones(vec2 p, float px) {
@@ -252,7 +258,7 @@ const DECK_FRAG = /* glsl */ `
     float kind = floor(vSurf.x + 0.5);
     vec2 p = vSurf.yz; // along the shore, and in from the shoreline (metres)
     float px = max(fwidth(p.x), fwidth(p.y));
-    float fine = 1.0 - smoothstep(0.4, 1.2, px);
+    float fine = 1.0 - smoothstep(4.0, 9.0, px); // the paint fades only far out
     vec3 WHITE = vec3(0.62, 0.60, 0.55), BLACK = vec3(0.06, 0.06, 0.07), RUST = vec3(0.42, 0.17, 0.10);
     vec3 PAINT = vec3(0.74, 0.74, 0.70);
     vec3 c = vec3(0.5);
@@ -267,7 +273,7 @@ const DECK_FRAG = /* glsl */ `
       // the bike lane: red, dashed down the middle, white at the edges
       c = vec3(0.40, 0.11, 0.08) * (0.9 + 0.2 * vn(p * 0.3)) * (1.0 + 0.15 * (h12(floor(p * 30.0)) - 0.5) * (1.0 - smoothstep(0.01, 0.04, px)));
       float mid = (${f(N.bike)} + ${f(N.oceanRoad - KERB)}) * 0.5;
-      float m = line(p.y, mid, 0.1, px) * step(0.5, fract(p.x / 2.0));
+      float m = line(p.y, mid, 0.1, px) * dashes(p.x, 2.0, 0.5, px);
       m = max(m, line(p.y, ${f(N.bike + 0.12)}, 0.08, px));
       m = max(m, line(p.y, ${f(N.oceanRoad - KERB - 0.12)}, 0.08, px));
       c = mix(c, PAINT, m * fine);
@@ -278,7 +284,7 @@ const DECK_FRAG = /* glsl */ `
         float r0 = p.y < ${f((N.median + N.cityRoad) / 2)} ? ${f(N.oceanRoad)} : ${f(N.cityRoad)};
         float lv = p.y - r0;
         float m = max(line(lv, 0.35, 0.12, px), line(lv, ${f(LANE * 2 + GUTTER * 2 - 0.35)}, 0.12, px));
-        m = max(m, line(lv, ${f(GUTTER + LANE)}, 0.12, px) * step(0.62, fract(p.x / 8.0)));
+        m = max(m, line(lv, ${f(GUTTER + LANE)}, 0.12, px) * dashes(p.x, 8.0, 0.38, px));
         c = mix(c, PAINT * (0.8 + 0.2 * h12(floor(p * 4.0))), m * fine);
         // the gutters, in the kerbs' shadow
         c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.25, min(lv, ${f(LANE * 2 + GUTTER * 2)} - lv)));
@@ -618,15 +624,6 @@ function showerGeo() {
   ])
 }
 
-/** A street tree for the central promenade: a trunk and two rounded crowns in the instance green. */
-function treeGeo() {
-  return mergeGeometries([
-    part(new THREE.CylinderGeometry(0.1, 0.16, 2.6, 5), 0x5b4632, 0, { y: 1.3 }),
-    part(new THREE.IcosahedronGeometry(1.7, 0).scale(1, 0.62, 1), WHITE, 1, { y: 2.9 }),
-    part(new THREE.IcosahedronGeometry(1.15, 0).scale(1, 0.7, 1), WHITE, 1, { x: 0.3, y: 3.65, z: -0.2 }),
-  ])
-}
-
 /** A double-armed lamp post for the central promenade: one arm out over each carriageway (local ±z). */
 function lampGeo() {
   const parts = [part(new THREE.CylinderGeometry(0.07, 0.12, 9, 6), 0x4a4f54, 0, { y: 4.5 })]
@@ -709,7 +706,7 @@ function buildProps(plan) {
     makeInstanced(tentGeo(), mat, p.tents),
     makeInstanced(netGeo(), mat, p.nets),
     makeInstanced(mastGeo(), mat, p.masts),
-    makeInstanced(treeGeo(), mat, p.trees),
+    ...treeMeshes(p.trees, mat),
     makeInstanced(lampGeo(), mat, p.lamps),
     makeInstanced(palmTrunkGeo(), flat(), p.palmTrunks),
     makeInstanced(palmCrownGeo(), frond, p.palmCrowns),

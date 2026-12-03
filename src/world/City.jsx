@@ -11,6 +11,8 @@ import StreetProps, { StreamedProps } from './StreetProps.jsx'
 import { planStreets, CELL } from './streets.js'
 import { planCoast } from './coast.js'
 import { coastMeshes, coastStreamed } from './coastMeshes.js'
+import { planParks } from './parks.js'
+import { parkMeshes, treeMeshes } from './parkMeshes.js'
 import {
   heightAt, coastZ, lagoaShoreDist, fbm, mulberry32, FAVELAS,
   CITY, cityCols, cityTop, cityFoot, cityPlaza, JOCKEY, LAGOA,
@@ -160,19 +162,13 @@ function buildCity() {
   return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast)], props, beach: coastStreamed(coast) }
 }
 
-// Trees: a row or two around the lagoon's park, and a handful in each city square.
+// Trees round the lagoon's park, and the squares (parks.js: paths, benches,
+// lamps, a fountain or bandstand or playground, trees in the lawns).
+const LAGOON_TREES = ['almond', 'round', 'round', 'ipe']
+const LAGOON_COLORS = { almond: [0x3e7a2e, 0x4a8834, 0xa8442a], round: [0x2c5f26, 0x356b2c, 0x3b7432], ipe: [0x4c8a36, 0xe8c21e, 0xd9609a] }
 function buildTrees() {
   const tr = mulberry32(77)
-  const trunks = [], crowns = []
-  const GREENS = ['#2f6b2c', '#3d7d33', '#4c8a3a', '#2a5f2f']
-  const add = (x, z) => {
-    const h = heightAt(x, z)
-    const th = 2.6 + tr() * 2.2
-    const cr = 3 + tr() * 2
-    trunks.push({ x, y: h - 0.3, z, sx: 0.32, sy: th + 0.8, sz: 0.32, c: '#5b4632' })
-    addSolid(x, z, 0.6, 0.6, 0, h + th, 'tree')
-    crowns.push({ x, y: h + th + cr * 0.55, z, ry: tr() * 6, sx: cr, sy: cr * (0.75 + tr() * 0.3), sz: cr, c: GREENS[Math.floor(tr() * GREENS.length)] })
-  }
+  const trees = []
   // lagoon: jittered grid over its bounding box, kept where it falls in the tree band
   const STEP = 10
   for (let z = LAGOA.z - LAGOA.b - 60; z < LAGOA.z + LAGOA.b + 60; z += STEP) {
@@ -180,19 +176,18 @@ function buildTrees() {
       const px = x + (tr() - 0.5) * STEP, pz = z + (tr() - 0.5) * STEP
       const d = lagoaShoreDist(px, pz)
       if (d < 15 || d > 25 || tr() < 0.3 || heightAt(px, pz) > 4) continue
-      add(px, pz)
+      const h = heightAt(px, pz)
+      const species = LAGOON_TREES[Math.floor(tr() * LAGOON_TREES.length)]
+      const s = 0.9 + tr() * 0.5
+      trees.push({ x: px, y: h, z: pz, ry: tr() * 6.28, sx: s, sy: s, sz: s, species, c: LAGOON_COLORS[species][Math.floor(tr() * LAGOON_COLORS[species].length)] })
+      addSolid(px, pz, 0.6, 0.6, 0, h + 3, 'tree')
     }
   }
-  // city squares
-  for (let i = 0; i < cityPlaza.length; i++) {
-    if (cityPlaza[i] !== CELL.square) continue
-    const cx = CITY.x0 + ((i % cityCols) + 0.5) * CITY.cell
-    const cz = CITY.z0 + (Math.floor(i / cityCols) + 0.5) * CITY.cell
-    const n = 5 + Math.floor(tr() * 4)
-    for (let k = 0; k < n; k++) add(cx + (tr() - 0.5) * 22, cz + (tr() - 0.5) * 22)
-  }
-  const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 5).translate(0, 0.5, 0)
-  return [makeInstanced(trunkGeo, flatMat(), trunks), makeInstanced(new THREE.IcosahedronGeometry(1, 0), flatMat(), crowns)]
+  const squares = []
+  for (let i = 0; i < cityPlaza.length; i++) if (cityPlaza[i] === CELL.square) squares.push(i)
+  const parks = planParks(squares)
+  for (const s of parks.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'tree')
+  return [...treeMeshes(trees), ...parkMeshes(parks)]
 }
 
 // The scattered favela layout this replaced drew this many numbers from the

@@ -5,6 +5,7 @@ import { terrainGrid, TERRAIN_SEG as SEG } from './collide.js'
 import { planStreets, pavingAt, ROAD_HALF, KERB_RADIUS, CROSSWALK, CELL } from './streets.js'
 import { SIDEWALK, GROUND_INSET, BUILD_HALF } from './buildings.js'
 import { SPANS, N } from './coast.js'
+import { PARK, parkType } from './parks.js'
 import { toCoast } from './coastFrame.js'
 
 const C = (hex) => new THREE.Color(hex)
@@ -58,6 +59,17 @@ const GROUND_FUNCS = /* glsl */ `
   // 1 between a and b, antialiased over w
   float band(float x, float a, float b, float w) {
     return smoothstep(a - w * 0.5, a + w * 0.5, x) - smoothstep(b - w * 0.5, b + w * 0.5, x);
+  }
+  // a painted line of width w at distance d from its middle: never thinner than
+  // a pixel on screen, and as faint as the share of the pixel it really covers,
+  // so lines stay visible far up the road instead of shimmering or vanishing
+  float paintLine(float d, float w, float px) {
+    float lw = max(w, px);
+    return (1.0 - smoothstep(lw * 0.5 - px * 0.5, lw * 0.5 + px * 0.5, d)) * min(1.0, w / px);
+  }
+  // dashes along a line, blending to their average once they're too short on screen to resolve
+  float dashes(float along, float period, float on, float px) {
+    return mix(step(1.0 - on, fract(along / period)), on, smoothstep(period * 0.2, period * 0.5, px));
   }
   // stripes of the given period and duty, fading to their average when too fine to draw
   float stripes(float x, float period, float duty, float px) {
@@ -114,7 +126,8 @@ const GROUND_FRAG = /* glsl */ `
   if (vCoast.y > ${f(N.sea + 0.5)} && vCoast.y < ${f(N.end - 0.02)} && (${SPANS.map((sp) => `(vCoast.x > ${f(sp.t0)} && vCoast.x < ${f(sp.t1)})`).join(' || ')})) discard;
   #endif
   float px = max(fwidth(vXZ.x), fwidth(vXZ.y)); // metres per pixel
-  float fine = 1.0 - smoothstep(0.4, 1.2, px);  // fades thin markings with distance
+  float fine = 1.0 - smoothstep(0.4, 1.2, px);  // fades small details (cracks, manholes) with distance
+  float paintFade = 1.0 - smoothstep(4.0, 9.0, px); // and, much further out, the paint
   vec3 ASPHALT = vec3(0.085, 0.085, 0.095);
   vec3 PAVING = vec3(0.46, 0.43, 0.38);
   vec3 GRASS = vec3(0.09, 0.22, 0.05);
@@ -157,7 +170,29 @@ const GROUND_FRAG = /* glsl */ `
       vec2 e = min(cf, 1.0 - cf) * uCell;
       if (min(e.x, e.y) < ${f(CITY_GRID.cell / 2 - BUILD_HALF + 0.5)}) ground = pavement(e.x < e.y ? vXZ.y : vXZ.x, 8.0 + mod(min(e.x, e.y), 1.0), style, px);
     } else if (info.b > 0.75) {
-      ground = GRASS; // a square among the buildings (City.jsx plants trees on it)
+      // a square (see parks.js, whose parkPaving() this mirrors): stone paths
+      // and a paved middle through mown lawns, a sand pit for the playground
+      float ptype = floor((info.b * 255.0 - 200.0) / 20.0 + 0.5);
+      vec2 lp = (cf - 0.5) * uCell;
+      float r = length(lp);
+      float pd;
+      if (ptype < 0.5) pd = min(min(abs(lp.x), abs(lp.y)) - ${f(PARK.path)}, r - ${f(PARK.plaza[0])});
+      else if (ptype < 1.5) pd = min(min(abs(lp.x - lp.y), abs(lp.x + lp.y)) * 0.7071 - ${f(PARK.path)}, r - ${f(PARK.plaza[1])});
+      else {
+        pd = abs(r - ${f(PARK.ring)}) - ${f(PARK.ringHalf)};
+        if (r > ${f(PARK.ring)}) pd = min(pd, min(abs(lp.x), abs(lp.y)) - ${f(PARK.ringHalf)});
+      }
+      vec3 lawn = GRASS * (0.82 + 0.36 * vnoise(vXZ * 0.35)) * (0.94 + 0.08 * step(0.5, fract((lp.x + 40.0) / 2.5)));
+      if (ptype > 1.5) {
+        vec2 sp = abs(lp - vec2(${f(PARK.playground[0])}, ${f(PARK.playground[1])}));
+        lawn = mix(lawn, vec3(0.62, 0.53, 0.38) * (0.9 + 0.2 * vnoise(vXZ * 3.0)), 1.0 - smoothstep(${f(PARK.playground[2])} - px, ${f(PARK.playground[2])} + px, max(sp.x, sp.y)));
+      }
+      vec3 paved = pavement(vXZ.x, 8.0 + mod(vXZ.y, 64.0), style, px);
+      ground = mix(paved, lawn, smoothstep(-px * 0.5, px * 0.5, pd));
+      // a granite edge where the lawn meets the path
+      ground = mix(ground, vec3(0.5, 0.49, 0.46), band(pd, 0.0, 0.15, px) * (1.0 - smoothstep(0.2, 0.5, px)));
+      // round the square, a band of paving out to the sidewalk
+      ground = mix(ground, paved, step(${f(PARK.half)}, max(abs(lp.x), abs(lp.y))));
     } else if (info.b > 0.25) {
       // a forecourt between the last buildings and the seafront avenue, paved over
       ground = pavement(vXZ.x, 8.0 + mod(vXZ.y, 64.0), style, px);
@@ -206,19 +241,19 @@ const GROUND_FRAG = /* glsl */ `
         paint = max(paint, zebra * approach * band(aa, ${f(CROSSWALK.stop)}, ${f(CROSSWALK.stop + 0.4)}, px) * (1.0 - smoothstep(${f(ROAD_HALF - 0.25)}, ${f(ROAD_HALF - 0.25)} + px, abs(lat))));
 
         // lane markings, stopping short of the junction
-        float lanes = step(${f(CROSSWALK.stop + 1.2)}, aa) * fine;
+        float lanes = step(${f(CROSSWALK.stop + 1.2)}, aa) * paintFade;
         if (oneWay > 0.5) {
           // a dashed white line between the two lanes, and an arrow in each before the junction
-          paint = max(paint, lanes * (1.0 - smoothstep(0.06, 0.06 + px, abs(lat))) * step(0.55, fract(along / 6.0)));
+          paint = max(paint, lanes * paintLine(abs(lat), 0.12, px) * dashes(along, 6.0, 0.45, px));
           float s = 14.5 - aa, w = abs(abs(lat) - 1.8);
           float arrow = band(s, 0.0, 2.3, px) * (1.0 - smoothstep(0.09, 0.09 + px, w));
           arrow = max(arrow, band(s, 2.2, 3.4, px) * (1.0 - smoothstep(0.42 * (3.4 - s) / 1.2, 0.42 * (3.4 - s) / 1.2 + px, w)));
-          paint = max(paint, arrow * approach * fine);
+          paint = max(paint, arrow * approach * (1.0 - smoothstep(0.6, 2.0, px)));
         } else if (major > 0.5) {
           // two solid yellow lines down the middle of a main street
-          yellow = lanes * band(abs(lat), 0.07, 0.19, px);
+          yellow = lanes * max(paintLine(abs(abs(lat) - 0.13), 0.12, px), paintLine(abs(lat), 0.38, px) * smoothstep(0.3, 0.6, px) * 0.6);
         } else {
-          yellow = lanes * (1.0 - smoothstep(0.06, 0.06 + px, abs(lat))) * step(0.5, fract(along / 7.0));
+          yellow = lanes * paintLine(abs(lat), 0.12, px) * dashes(along, 7.0, 0.5, px);
         }
       }
       // paint wears: lighter where the tyres run
@@ -399,7 +434,7 @@ export default function Terrain() {
       const z = CITY_GRID.z0 + (Math.floor(i / cityCols) + 0.5) * CITY_GRID.cell
       data[i * 4] = cityTop[i] ? 255 : 0
       data[i * 4 + 1] = Math.min(255, (cityFoot[i] / MAX_FOOT) * 255)
-      data[i * 4 + 2] = cityPlaza[i] === CELL.square ? 255 : cityPlaza[i] === CELL.forecourt ? 128 : 0
+      data[i * 4 + 2] = cityPlaza[i] === CELL.square ? 200 + 20 * parkType(i) : cityPlaza[i] === CELL.forecourt ? 128 : 0
       data[i * 4 + 3] = pavingAt(x, z) * 64
     }
     cityMap.needsUpdate = true

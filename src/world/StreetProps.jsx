@@ -8,12 +8,14 @@ import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from './propP
 // Draws the sidewalk props planned in streetProps.js, streamed: the whole
 // city's worth (tens of thousands of chairs, crates and bikes) would be
 // millions of triangles, so each kind is one InstancedMesh holding only the
-// items within RADIUS of the rider, refilled from a spatial index whenever the
-// rider has moved STEP metres. Props are small and many, so they don't cast
+// items within RADIUS of a point AHEAD metres in front of the rider (so they
+// reach well up the road and not far behind), refilled from a spatial index
+// whenever that point has moved STEP metres. Props are small and many, so they don't cast
 // shadows (the sun's shadow map only holds the big static shapes).
 
-const RADIUS = 170
-const STEP = 12
+const RADIUS = 260
+const AHEAD = 110
+const STEP = 14
 const CELL = 40
 
 /** A crate, open at the top: in the instance colour (wood, or plastic). */
@@ -178,12 +180,13 @@ export function StreamedProps({ kinds }) {
   const last = useRef({ x: Infinity, z: Infinity })
 
   useFrame(() => {
-    const p = game.pos
+    const x = game.pos.x + Math.sin(game.heading) * AHEAD
+    const z = game.pos.z + Math.cos(game.heading) * AHEAD
     const l = last.current
-    if ((p.x - l.x) ** 2 + (p.z - l.z) ** 2 < STEP * STEP) return
-    l.x = p.x
-    l.z = p.z
-    for (const s of streams) s.update(p.x, p.z)
+    if ((x - l.x) ** 2 + (z - l.z) ** 2 < STEP * STEP) return
+    l.x = x
+    l.z = z
+    for (const s of streams) s.update(x, z)
   })
 
   return streams.map((s, i) => <primitive key={i} object={s.mesh} />)

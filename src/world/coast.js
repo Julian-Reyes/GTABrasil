@@ -281,7 +281,7 @@ export const KIOSK = {
 /** Invented kiosk names, painted on the roof signs. */
 export const KIOSK_NAMES = ['Maresia', 'Onda Azul', 'Coco Gelado', 'Pôr do Sol', 'Sereia', 'Brisa do Mar', 'Canto do Siri', 'Mar Aberto', 'Bossa', 'Cajueiro', 'Ponto 9', 'Água Viva']
 const PLASTIC = [0xf2c200, 0xeeeeee, 0xc62828]
-const TREE = [0x2f6b2c, 0x3d7d33, 0x2a5f2f, 0x4c8a3a]
+const TREE = [0x3e7a2e, 0x4a8834, 0x35702a, 0x4a8834, 0xa8442a] // almond trees, the odd one turning red
 const PALM_GREEN = [0x3f8a3a, 0x4f9a3e, 0x2f7a36]
 const PALM_TRUNK = [0x8a745a, 0x7d6a52, 0x96806a]
 
@@ -514,7 +514,8 @@ function planSpan(plan, si, rnd) {
       at(t, midN)
       const y = deckY(t, midN)
       const h = 3.2 + rnd() * 1.6
-      out.trees.push({ x: P.x, y, z: P.z, ry: rnd() * 6, sx: 1, sy: h / 4, sz: 1, c: pick(rnd, TREE) })
+      const sc = h / 4
+      out.trees.push({ x: P.x, y, z: P.z, ry: rnd() * 6, sx: sc, sy: sc, sz: sc, species: 'almond', c: pick(rnd, TREE) })
       solids.push({ x: P.x, z: P.z, sx: 0.5, sz: 0.5, ry: 0, top: y + h })
     }
     const tl = t + 6
