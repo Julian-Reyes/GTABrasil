@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { planCity, planDetails, BUILD_HALF, GROUND_FLOOR, UPPER_FLOOR, PARAPET, FACES, districtAt, SHOPS, SHOP_KIND, GROUND_INSET, BUILDING_NAMES, GARAGE_SLOT } from './buildings.js'
+import { planCity, planDetails, GROUND_FLOOR, UPPER_FLOOR, PARAPET, FACES, districtAt, SHOPS, SHOP_KIND, GROUND_INSET, BUILDING_NAMES, GARAGE_SLOT } from './buildings.js'
 import { CITY, cityCols } from './terrain.js'
+import { blockEdges } from './streetGrid.js'
+import { onSeafront } from './coast.js'
 
 const plan = planCity()
 const grid = plan.buildings.filter((b) => !b.ry) // the seafront row follows the shore instead (coast.test.js)
@@ -24,8 +26,9 @@ test('buildings stay off the street and sidewalk, and never overlap', () => {
   for (const b of square) {
     const i = blockOf(b)
     const { x, z } = blockCentre(i)
-    assert.ok(Math.abs(b.x - x) + b.sx / 2 <= BUILD_HALF + 1e-6, 'inside the build line (x)')
-    assert.ok(Math.abs(b.z - z) + b.sz / 2 <= BUILD_HALF + 1e-6, 'inside the build line (z)')
+    const e = blockEdges(i % cityCols, Math.floor(i / cityCols))
+    assert.ok(b.x - b.sx / 2 >= x - e.w - 1e-6 && b.x + b.sx / 2 <= x + e.e + 1e-6, 'inside the build line (x)')
+    assert.ok(b.z - b.sz / 2 >= z - e.n - 1e-6 && b.z + b.sz / 2 <= z + e.s + 1e-6, 'inside the build line (z)')
     if (!byBlock.has(i)) byBlock.set(i, [])
     byBlock.get(i).push(b)
   }
@@ -48,7 +51,11 @@ test('every block is lined wall to wall along its north and south sides', () => 
     const key = `${blockOf(b)}:${b.nz}`
     byBlock.set(key, (byBlock.get(key) || 0) + b.sx)
   }
-  for (const [key, length] of byBlock) assert.ok(Math.abs(length - BUILD_HALF * 2) < 1e-6, `row ${key} is ${length} m`)
+  for (const [key, length] of byBlock) {
+    const i = Number(key.split(':')[0])
+    const e = blockEdges(i % cityCols, Math.floor(i / cityCols))
+    assert.ok(Math.abs(length - (e.w + e.e)) < 1e-6, `row ${key} is ${length} m`)
+  }
 })
 
 test('every building fronts a street, and its height is whole storeys', () => {
@@ -117,4 +124,14 @@ test('apartment lobbies get a glazed entrance with a name, and fences you cannot
   const fenced = lobbies.filter((b) => b.fence).length
   assert.equal(d.fences.filter((f) => f.gate).length, fenced)
   assert.ok(d.solids.length >= fenced * 3, 'each fence is solid: a front and two returns')
+})
+
+test('the blocks behind the beach are all buildings: no square next to the seafront', () => {
+  const fore = new Set(plan.forecourts)
+  for (const i of plan.plazas) {
+    const { x, z } = blockCentre(i)
+    for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) assert.ok(!fore.has(i + dr * cityCols + dc), `square ${i} beside a forecourt`)
+    for (const [dx, dz] of [[0, 1], [1, 1], [-1, 1]]) assert.ok(!onSeafront(x + dx * CITY.cell, z + dz * CITY.cell * 1.5), `square ${i} beside the avenue`)
+  }
+  assert.ok(plan.plazas.length > 20, 'squares still appear inland')
 })

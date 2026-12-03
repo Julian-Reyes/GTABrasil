@@ -167,7 +167,7 @@ export function favelaAt(x, z, pad = 0) {
 }
 
 // City blocks grid (shared with collision)
-export const CITY = { cell: 38, x0: -1750, x1: 1500, z0: -1350, z1: 60 }
+export const CITY = { cell: 42, x0: -1750, x1: 1500, z0: -1350, z1: 60 }
 export const cityCols = Math.ceil((CITY.x1 - CITY.x0) / CITY.cell)
 export const cityRows = Math.ceil((CITY.z1 - CITY.z0) / CITY.cell)
 export const cityTop = new Float32Array(cityCols * cityRows) // tallest roof in the block (0 = no buildings)

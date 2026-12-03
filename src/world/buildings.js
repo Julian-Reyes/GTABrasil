@@ -21,13 +21,13 @@
 //  - Next to the favelas: unfinished brick and concrete, blue water tanks.
 import { heightAt, coastZ, favelaAt, lagoaE, jockeyE, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
 import { onSeafront, toCoast, spanAt, coastPoint, coastAxes, SPANS, N } from './coast.js'
+import { SIDEWALK, BUILD_HALF, blockEdges, roadHalfNS } from './streetGrid.js'
 
 export const GROUND_FLOOR = 3.4
 export const UPPER_FLOOR = 3.0
 export const PARAPET = 0.45
-/** Streets take 3.6 m of each block edge and the sidewalk 2 m more; buildings fill the rest. */
-export const SIDEWALK = 2
-export const BUILD_HALF = CITY.cell / 2 - 3.6 - SIDEWALK
+/** Streets and their sidewalks take each block's edges (streetGrid.js); buildings fill the rest. */
+export { SIDEWALK, BUILD_HALF }
 
 export const STYLE = { apartment: 0, shop: 1, house: 2, raw: 3, penthouse: 4 }
 export const GROUND = { lobby: 0, shops: 1, house: 2, raw: 3 }
@@ -156,6 +156,9 @@ function pickStyle(mix, r) {
 const pick = (rnd, arr) => arr[Math.floor(rnd() * arr.length)]
 const between = (rnd, [a, b]) => a + Math.floor(rnd() * (b - a + 1))
 
+/** Metres inland from the shoreline a block's middle must be to be a square: past the avenue and the first two rows of blocks. */
+const SQUARE_INLAND = 220
+
 /**
  * Plan every building in the city. Deterministic: block (r, c) always draws
  * from the same random stream, so the city is identical on every load.
@@ -168,6 +171,8 @@ export function planCity() {
   const blocks = []
   const plazas = []
   const taken = new Set()
+  // first which blocks are built on and which are leafy squares; then the buildings
+  const sites = new Map()
   for (let r = 0; r < cityRows; r++) {
     for (let c = 0; c < cityCols; c++) {
       const x = CITY.x0 + (c + 0.5) * CITY.cell
@@ -180,20 +185,37 @@ export function planCity() {
       const h = heightAt(x, z)
       if (h < 0.5 || h > 16) continue
       if (slopeAt(x, z) > 0.12) continue
-      if (onSeafrontBlock(x, z)) continue // the beach and avenue come first
+      const edges = blockEdges(c, r)
+      if (onSeafrontBlock(x, z, edges)) continue // the beach and avenue come first
       const rnd = mulberry32(r * 7919 + c * 104729 + 17) // one stream per block
       const i = r * cityCols + c
       taken.add(i)
-      if (rnd() < 0.12) { // a leafy square instead of buildings
-        plazas.push(i)
-        continue
-      }
-      const start = buildings.length
-      planBlock(buildings, rnd, x, z, d < 175)
-      let top = 0
-      for (let k = start; k < buildings.length; k++) top = Math.max(top, buildings[k].floorY + buildings[k].height)
-      blocks.push({ i, top })
+      sites.set(i, { x, z, d, edges, rnd, square: rnd() < 0.12 })
     }
+  }
+  // The blocks behind the beach are all buildings, as in Rio: a square that
+  // falls there moves up its column to the first block far enough inland.
+  for (const [i, site] of sites) {
+    if (!site.square || site.d >= SQUARE_INLAND) continue
+    site.square = false
+    for (let j = i - cityCols; j >= 0; j -= cityCols) {
+      const s = sites.get(j)
+      if (s && s.d >= SQUARE_INLAND && !s.square) {
+        s.square = true
+        break
+      }
+    }
+  }
+  for (const [i, { x, z, d, edges, rnd, square }] of sites) {
+    if (square) {
+      plazas.push(i)
+      continue
+    }
+    const start = buildings.length
+    planBlock(buildings, rnd, x, z, edges, d < 175)
+    let top = 0
+    for (let k = start; k < buildings.length; k++) top = Math.max(top, buildings[k].floorY + buildings[k].height)
+    blocks.push({ i, top })
   }
   const forecourts = []
   const q = {}
@@ -225,7 +247,8 @@ export function planCity() {
 
 const ROW_DEPTH = [9, 26]
 const BACK_LANE = 3.5 // left between the row's back walls and the blocks behind, for their sidewalk life
-const STREET_CLEAR = CITY.cell / 2 - BUILD_HALF // half a cross street, its sidewalks included
+/** Half a cross street, its sidewalks included. */
+const streetClear = (c) => roadHalfNS(c) + SIDEWALK
 
 /** z of the avenue's inland edge (its city sidewalk's outer line) where it crosses x, or null off the seafront. */
 function avenueEdgeZ(x) {
@@ -281,7 +304,7 @@ function planSeafrontRow(out, kind) {
     for (let r = cellOf(x, z)[1]; r >= 0; r--) {
       const a = at(c - 1, r), b = at(c, r)
       if (a === 1 || b === 1) {
-        streets.push(x)
+        streets.push({ x, clear: streetClear(c) })
         break
       }
       if (a !== 3 && b !== 3) break
@@ -355,18 +378,18 @@ function planSeafrontRow(out, kind) {
         const xs = corners.map((p) => p[0])
         const x0 = Math.min(...xs), x1 = Math.max(...xs)
         const west = P.x - A.tx * width / 2 // the front's west corner
-        const hit = streets.find((x) => x1 > x - STREET_CLEAR && x0 < x + STREET_CLEAR)
+        const hit = streets.find((st) => x1 > st.x - st.clear && x0 < st.x + st.clear)
         if (hit === undefined) {
           if (!corners.every(([x, z]) => clearOfGrid(x, z))) return null
           return { tm, width, depth }
         }
-        if (west < hit) {
+        if (west < hit.x) {
           // the street is ahead: stop short of it, or give up if that leaves too little
-          width -= (x1 - (hit - STREET_CLEAR)) / A.tx + 0.05
+          width -= (x1 - (hit.x - hit.clear)) / A.tx + 0.05
           if (width < 6) return null
         } else {
           // the street is behind (its corner leans back over it): start further along
-          t += (hit + STREET_CLEAR - x0) / A.tx + 0.05
+          t += (hit.x + hit.clear - x0) / A.tx + 0.05
         }
       }
       return null
@@ -415,34 +438,38 @@ function placeRotated(b) {
   delete b.front
 }
 
-/** Whether any of a block's build square falls on the seafront (with half a metre to spare). */
-function onSeafrontBlock(cx, cz) {
-  for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (onSeafront(cx + dx * BUILD_HALF, cz + dz * BUILD_HALF, 0.5)) return true
+/** Whether any of a block's build area falls on the seafront (with half a metre to spare). */
+function onSeafrontBlock(cx, cz, { w, e, n, s }) {
+  for (const x of [cx - w, (cx - w + cx + e) / 2, cx + e]) for (const z of [cz - n, (cz - n + cz + s) / 2, cz + s]) if (onSeafront(x, z, 0.5)) return true
   return false
 }
 
-function planBlock(out, rnd, cx, cz, beachfront) {
+/** Line block (cx, cz) with buildings out to its building lines `edges` ({ w, e, n, s }, metres from its middle). */
+function planBlock(out, rnd, cx, cz, edges, beachfront) {
   const district = districtAt(cx, cz)
   const prof = DISTRICTS[district]
   const seafront = beachfront && (district === 'copacabana' || district === 'ipanema' || district === 'leblon')
   const blockFloors = between(rnd, prof.floors) + (rnd() < prof.tall ? 6 : 0)
   const block = { prof, blockFloors, seafront: false }
-  const E = BUILD_HALF
+  const { w, e, n, s } = edges
+  const across = w + e, deep = n + s
 
   let dS = 9 + rnd() * 3
   let dN = 9 + rnd() * 3
   if (seafront) dS = 12
-  let sideL = 2 * E - dS - dN
+  let sideL = deep - dS - dN
   if (sideL < 6) {
-    dS = dN = E
+    dS = s
+    dN = n
     sideL = 0
   }
   // south row (faces the sea side), north row; both own their corners
-  row(out, rnd, { ...block, seafront }, cx - E, cz + E, 1, 0, 2 * E, 0, 1, [dS, dS], true)
-  row(out, rnd, block, cx - E, cz - E, 1, 0, 2 * E, 0, -1, [dN, dN], true)
+  row(out, rnd, { ...block, seafront }, cx - w, cz + s, 1, 0, across, 0, 1, [dS, dS], true)
+  row(out, rnd, block, cx - w, cz - n, 1, 0, across, 0, -1, [dN, dN], true)
   if (sideL > 0) {
-    row(out, rnd, block, cx - E, cz - E + dN, 0, 1, sideL, -1, 0, [7, Math.min(E, 11)], false)
-    row(out, rnd, block, cx + E, cz - E + dN, 0, 1, sideL, 1, 0, [7, Math.min(E, 11)], false)
+    const most = Math.min(across / 2, 11)
+    row(out, rnd, block, cx - w, cz - n + dN, 0, 1, sideL, -1, 0, [7, most], false)
+    row(out, rnd, block, cx + e, cz - n + dN, 0, 1, sideL, 1, 0, [7, most], false)
   }
 }
 

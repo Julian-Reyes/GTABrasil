@@ -9,7 +9,8 @@
 // Every item is { x, y, z, sx, sy, sz, rx?, ry?, rz?, c } like makeInstanced();
 // `solids` are boxes { x, z, sx, sz, ry, top } the rider collides with.
 import { heightAt, mulberry32, CITY, cityCols } from './terrain.js'
-import { SHOP_KIND, BUILD_HALF, SIDEWALK, districtAt } from './buildings.js'
+import { SHOP_KIND, districtAt } from './buildings.js'
+import { SIDEWALK, blockEdges } from './streetGrid.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
 
 const TABLE = [0xf2c200, 0xf2c200, 0xf2c200, 0xc62828, 0xeeeeee] // mostly the classic yellow plastic
@@ -85,7 +86,7 @@ export function planStreetProps(plan, details, streets = null) {
     if (open && ((s.kind === SHOP_KIND.bar && rnd() < 0.8) || (s.kind === SHOP_KIND.bakery && rnd() < 0.3))) {
       const c = pick(rnd, TABLE)
       const n = Math.max(1, Math.floor(s.sx / 1.7))
-      const outward = Math.min(1.15, s.kerb - 0.6)
+      const outward = Math.min(1.3, s.kerb - 0.6)
       for (let k = 0; k < n; k++) {
         const p = at(-s.sx / 2 + (k + 0.5) * s.sx / n, outward)
         if (!taken.free(p.x, p.z, 0.6)) continue
@@ -132,7 +133,7 @@ export function planStreetProps(plan, details, streets = null) {
     if (rnd() < 0.22) {
       const n = rnd() < 0.4 ? 2 : 1
       for (let k = 0; k < n; k++) {
-        const p = at((rnd() - 0.5) * (s.sx - 0.8), s.kerb + 0.55)
+        const p = at((rnd() - 0.5) * (s.sx - 0.8), s.kerb + 0.05 + 0.95 * BIKE_SCALE)
         if (!taken.free(p.x, p.z, 0.5)) continue
         taken.add(p.x, p.z, 0.55)
         const ry = s.ry + (rnd() - 0.5) * 0.7
@@ -143,14 +144,17 @@ export function planStreetProps(plan, details, streets = null) {
   }
 
   // per block: a laranjinha on most sides, and now and then a newsstand on a corner
-  const E = BUILD_HALF
   for (const { i } of plan.blocks) {
-    const cx = CITY.x0 + ((i % cityCols) + 0.5) * CITY.cell
-    const cz = CITY.z0 + (Math.floor(i / cityCols) + 0.5) * CITY.cell
+    const c = i % cityCols, r = Math.floor(i / cityCols)
+    const cx = CITY.x0 + (c + 0.5) * CITY.cell
+    const cz = CITY.z0 + (r + 0.5) * CITY.cell
+    const ed = blockEdges(c, r)
+    const edge = (nx, nz) => (nx > 0 ? ed.e : nx < 0 ? ed.w : nz > 0 ? ed.s : ed.n)
     const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]]
     for (const [nx, nz] of sides) {
       if (rnd() < 0.25) continue
-      const along = (rnd() - 0.5) * (2 * E - 6)
+      const E = edge(nx, nz), lo = nx ? (ed.n + ed.s) / 2 : (ed.w + ed.e) / 2, mid = (nx + nz) * (nx ? (ed.s - ed.n) / 2 : (ed.e - ed.w) / 2)
+      const along = mid + (rnd() - 0.5) * (2 * lo - 6)
       const x = cx + nx * (E + SIDEWALK - 0.3) + nz * along
       const z = cz + nz * (E + SIDEWALK - 0.3) + nx * along
       if (!taken.free(x, z, 0.4)) continue
@@ -160,8 +164,9 @@ export function planStreetProps(plan, details, streets = null) {
     if (rnd() < 0.18) {
       const sx = rnd() < 0.5 ? -1 : 1, sz = rnd() < 0.5 ? -1 : 1
       const alongX = rnd() < 0.5 // which of the corner's two streets it faces
-      const x = alongX ? cx + sx * (E - 2.2) : cx + sx * (E + 1.0)
-      const z = alongX ? cz + sz * (E + 1.0) : cz + sz * (E - 2.2)
+      const ex = edge(sx, 0), ez = edge(0, sz)
+      const x = alongX ? cx + sx * (ex - 2.2) : cx + sx * (ex + 1.5)
+      const z = alongX ? cz + sz * (ez + 1.5) : cz + sz * (ez - 2.2)
       if (taken.free(x, z, 1.3)) {
         taken.add(x, z, 1.4)
         const ry = alongX ? (sz > 0 ? 0 : Math.PI) : (sx > 0 ? Math.PI / 2 : -Math.PI / 2)
@@ -185,12 +190,11 @@ const STREET_TREES = {
 /**
  * Along every block side with a street: trees in pits near the kerb on most
  * streets, a street light at each end of the block's north and east sides,
- * and on the one-way streets cars parked along one kerb (alternate streets,
- * alternate sides), clear of the junctions' zebras and of garage entrances.
+ * and cars parked down the kerb of the street's parking strip (streets.js
+ * `park`), clear of the junctions' zebras and of garage entrances.
  */
 function streetFurniture(out, plan, details, streets, taken) {
   const rnd = mulberry32(9101)
-  const K = BUILD_HALF + SIDEWALK // from a block's middle to its kerb
   for (const g of details.storefronts) if (g.kind === SHOP_KIND.garage) taken.add(g.x, g.z, 3.8)
   const W = cityCols + 1
   for (const { i } of plan.blocks) {
@@ -198,20 +202,23 @@ function streetFurniture(out, plan, details, streets, taken) {
     const cx = CITY.x0 + (c + 0.5) * CITY.cell, cz = CITY.z0 + (r + 0.5) * CITY.cell
     const d = districtAt(cx, cz)
     const district = d === 'copacabana' ? 'copacabana' : d === 'ipanema' || d === 'leblon' ? 'ipanema' : 'other'
+    const ed = blockEdges(c, r)
+    // `edge` the building line, `from` / `to` the side's ends (the corners), all from the block's middle
     const sides = [
-      { on: streets.hEdges[r * cityCols + c], nx: 0, nz: -1, line: r, ew: true },
-      { on: streets.hEdges[(r + 1) * cityCols + c], nx: 0, nz: 1, line: r + 1, ew: true },
-      { on: streets.vEdges[r * W + c], nx: -1, nz: 0, line: c, ew: false },
-      { on: streets.vEdges[r * W + c + 1], nx: 1, nz: 0, line: c + 1, ew: false },
+      { on: streets.hEdges[r * cityCols + c], nx: 0, nz: -1, line: r, ew: true, edge: ed.n, from: -ed.w, to: ed.e },
+      { on: streets.hEdges[(r + 1) * cityCols + c], nx: 0, nz: 1, line: r + 1, ew: true, edge: ed.s, from: -ed.e, to: ed.w },
+      { on: streets.vEdges[r * W + c], nx: -1, nz: 0, line: c, ew: false, edge: ed.w, from: -ed.s, to: ed.n },
+      { on: streets.vEdges[r * W + c + 1], nx: 1, nz: 0, line: c + 1, ew: false, edge: ed.e, from: -ed.n, to: ed.s },
     ]
     for (const s of sides) {
       if (!s.on) continue
+      const K = s.edge + SIDEWALK // from the block's middle to this side's kerb
       const tx = -s.nz, tz = s.nx
       const at = (along, out) => ({ x: cx + s.nx * out + tx * along, z: cz + s.nz * out + tz * along })
       // trees down most streets (each street decides once, all along its length)
       const lined = ((s.line * 2654435761 + (s.ew ? 7 : 13)) >>> 0) % 100 < 70
       if (lined) {
-        for (let along = -10.5 + rnd() * 1.5; along < 11; along += 6.5 + rnd() * 1.5) {
+        for (let along = s.from + 2.5 + rnd() * 1.5; along < s.to - 2; along += 6.5 + rnd() * 1.5) {
           const p = at(along, K - 0.7)
           const roll = rnd()
           if (!taken.free(p.x, p.z, 1.0)) continue
@@ -224,7 +231,7 @@ function streetFurniture(out, plan, details, streets, taken) {
       }
       // a street light at either end of the north and east sides (so each street gets one row)
       if (s.nz < 0 || s.nx > 0) {
-        for (const along of [-12, 12]) {
+        for (const along of [s.from + 1, s.to - 1]) {
           const p = at(along, K - 0.3)
           if (!taken.free(p.x, p.z, 0.4)) continue
           taken.add(p.x, p.z, 0.5)
@@ -233,17 +240,19 @@ function streetFurniture(out, plan, details, streets, taken) {
           out.solids.push({ x: p.x, z: p.z, sx: 0.3, sz: 0.3, ry: 0, top: y + 7 })
         }
       }
-      // cars parked down one kerb of each one-way street, on alternate sides
-      const parkHere = s.ew && streets.ew[s.line].oneWay && (s.nz < 0) === (s.line % 2 === 0)
-      if (parkHere) {
-        const dir = streets.ew[s.line].dir
-        for (let along = -9.5; along <= 9.5; along += 4.7) {
+      // cars parked down the street's parking strip, if it is on this side
+      // (the block's north side meets the street at its south kerb, and so on),
+      // facing the way the traffic beside them goes; clear of the zebras
+      const street = s.ew ? streets.ew[s.line] : streets.ns[s.line]
+      if (street.park && street.park === -(s.ew ? s.nz : s.nx)) {
+        const facing = street.oneWay ? street.dir : -street.park // two-way: keep right
+        for (let along = s.from + 4.5; along <= s.to - 4.5; along += 4.9) {
           if (rnd() < 0.22) continue
-          const p = at(along + (rnd() - 0.5) * 0.6, K + 1.05)
+          const p = at(along + (rnd() - 0.5) * 0.6, K + 1.1)
           if (!taken.free(p.x, p.z, 1.2)) continue
           taken.add(p.x, p.z, 2)
           const y = heightAt(p.x, p.z)
-          const ry = (dir > 0 ? Math.PI / 2 : -Math.PI / 2) + (rnd() - 0.5) * 0.04
+          const ry = (s.ew ? (facing > 0 ? Math.PI / 2 : -Math.PI / 2) : facing > 0 ? 0 : Math.PI) + (rnd() - 0.5) * 0.04
           out.cars.push({ x: p.x, y, z: p.z, ry, sx: 1, sy: 1, sz: 1, c: CAR[Math.floor(rnd() * CAR.length)] })
           out.solids.push({ x: p.x, z: p.z, sx: 1.75, sz: 4.1, ry, top: y + 1.45 })
         }

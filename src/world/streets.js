@@ -6,14 +6,19 @@
 // east–west line r along z = CITY.z0 + r * CITY.cell. A junction (c, r) is
 // where they cross; its four arms are N (-z), E (+x), S (+z), W (-x).
 import { mulberry32, CITY, cityCols, cityRows } from './terrain.js'
-import { districtAt, BUILD_HALF, SIDEWALK } from './buildings.js'
+import { districtAt } from './buildings.js'
+import { ROAD, PARKING, majorNS, majorEW, roadHalfNS, roadHalfEW } from './streetGrid.js'
 
-/** Half the width of the asphalt, from the centre line to the kerb. */
-export const ROAD_HALF = CITY.cell / 2 - BUILD_HALF - SIDEWALK
+/** Half a side street's asphalt, from the centre line to the kerb (main streets and avenues: ROAD.avenue). */
+export const ROAD_HALF = ROAD.street
+export { PARKING }
 /** Kerb radius at street corners. */
 export const KERB_RADIUS = 2.5
-/** Zebra crossings and stop lines, in metres from the junction's centre. */
-export const CROSSWALK = { from: 5, to: 8, stop: 8.8 }
+/**
+ * Zebra crossings and stop lines, in metres along a street past the kerb of
+ * the street it crosses: the zebra from `from` to `to`, the stop line at `stop`.
+ */
+export const CROSSWALK = { from: 1.4, to: 4.4, stop: 5.2 }
 
 // Rio's sidewalks are mostly pedra portuguesa, small hand-laid black and white
 // stones. Copacabana borders its with geometric bands, Ipanema and Leblon lay
@@ -57,13 +62,23 @@ export function planStreets(built, cells = null) {
   const v = (c, r) => r >= 0 && r < cityRows && vEdges[r * W + c] === 1
   const h = (c, r) => c >= 0 && c < cityCols && hEdges[r * cityCols + c] === 1
 
-  // north–south streets run down to the beach and carry traffic both ways;
-  // every fifth is a main street
-  const ns = Array.from({ length: W }, (_, c) => ({ major: c % 5 === 2, oneWay: false, dir: 0 }))
-  // east–west streets run along the coast, one-way in alternate directions like
-  // Copacabana's pairs (Barata Ribeiro one way, Nossa Senhora the other); every
-  // third is an avenue
-  const ew = Array.from({ length: H }, (_, r) => ({ major: r % 3 === 1, oneWay: true, dir: r % 2 ? 1 : -1 }))
+  // Every street: `half` its asphalt's half width; `park` the side cars park
+  // on (+1 the east / south kerb, -1 the west / north, 0 nowhere), a strip
+  // PARKING wide; `lanes` per direction in what is left.
+  // North–south streets run down to the beach and carry traffic both ways,
+  // one lane each way past the parked cars; every fifth is a main street,
+  // two lanes each way and no parking.
+  const ns = Array.from({ length: W }, (_, c) => {
+    const major = majorNS(c)
+    return { major, oneWay: false, dir: 0, half: roadHalfNS(c), park: major ? 0 : c % 2 ? -1 : 1, lanes: major ? 2 : 1 }
+  })
+  // East–west streets run along the coast, one-way in alternate directions like
+  // Copacabana's pairs (Barata Ribeiro one way, Nossa Senhora the other), cars
+  // parked down one kerb; every third is an avenue, three lanes wide.
+  const ew = Array.from({ length: H }, (_, r) => {
+    const major = majorEW(r)
+    return { major, oneWay: true, dir: r % 2 ? 1 : -1, half: roadHalfEW(r), park: r % 2 ? -1 : 1, lanes: major ? 3 : 2 }
+  })
 
   // per junction, for its N, E, S, W arms: 0 no street, 1 a street, 2 a street with a zebra crossing
   const arms = new Uint8Array(W * H * 4)

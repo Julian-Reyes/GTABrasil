@@ -3,11 +3,12 @@
 // step when the handling changes there.
 
 /**
- * Size of the bike and rider against the world. delivery-game's bike is life
- * size, but this map's buildings and streets read smaller, so the model, its
- * collision circle, the chase camera and the blob shadow all scale by this.
+ * Size of the bike and rider against the world: 1 is life size, like the
+ * streets, buildings and parked cars around them. The model, its collision
+ * circle, the chase camera, the parked motorbikes and the blob shadow all
+ * scale by this.
  */
-export const BIKE_SCALE = 0.55
+export const BIKE_SCALE = 1
 
 /** Arcade handling: acceleration, brakes, drag, top speed in m/s (about 100 km/h). */
 export const RIDE = {

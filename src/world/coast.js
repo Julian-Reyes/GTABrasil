@@ -124,7 +124,7 @@ function findOpenings(plan, streets) {
     if (!q.ok || si < 0 || q.t < SPANS[si].t0 + 12 || q.t > SPANS[si].t1 - 12 || Math.abs(q.n - N.end) > 0.05) continue
     const r = Math.floor((z - CITY.z0) / CITY.cell)
     if (r < 0 || r >= cityRows || !streets.vEdges[r * (cityCols + 1) + c]) continue
-    plan.spans[si].openings.push({ t: q.t, half: 4.6, c, major: streets.ns[c].major })
+    plan.spans[si].openings.push({ t: q.t, half: streets.ns[c].half + 1, c, major: streets.ns[c].major })
   }
   // a gap in the central promenade at every main street, and no more than ~180 m apart
   for (const s of plan.spans) {
@@ -134,7 +134,7 @@ function findOpenings(plan, streets) {
       const o = s.openings[i]
       const next = s.openings[i + 1]
       if (o.major || (next && next.t - last > 180)) {
-        s.gaps.push({ t: o.t, half: 4.6 })
+        s.gaps.push({ t: o.t, half: o.half })
         last = o.t
       }
     }
