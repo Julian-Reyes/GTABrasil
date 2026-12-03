@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { game } from '../game.js'
 import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from './propParts.js'
 import CarField from './cars/CarField.jsx'
+import { signKinds, signalClock } from './streetSignMeshes.js'
 
 // Draws the sidewalk props planned in streetProps.js, streamed: the whole
 // city's worth (tens of thousands of chairs, crates and bikes) would be
@@ -114,9 +115,17 @@ const col = new THREE.Color()
 
 /** One kind of prop: all its instances precomputed, the nearby ones copied into the mesh. */
 class Streamed {
-  constructor(geometry, material, items) {
+  /** `attrs`: per-instance shader attributes, { name: size }, read from each item's own `name`. */
+  constructor(geometry, material, items, attrs = null) {
     const n = items.length
     this.mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, n))
+    this.attrs = Object.entries(attrs || {}).map(([name, size]) => {
+      const all = new Float32Array(Math.max(1, n) * size)
+      items.forEach((it, i) => (size === 1 ? (all[i] = it[name]) : all.set(it[name], i * size)))
+      const live = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * size), size)
+      geometry.setAttribute(name, live)
+      return { all, live, size }
+    })
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * 3), 3)
     this.mesh.count = 0
     this.mesh.frustumCulled = false // the visible set changes as the rider moves
@@ -156,6 +165,7 @@ class Streamed {
           if (dx * dx + dz * dz > RADIUS * RADIUS) continue
           m.set(this.matrices.subarray(k * 16, k * 16 + 16), n * 16)
           c.set(this.colors.subarray(k * 3, k * 3 + 3), n * 3)
+          for (const a of this.attrs) a.live.array.set(a.all.subarray(k * a.size, k * a.size + a.size), n * a.size)
           n++
         }
       }
@@ -163,6 +173,7 @@ class Streamed {
     this.mesh.count = n
     this.mesh.instanceMatrix.needsUpdate = true
     this.mesh.instanceColor.needsUpdate = true
+    for (const a of this.attrs) a.live.needsUpdate = true
   }
 }
 
@@ -180,8 +191,10 @@ export default function StreetProps({ props }) {
       [binGeo(), mat, props.bins],
       [kioskGeo(), mat, props.kiosks],
       [streetLightGeo(), mat, props.lights || []],
+      ...signKinds(props, props.streets),
     ]
   }, [props])
+  useFrame(({ clock }) => (signalClock.value = clock.elapsedTime))
   return (
     <>
       <StreamedProps kinds={kinds} />
@@ -192,7 +205,7 @@ export default function StreetProps({ props }) {
 
 /** Any props, as [geometry, material, items] per kind, drawn only near the rider. */
 export function StreamedProps({ kinds }) {
-  const streams = useMemo(() => kinds.map(([geometry, material, items]) => new Streamed(geometry, material, items)), [kinds])
+  const streams = useMemo(() => kinds.map(([geometry, material, items, attrs]) => new Streamed(geometry, material, items, attrs)), [kinds])
   const last = useRef({ x: Infinity, z: Infinity })
 
   useFrame(() => {
