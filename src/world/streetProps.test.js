@@ -54,3 +54,35 @@ test('tables only stand outside bars and bakeries, crates outside grocers', () =
 test('kiosks, parked bikes and crate rows are solid', () => {
   assert.ok(props.solids.length >= props.kiosks.length + props.motos.length, 'one solid per kiosk and bike, plus the crate rows')
 })
+
+test('parked cars: a model each, real sizes, yellow taxis, never overlapping', async () => {
+  const { CAR_MODELS, MODEL } = await import('./cars/carModels.js')
+  const models = new Set(props.cars.map((c) => c.model))
+  assert.equal(models.size, CAR_MODELS.length, 'every model appears')
+  const taxis = props.cars.filter((c) => c.model === MODEL.taxi)
+  assert.ok(taxis.length > 30 && taxis.every((c) => c.c === 0xf2c418), `${taxis.length} taxis, all yellow`)
+  // each car's solid is its own model's footprint
+  for (const c of props.cars) {
+    const m = CAR_MODELS[c.model]
+    assert.ok(props.solids.some((s) => s.x === c.x && s.z === c.z && Math.abs(s.sz - m.length) < 1e-9), 'a solid the size of the car')
+  }
+  // no two cars' footprints overlap
+  const grid = new Map()
+  for (const c of props.cars) {
+    const k = `${Math.floor(c.x / 10)},${Math.floor(c.z / 10)}`
+    if (!grid.has(k)) grid.set(k, [])
+    grid.get(k).push(c)
+  }
+  for (const c of props.cars) {
+    const [gx, gz] = [Math.floor(c.x / 10), Math.floor(c.z / 10)]
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      for (const o of grid.get(`${gx + i},${gz + j}`) || []) {
+        if (o === c) continue
+        const along = Math.abs((o.x - c.x) * Math.sin(c.ry) + (o.z - c.z) * Math.cos(c.ry))
+        const across = Math.abs((o.x - c.x) * Math.cos(c.ry) - (o.z - c.z) * Math.sin(c.ry))
+        const reach = (CAR_MODELS[c.model].length + CAR_MODELS[o.model].length) / 2
+        assert.ok(across > 1.6 || along > reach - 0.05, 'two parked cars overlap')
+      }
+    }
+  }
+})

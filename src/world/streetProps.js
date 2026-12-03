@@ -12,6 +12,7 @@ import { heightAt, mulberry32, CITY, cityCols } from './terrain.js'
 import { SHOP_KIND, districtAt } from './buildings.js'
 import { SIDEWALK, blockEdges } from './streetGrid.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
+import { CAR_MODELS, MODEL } from './cars/carModels.js'
 
 const TABLE = [0xf2c200, 0xf2c200, 0xf2c200, 0xc62828, 0xeeeeee] // mostly the classic yellow plastic
 const FRUIT = [0xa11208, 0xe06a0a, 0xe2c21a, 0x3f8a1a, 0x5a1440, 0x8fbf3a]
@@ -180,7 +181,16 @@ export function planStreetProps(plan, details, streets = null) {
   return out
 }
 
-const CAR = [0xf2f2ee, 0xf2f2ee, 0xc4c8cc, 0xc4c8cc, 0x8e9296, 0x1d1f22, 0x1d1f22, 0xa8241e, 0x1f3f78, 0x6e5a3e]
+// Brazil's car colours: mostly white, silver, grey and black, now and then a red, blue or beige
+const CAR = [0xf4f4f1, 0xf4f4f1, 0xf4f4f1, 0xb9bdc1, 0xb9bdc1, 0xb9bdc1, 0x75797d, 0x75797d, 0x1a1b1d, 0x1a1b1d, 0x2a2d31, 0x9c1b17, 0x1f3a70, 0x8c7b62, 0x2f4a3a]
+const TAXI_YELLOW = 0xf2c418
+/** Which model a parked car is: mostly hatches, then sedans and SUVs; Rio's yellow taxis, more of them in Copacabana and Ipanema. */
+function pickModel(r, district) {
+  const taxi = district === 'other' ? 0.04 : 0.09
+  if (r < taxi) return MODEL.taxi
+  r = (r - taxi) / (1 - taxi)
+  return r < 0.5 ? MODEL.hatch : r < 0.75 ? MODEL.sedan : MODEL.suv
+}
 const STREET_TREES = {
   copacabana: ['amendoeira', 'amendoeira', 'sibipiruna', 'sibipiruna', 'flamboyant', 'ipe'],
   ipanema: ['amendoeira', 'sibipiruna', 'sibipiruna', 'ipe', 'flamboyant'],
@@ -246,15 +256,24 @@ function streetFurniture(out, plan, details, streets, taken) {
       const street = s.ew ? streets.ew[s.line] : streets.ns[s.line]
       if (street.park && street.park === -(s.ew ? s.nz : s.nx)) {
         const facing = street.oneWay ? street.dir : -street.park // two-way: keep right
-        for (let along = s.from + 4.5; along <= s.to - 4.5; along += 4.9) {
-          if (rnd() < 0.22) continue
-          const p = at(along + (rnd() - 0.5) * 0.6, K + 1.1)
+        // bumper to bumper down the kerb, a gap now and then, clear of the zebras at either end
+        let pos = s.from + 2.6 + rnd() * 0.8
+        for (;;) {
+          const model = pickModel(rnd(), district)
+          const m = CAR_MODELS[model]
+          const gap = 0.6 + rnd() * 0.9, empty = rnd() < 0.2, color = rnd(), jitter = rnd(), skew = rnd()
+          if (pos + m.length > s.to - 2.6) break
+          const along = pos + m.length / 2
+          pos += m.length + gap
+          if (empty) continue
+          const p = at(along, K + 0.15 + m.width / 2 + jitter * 0.12)
           if (!taken.free(p.x, p.z, 1.2)) continue
           taken.add(p.x, p.z, 2)
           const y = heightAt(p.x, p.z)
-          const ry = (s.ew ? (facing > 0 ? Math.PI / 2 : -Math.PI / 2) : facing > 0 ? 0 : Math.PI) + (rnd() - 0.5) * 0.04
-          out.cars.push({ x: p.x, y, z: p.z, ry, sx: 1, sy: 1, sz: 1, c: CAR[Math.floor(rnd() * CAR.length)] })
-          out.solids.push({ x: p.x, z: p.z, sx: 1.75, sz: 4.1, ry, top: y + 1.45 })
+          const ry = (s.ew ? (facing > 0 ? Math.PI / 2 : -Math.PI / 2) : facing > 0 ? 0 : Math.PI) + (skew - 0.5) * 0.04
+          const c = m.taxi ? TAXI_YELLOW : CAR[Math.floor(color * CAR.length)]
+          out.cars.push({ x: p.x, y, z: p.z, ry, sx: 1, sy: 1, sz: 1, c, model })
+          out.solids.push({ x: p.x, z: p.z, sx: m.width + 0.05, sz: m.length, ry, top: y + m.height })
         }
       }
     }
