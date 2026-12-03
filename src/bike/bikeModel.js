@@ -445,8 +445,10 @@ function frontEnd(forkLength, rake) {
  * Elliptical cross-sections through a chain of points, joined into a smooth
  * body (torso, neck). `sections`: [[point, width, depth], ...].
  */
-function loft(sections, sides = 14) {
+function loft(sections, sides = 14, power = 2) {
   const pos = [], nrm = []
+  // superelliptical when power > 2: squarer shoulders and a flatter back
+  const e = 2 / power
   const rings = sections.map(([c, w, d], i) => {
     const prev = sections[Math.max(0, i - 1)][0], next = sections[Math.min(sections.length - 1, i + 1)][0]
     const axis = new Vector3().subVectors(next, prev).normalize()
@@ -454,9 +456,11 @@ function loft(sections, sides = 14) {
     const front = new Vector3().crossVectors(side, axis).normalize()
     return Array.from({ length: sides }, (_, k) => {
       const a = (k / sides) * Math.PI * 2
-      const cx = Math.cos(a), cz = Math.sin(a)
+      const ca = Math.cos(a), sa = Math.sin(a)
+      const cx = Math.sign(ca) * Math.abs(ca) ** e, cz = Math.sign(sa) * Math.abs(sa) ** e
       const p = c.clone().addScaledVector(side, cx * w / 2).addScaledVector(front, cz * d / 2)
-      const n = side.clone().multiplyScalar(cx / w).addScaledVector(front, cz / d).normalize()
+      const gx = Math.sign(ca) * Math.abs(ca) ** (2 - e), gz = Math.sign(sa) * Math.abs(sa) ** (2 - e)
+      const n = side.clone().multiplyScalar(gx / w).addScaledVector(front, gz / d).normalize()
       return [p, n]
     })
   })
@@ -486,53 +490,104 @@ function loft(sections, sides = 14) {
   return g
 }
 
-/** The rider's body: jacket over a leaning torso, reflective bands, shoulders, the collar and neck. */
+/**
+ * The rider's body: a courier's jacket over a torso leaning into the bars,
+ * broad through the chest and shoulders (the arms grow out of them; there
+ * are no separate shoulder pieces), the trapezius sloping up to a stand-up
+ * collar, reflective bands round the chest and waist; jeans over the hips on
+ * the seat; the neck under the helmet.
+ */
 function riderBody() {
   const p = new Parts()
   const torso = [
-    [v(0, 0.9, -0.25), 0.3, 0.2],
-    [v(0, 0.98, -0.23), 0.35, 0.25],
-    [v(0, 1.1, -0.19), 0.33, 0.23],
-    [v(0, 1.22, -0.15), 0.35, 0.24],
-    [v(0, 1.33, -0.11), 0.4, 0.25],
-    [v(0, 1.42, -0.08), 0.42, 0.23],
-    [v(0, 1.47, -0.06), 0.3, 0.17],
-    [v(0, 1.5, -0.05), 0.15, 0.14],
+    [v(0, 0.9, -0.25), 0.33, 0.21],
+    [v(0, 0.98, -0.232), 0.345, 0.232],
+    [v(0, 1.08, -0.2), 0.332, 0.222],
+    [v(0, 1.18, -0.166), 0.352, 0.232],
+    [v(0, 1.28, -0.132), 0.396, 0.246],
+    [v(0, 1.36, -0.104), 0.43, 0.25],
+    [v(0, 1.415, -0.086), 0.448, 0.238],
+    [v(0, 1.45, -0.076), 0.43, 0.212],
+    [v(0, 1.475, -0.068), 0.36, 0.18],
+    [v(0, 1.497, -0.061), 0.262, 0.158],
+    [v(0, 1.515, -0.055), 0.17, 0.14],
   ]
-  p.add('matte', loft(torso), JACKET, 0)
+  p.add('matte', loft(torso, 24, 2.5), JACKET, 0)
   // the jacket's hem, a reflective band round the chest and another round the waist, the zip
-  p.add('matte', loft([[v(0, 0.97, -0.23), 0.362, 0.262], [v(0, 1.01, -0.22), 0.355, 0.255]]), JACKET_DARK, 0)
-  p.add('matte', loft([[v(0, 1.27, -0.135), 0.37, 0.255], [v(0, 1.31, -0.12), 0.395, 0.262]]), REFLECTIVE, 0)
-  p.add('matte', loft([[v(0, 1.08, -0.195), 0.338, 0.238], [v(0, 1.115, -0.185), 0.335, 0.236]]), REFLECTIVE, 0)
-  p.add('matte', box(0.012, 0.42, 0.01, 0, 1.2, -0.02, -0.32), 0x222222, 0)
-  // shoulders, and the collar and neck under the helmet
-  for (const s of [-1, 1]) p.add('matte', ball(0.075, s * 0.2, 1.42, -0.075, 1, 0.9, 1), JACKET)
-  p.add('matte', loft([[v(0, 1.48, -0.05), 0.17, 0.16], [v(0, 1.53, -0.04), 0.15, 0.145]]), JACKET_DARK, 0)
-  p.add('matte', loft([[v(0, 1.52, -0.04), 0.1, 0.1], [v(0, 1.6, -0.02), 0.095, 0.1]]), SKIN, 0)
+  p.add('matte', loft([[v(0, 0.965, -0.235), 0.352, 0.24], [v(0, 1.005, -0.224), 0.352, 0.238]], 24, 2.5), JACKET_DARK, 0)
+  p.add('matte', loft([[v(0, 1.265, -0.136), 0.397, 0.251], [v(0, 1.305, -0.122), 0.42, 0.256]], 24, 2.5), REFLECTIVE, 0)
+  p.add('matte', loft([[v(0, 1.075, -0.201), 0.341, 0.231], [v(0, 1.11, -0.19), 0.344, 0.233]], 24, 2.5), REFLECTIVE, 0)
+  p.add('matte', box(0.012, 0.44, 0.01, 0, 1.21, -0.012, -0.32), 0x222222, 0)
+  // hips and seat in jeans, under the hem, where the thighs begin
+  p.add('matte', ball(1, 0, 0.92, -0.225, 0.175, 0.08, 0.125, 20, 12), JEANS, 0)
+  // the stand-up collar, and the neck under the helmet
+  p.add('matte', loft([[v(0, 1.49, -0.06), 0.2, 0.172], [v(0, 1.525, -0.05), 0.172, 0.158], [v(0, 1.56, -0.042), 0.158, 0.15]], 18), JACKET_DARK, 0)
+  p.add('matte', loft([[v(0, 1.54, -0.04), 0.1, 0.105], [v(0, 1.61, -0.02), 0.096, 0.104]], 14), SKIN, 0)
   return p.group()
 }
 
-/** A full-face helmet: shell with a teal stripe, a dark visor, the chin bar's vent, the neck roll. */
+/**
+ * A full-face helmet: the shell open underneath, its opening leaning back so
+ * the chin bar reaches lower than the nape, a rubber trim round the opening
+ * and dark padding inside it; a teal stripe over the crown, the dark visor,
+ * the chin bar's vent.
+ */
 function helmet() {
   const p = new Parts()
-  p.add('paint', ball(0.148, 0, 0, 0, 1, 1.05, 1.12, 24, 18), HELMET)
-  p.add('paint', ball(0.149, 0, 0.0, 0, 0.22, 1.055, 1.125, 24, 18), JACKET)
+  const S = [1, 1.05, 1.12]
+  const CUT = Math.PI * 0.765 // the shell runs from the crown down to here
+  const TILT = 0.3 // and the plane of its opening leans back by this much
+  const shell = (r, w = 32, h = 20) => new THREE.SphereGeometry(r, w, h, 0, Math.PI * 2, 0, CUT).rotateX(TILT)
+  p.add('paint', shell(0.148).scale(...S), HELMET)
+  p.add('paint', shell(0.149, 24, 18).scale(0.22 * S[0], 1.055, 1.125), JACKET)
+  // the opening: its rubber trim, and the padding inside
+  const rimY = 0.148 * Math.cos(CUT), rimR = 0.148 * Math.sin(CUT)
+  p.add('matte', new THREE.TorusGeometry(rimR, 0.014, 8, 32).rotateX(Math.PI / 2).translate(0, rimY, 0).rotateX(TILT).scale(...S), 0x1a1a1a, 0.9)
+  p.add('matte', new THREE.CircleGeometry(rimR * 0.98, 24).rotateX(Math.PI / 2).translate(0, rimY + 0.004, 0).rotateX(TILT).scale(...S), 0x101010, 0)
   // the visor: a dark glossy band across the front of the shell
-  p.add('glass', new THREE.SphereGeometry(0.152, 28, 8, Math.PI * 0.14, Math.PI * 0.72, Math.PI * 0.4, Math.PI * 0.21).scale(1, 1.05, 1.12), 0x14202a, 0)
+  p.add('glass', new THREE.SphereGeometry(0.152, 28, 8, Math.PI * 0.14, Math.PI * 0.72, Math.PI * 0.4, Math.PI * 0.21).scale(...S), 0x14202a, 0)
   // the chin bar's vent, flush with the shell
-  p.add('matte', new THREE.SphereGeometry(0.1505, 12, 4, Math.PI * 0.42, Math.PI * 0.16, Math.PI * 0.66, Math.PI * 0.06).scale(1, 1.05, 1.12), 0x222222, 0)
-  p.add('matte', loft([[v(0, -0.15, -0.02), 0.2, 0.22], [v(0, -0.13, -0.01), 0.24, 0.27]]), 0x1a1a1a, 0)
+  p.add('matte', new THREE.SphereGeometry(0.1505, 12, 4, Math.PI * 0.42, Math.PI * 0.16, Math.PI * 0.66, Math.PI * 0.06).scale(...S), 0x222222, 0)
   return p.group()
 }
 
 // ---- the limbs, rewritten every frame ---------------------------------------------------------------
 
-const LIMB_SIDES = 9
+const LIMB_SIDES = 12
 const BALL = new THREE.IcosahedronGeometry(1, 1).toNonIndexed().getAttribute('position')
+const MAX_PATH = 48
 
 /**
- * Tapered, rounded limbs (elliptical cross-sections, joints capped with
- * balls) rewritten into one mesh every frame: the rider's arms and legs.
+ * Cross-section profiles along a limb, by fraction of its length:
+ * [t, width across, depth]. Loose denim and a padded sleeve, but with the
+ * shapes under them: thigh, a narrower knee, the calf, the ankle; the
+ * deltoid, biceps, elbow, forearm, wrist.
+ */
+const LEG = [[0, 0.172, 0.18], [0.18, 0.162, 0.168], [0.38, 0.14, 0.146], [0.48, 0.118, 0.124], [0.53, 0.114, 0.12], [0.63, 0.118, 0.128], [0.86, 0.1, 0.104], [1, 0.1, 0.104]]
+const ARM = [[0, 0.132, 0.13], [0.14, 0.12, 0.118], [0.38, 0.104, 0.106], [0.5, 0.093, 0.097], [0.56, 0.093, 0.094], [0.68, 0.097, 0.092], [0.92, 0.08, 0.076], [1, 0.084, 0.08]]
+const BOOT_SHAFT = [[0, 0.096, 0.104], [1, 0.094, 0.108]]
+const FOOT = [[0, 0.088, 0.098], [0.4, 0.098, 0.088], [0.78, 0.094, 0.07], [1, 0.082, 0.056]]
+const HAND = [[0, 0.07, 0.052], [0.55, 0.088, 0.046], [1, 0.086, 0.042]]
+const FINGERS = [[0, 0.086, 0.034], [0.6, 0.084, 0.032], [1, 0.08, 0.03]]
+
+/** A rounded end: rings [scale, fraction of the cap's length] past the last one. */
+const CAP = [[0.98, 0.25], [0.86, 0.55], [0.6, 0.82], [0.02, 1]]
+
+function sampleProfile(profile, t, out) {
+  let i = 1
+  while (i < profile.length - 1 && profile[i][0] < t) i++
+  const [t0, w0, d0] = profile[i - 1], [t1, w1, d1] = profile[i]
+  let f = Math.min(1, Math.max(0, (t - t0) / (t1 - t0 || 1)))
+  f = f * f * (3 - 2 * f)
+  out[0] = w0 + (w1 - w0) * f
+  out[1] = d0 + (d1 - d0) * f
+  return out
+}
+
+/**
+ * The rider's arms, legs, boots and gloves, rewritten into one mesh every
+ * frame: smooth sleeves along paths bent through the joints (sleeve()), plus
+ * plain tapered segments for bands and soles.
  */
 class Limbs {
   constructor(triangles) {
@@ -555,6 +610,114 @@ class Limbs {
     this.front = new Vector3()
     this.ringA = Array.from({ length: LIMB_SIDES }, () => [new Vector3(), new Vector3()])
     this.ringB = Array.from({ length: LIMB_SIDES }, () => [new Vector3(), new Vector3()])
+    // a path for sleeve(): points, and per point the frame and the length so far
+    this.path = Array.from({ length: MAX_PATH }, () => new Vector3())
+    this.tangents = Array.from({ length: MAX_PATH }, () => new Vector3())
+    this.lengths = new Float32Array(MAX_PATH)
+    this.pathN = 0
+    this.wd = [0, 0]
+    this.tmp = new Vector3()
+    this.tmp2 = new Vector3()
+  }
+
+  /** Start a new path for sleeve(). */
+  pathStart() {
+    this.pathN = 0
+    return this
+  }
+
+  pathPoint(x, y, z) {
+    if (this.pathN < MAX_PATH) this.path[this.pathN++].set(x, y, z)
+    return this
+  }
+
+  /** Straight from a toward b, `steps` points, b itself left out unless `last`. */
+  pathLine(a, b, steps, last = false) {
+    for (let k = 0; k < steps + (last ? 1 : 0); k++) {
+      const t = k / steps
+      this.pathPoint(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
+    }
+    return this
+  }
+
+  /**
+   * Two bones a–j–b bent smoothly round the joint: straight along each bone
+   * to `r` short of the joint, a curve round it (j is the curve's control
+   * point), so a knee or an elbow is part of the limb, not a ball on it.
+   */
+  pathBones(a, j, b, r, steps = 6) {
+    const { tmp, tmp2 } = this
+    const l1 = a.distanceTo(j), l2 = j.distanceTo(b)
+    const r1 = Math.min(r, l1 * 0.45), r2 = Math.min(r, l2 * 0.45)
+    tmp.subVectors(a, j).multiplyScalar(r1 / l1).add(j) // where the curve starts
+    tmp2.subVectors(b, j).multiplyScalar(r2 / l2).add(j) // and ends
+    this.pathLine(a, tmp, steps)
+    for (let k = 0; k < 5; k++) {
+      const t = k / 5, u = 1 - t
+      this.pathPoint(u * u * tmp.x + 2 * u * t * j.x + t * t * tmp2.x, u * u * tmp.y + 2 * u * t * j.y + t * t * tmp2.y, u * u * tmp.z + 2 * u * t * j.z + t * t * tmp2.z)
+    }
+    this.pathLine(tmp2, b, steps, true)
+    return this
+  }
+
+  /**
+   * A smooth limb along the current path: cross-sections from `profile`
+   * (sampleProfile) by fraction of the path's length, carried along it
+   * without twisting, starting square to `side0`; the ends rounded off when
+   * `cap0` / `cap1` (a fingertip, a toe, a shoulder buried in the torso).
+   */
+  sleeve(profile, color, side0, cap0 = false, cap1 = false) {
+    const n = this.pathN
+    if (n < 2) return
+    this.color.setHex(color)
+    const { path, tangents, lengths, side, front, wd } = this
+    lengths[0] = 0
+    for (let i = 1; i < n; i++) lengths[i] = lengths[i - 1] + path[i].distanceTo(path[i - 1])
+    const total = lengths[n - 1] || 1e-6
+    for (let i = 0; i < n; i++) tangents[i].subVectors(path[Math.min(n - 1, i + 1)], path[Math.max(0, i - 1)]).normalize()
+    side.copy(side0).addScaledVector(tangents[0], -side0.dot(tangents[0]))
+    if (side.lengthSq() < 1e-8) side.set(0, 0, 1)
+    side.normalize()
+    let prev = null
+    const ring = (c, axis, w, d, normalBias) => {
+      const out = prev === this.ringA ? this.ringB : this.ringA
+      for (let k = 0; k < LIMB_SIDES; k++) {
+        const a = (k / LIMB_SIDES) * Math.PI * 2
+        const cx = Math.cos(a), cz = Math.sin(a)
+        out[k][0].copy(c).addScaledVector(side, (cx * w) / 2).addScaledVector(front, (cz * d) / 2)
+        out[k][1].copy(side).multiplyScalar(cx / Math.max(w, 1e-4)).addScaledVector(front, cz / Math.max(d, 1e-4)).normalize()
+        if (normalBias) out[k][1].addScaledVector(axis, normalBias).normalize()
+      }
+      if (prev) {
+        for (let k = 0; k < LIMB_SIDES; k++) {
+          const k2 = (k + 1) % LIMB_SIDES
+          const A = prev[k], B = prev[k2], C = out[k2], D = out[k]
+          this.vertex(A[0], A[1]); this.vertex(C[0], C[1]); this.vertex(B[0], B[1])
+          this.vertex(A[0], A[1]); this.vertex(D[0], D[1]); this.vertex(C[0], C[1])
+        }
+      }
+      prev = out
+    }
+    const tip = this.tmp
+    for (let i = 0; i < n; i++) {
+      const T = tangents[i]
+      // carry the frame along: the side vector, kept square to the path
+      side.addScaledVector(T, -side.dot(T)).normalize()
+      front.crossVectors(side, T).normalize()
+      sampleProfile(profile, lengths[i] / total, wd)
+      if (i === 0 && cap0) {
+        const len = Math.min(wd[0], wd[1]) * 0.5
+        for (let k = CAP.length - 1; k >= 0; k--) {
+          const [sc, f] = CAP[k]
+          ring(tip.copy(path[0]).addScaledVector(T, -len * f), T, wd[0] * sc, wd[1] * sc, -f * 1.2)
+        }
+      }
+      ring(path[i], T, wd[0], wd[1], 0)
+      if (i === n - 1 && cap1) {
+        const len = Math.min(wd[0], wd[1]) * 0.5
+        for (const [sc, f] of CAP) ring(tip.copy(path[i]).addScaledVector(T, len * f), T, wd[0] * sc, wd[1] * sc, f * 1.2)
+      }
+    }
   }
 
   begin() {
@@ -651,7 +814,7 @@ export class BikeModel {
   constructor() {
     this.object = new THREE.Group()
     this.steering = new THREE.Group()
-    this.limbs = new Limbs(1800)
+    this.limbs = new Limbs(5200)
     /**
      * The rider's eyes, for the first-person view: a camera placed here looks
      * where the rider looks, leaning and pitching with the bike. Cameras look
@@ -676,6 +839,11 @@ export class BikeModel {
     this.heelLow = new Vector3()
     this.toeLow = new Vector3()
     this.palm = new Vector3()
+    this.shin = new Vector3()
+    this.barOut = new Vector3()
+    this.barAxis = new Vector3()
+    this.up = new Vector3()
+    this.fwd = new Vector3()
     this.kneeBend = new Vector3(0, 0.25, 1)
     this.elbowBend = new Vector3()
     this.reachDir = new Vector3()
@@ -736,42 +904,66 @@ export class BikeModel {
     L.begin()
     for (const side of SIDES) {
       // Legs: from the hip to the peg, or down to the ground, or paddling backwards.
-      this.hip.set(side * 0.11, 0.95, -0.22)
+      this.hip.set(side * 0.1, 0.935, -0.215)
       const pegX = side * 0.2, pegY = 0.39, pegZ = -0.03
       let downZ = 0.08
       if (paddle !== null) downZ = 0.06 + Math.sin(paddle + (side > 0 ? 0 : Math.PI)) * 0.28
       const t = feetDown
       this.ankle.set(pegX + (side * 0.34 - pegX) * t, pegY + 0.06 + (0.1 - pegY - 0.06) * t, pegZ + (downZ - pegZ) * t)
       joint(this.hip, this.ankle, THIGH, SHIN, this.kneeBend, this.knee)
-      this.toe.set(this.ankle.x, this.ankle.y - 0.06, this.ankle.z + 0.17)
-      this.heel.set(this.ankle.x, this.ankle.y - 0.07, this.ankle.z - 0.06)
-      L.segment(this.hip, this.knee, 0.17, 0.18, 0.12, 0.13, JEANS)
-      L.ball(this.knee, 0.066, JEANS)
-      L.segment(this.knee, this.ankle, 0.12, 0.12, 0.085, 0.09, JEANS)
-      // boots: an ankle cuff, the foot, a sole
-      L.segment(this.cuff.copy(this.ankle).setY(this.ankle.y + 0.07), this.ankle, 0.1, 0.11, 0.1, 0.12, BOOTS)
-      L.segment(this.heel, this.toe, 0.1, 0.11, 0.09, 0.07, BOOTS)
-      L.segment(this.heelLow.copy(this.heel).setY(this.heel.y - 0.04), this.toeLow.copy(this.toe).setY(this.toe.y - 0.03), 0.105, 0.03, 0.095, 0.03, SOLE)
+      // the jeans, thigh through knee to shin, down over the boot
+      L.pathStart().pathBones(this.hip, this.knee, this.ankle, 0.09, 7)
+      L.sleeve(LEG, JEANS, this.xAxis, true)
+      // the boot: its shaft up the shin, the foot (heel to a rounded toe), the sole
+      this.shin.subVectors(this.ankle, this.knee).normalize()
+      L.pathStart().pathLine(this.cuff.copy(this.ankle).addScaledVector(this.shin, -0.1), this.ankle, 2, true)
+      L.sleeve(BOOT_SHAFT, BOOTS, this.xAxis)
+      this.heel.set(this.ankle.x, this.ankle.y - 0.035, this.ankle.z - 0.055)
+      this.toe.set(this.ankle.x, this.ankle.y - 0.05, this.ankle.z + 0.17)
+      L.pathStart().pathLine(this.heel, this.toe, 6, true)
+      L.sleeve(FOOT, BOOTS, this.xAxis, true, true)
+      this.heelLow.set(this.heel.x, this.heel.y - 0.045, this.heel.z - 0.005)
+      this.toeLow.set(this.toe.x, this.toe.y - 0.028, this.toe.z + 0.02)
+      L.segment(this.heelLow, this.toeLow, 0.098, 0.026, 0.088, 0.022, SOLE)
     }
     for (const side of SIDES) {
-      // Arms: shoulder to the grip, which moves as the bars turn.
-      this.shoulder.set(side * 0.2, 1.41, -0.07)
+      // Arms: from inside the shoulder to the grip, which moves as the bars turn.
+      this.shoulder.set(side * 0.178, 1.395, -0.08)
       this.barPoint(side * 0.315, 0.162, -0.095, steer, this.grip)
       // Elbows out and a little down, the way riders hold the bars.
       this.elbowBend.set(side * 0.75, -0.55, -0.25)
       this.reachDir.subVectors(this.grip, this.shoulder).normalize()
-      this.wrist.copy(this.grip).addScaledVector(this.reachDir, -0.07)
+      this.wrist.copy(this.grip).addScaledVector(this.reachDir, -0.085)
       joint(this.shoulder, this.wrist, UPPER_ARM, FOREARM, this.elbowBend, this.elbow)
-      L.segment(this.shoulder, this.elbow, 0.12, 0.12, 0.095, 0.095, JACKET)
-      // a reflective band round each upper arm
-      this.band0.lerpVectors(this.shoulder, this.elbow, 0.55)
-      this.band1.lerpVectors(this.shoulder, this.elbow, 0.68)
-      L.segment(this.band0, this.band1, 0.112, 0.112, 0.108, 0.108, REFLECTIVE)
-      L.ball(this.elbow, 0.05, JACKET)
-      L.segment(this.elbow, this.wrist, 0.095, 0.09, 0.07, 0.065, JACKET)
-      // a glove wrapped round the grip: cuff, back of the hand, knuckles
-      L.segment(this.wrist, this.palm.copy(this.wrist).addScaledVector(this.reachDir, 0.04), 0.08, 0.075, 0.08, 0.075, GLOVES)
-      L.ball(this.grip, 0.045, GLOVES, 1.15, 0.95, 1.2)
+      // the sleeve, its top rounded into the shoulder
+      L.pathStart().pathBones(this.shoulder, this.elbow, this.wrist, 0.06, 6)
+      L.sleeve(ARM, JACKET, this.xAxis, true)
+      // a reflective band round each upper arm, and the sleeve's dark cuff
+      this.band0.lerpVectors(this.shoulder, this.elbow, 0.5)
+      this.band1.lerpVectors(this.shoulder, this.elbow, 0.62)
+      L.segment(this.band0, this.band1, 0.106, 0.108, 0.103, 0.104, REFLECTIVE)
+      this.band0.lerpVectors(this.elbow, this.wrist, 0.86)
+      L.segment(this.band0, this.wrist, 0.084, 0.08, 0.088, 0.084, JACKET_DARK)
+      // the glove: the back of the hand over the grip, the fingers wrapped round it
+      this.barPoint(side * 0.36, 0.162, -0.095, steer, this.barOut)
+      this.barAxis.subVectors(this.barOut, this.grip).normalize()
+      this.up.set(0, 1, 0).addScaledVector(this.barAxis, -this.barAxis.y).normalize()
+      this.fwd.crossVectors(this.up, this.barAxis).normalize()
+      if (this.fwd.z < 0) this.fwd.negate()
+      this.palm.copy(this.grip).addScaledVector(this.up, 0.034).addScaledVector(this.fwd, -0.012)
+      L.pathStart().pathLine(this.wrist, this.palm, 3, true)
+      L.sleeve(HAND, GLOVES, this.barAxis)
+      L.pathStart()
+      for (let k = 0; k <= 8; k++) {
+        const a = -0.35 + (k / 8) * 3.7 // from over the top, forward, round under the grip
+        const r = 0.034
+        L.pathPoint(
+          this.grip.x + (this.up.x * Math.cos(a) + this.fwd.x * Math.sin(a)) * r,
+          this.grip.y + (this.up.y * Math.cos(a) + this.fwd.y * Math.sin(a)) * r,
+          this.grip.z + (this.up.z * Math.cos(a) + this.fwd.z * Math.sin(a)) * r,
+        )
+      }
+      L.sleeve(FINGERS, GLOVES, this.barAxis, false, true)
     }
     L.end()
   }

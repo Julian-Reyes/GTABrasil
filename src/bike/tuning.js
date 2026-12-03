@@ -4,11 +4,11 @@
 
 /**
  * Size of the bike and rider against the world: 1 is life size, like the
- * streets, buildings and parked cars around them. The model, its collision
- * circle, the chase camera, the parked motorbikes and the blob shadow all
- * scale by this.
+ * streets, buildings and parked cars around them; a little under reads
+ * better from the chase camera. The model, its collision circle, the chase
+ * camera and the parked motorbikes all scale by this.
  */
-export const BIKE_SCALE = 1
+export const BIKE_SCALE = 0.75
 
 /** Arcade handling: acceleration, brakes, drag, top speed in m/s (about 100 km/h). */
 export const RIDE = {
