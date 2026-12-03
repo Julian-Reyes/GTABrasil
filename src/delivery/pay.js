@@ -10,10 +10,11 @@ export const timeScore = (time, par) => time <= par ? 1 : clamp(1 - (time - par)
 export const stars = (condition, score) => condition <= 0 ? 1 : clamp(1 + Math.round(4 * (0.6 * condition + 0.4 * score)), 1, 5)
 export const formatMoney = (amount) => amount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-export function computePay({ distance, approach = 0, condition = 1, time = 0, par = Infinity, deductions = 0 }) {
-  const base = basePay(distance)
-  const approachAmount = approachPay(approach)
+/** factor is the courier rating's pay multiplier (rating.js), fixed when the order is offered. */
+export function computePay({ distance, approach = 0, condition = 1, time = 0, par = Infinity, deductions = 0, factor = 1 }) {
+  const base = basePay(distance) * factor
+  const approachAmount = approachPay(approach) * factor
   const score = timeScore(time, par)
   const tip = 8 * condition ** 2 * score
-  return { base: round2(base), approach: round2(approachAmount), tip: round2(tip), total: condition <= 0 ? 0 : round2(Math.max(0, base + approachAmount + tip - deductions)), stars: stars(condition, score), timeScore: score }
+  return { base: round2(base), approach: round2(approachAmount), tip: round2(tip), total: condition <= 0 ? 0 : round2(Math.max(0, base + approachAmount + tip - deductions)), stars: stars(condition, score), timeScore: score, factor }
 }

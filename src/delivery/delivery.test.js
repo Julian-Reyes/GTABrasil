@@ -69,3 +69,24 @@ test('respawn keeps the order and adds a time and money penalty', () => {
   assert.equal(shift.order.timePenalty, 5)
   assert.equal(shift.phase, 'toPickup')
 })
+
+test('each result and cancellation adds to the courier rating, which prices the next offers', () => {
+  const shift = start()
+  assert.equal(shift.order.offer.factor, 1.1)
+  step(shift, pickup.stop); hold(shift, pickup.stop)
+  step(shift, dropoff.stop); hold(shift, dropoff.stop)
+  assert.deepEqual(shift.ratings, [5])
+  assert.equal(shift.result.ratingBefore, 5)
+  assert.equal(shift.result.rating, 5)
+  dismissResult(shift)
+  for (let i = 0; i < 4; i++) { step(shift, { x: 0, z: 0 }); acceptOffer(shift, 0); cancelOrder(shift) }
+  assert.deepEqual(shift.ratings, [5, 1, 1, 1, 1])
+  step(shift, { x: 0, z: 0 })
+  assert.ok(shift.offers[0].factor < 1)
+})
+
+test('a shift starts from the saved ratings', () => {
+  const shift = createShift(1, [2, 2, 2, 2, 2])
+  step(shift, { x: 0, z: 0 })
+  assert.equal(shift.offers[0].factor, 0.75)
+})

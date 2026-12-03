@@ -30,3 +30,13 @@ test('shift results count once, including cancellation penalties', () => {
   assert.equal(progress.earnings, 13)
   assert.equal(progress.failed, 1)
 })
+
+test('saves from before ratings load with none, and shifts carry ratings over', () => {
+  const old = { v: 1, earnings: 5, deliveries: 1, failed: 0, bestStars: 4, shifts: 1, unlocked: { bikes: ['cg'], paints: ['red'] } }
+  const storage = { getItem: () => JSON.stringify(old), setItem: () => {} }
+  const progress = loadProgress(storage)
+  assert.equal(progress.earnings, 5)
+  assert.deepEqual(progress.ratings, [])
+  syncProgress(progress, { earnings: 5, deliveries: 1, failed: 0, ratings: [4, 5], result: null }, { earnings: 5, deliveries: 1, failed: 0 })
+  assert.deepEqual(progress.ratings, [4, 5])
+})
