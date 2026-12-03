@@ -2,8 +2,9 @@ import { useMemo, useLayoutEffect } from 'react'
 import * as THREE from 'three'
 import { coastZ, favelaAt, lagoaE, fbm, sstep, MAP_SIZE, CITY as CITY_GRID, cityCols, cityRows, cityTop, cityFoot, cityPlaza, lagoaShoreDist, LAGOA, JOCKEY } from './terrain.js'
 import { terrainGrid, TERRAIN_SEG as SEG } from './collide.js'
-import { planStreets, pavingAt, ROAD_HALF, KERB_RADIUS, CROSSWALK, CELL } from './streets.js'
-import { SIDEWALK, GROUND_INSET, BUILD_HALF } from './buildings.js'
+import { planStreets, pavingAt, KERB_RADIUS, CROSSWALK, CELL } from './streets.js'
+import { GROUND_INSET } from './buildings.js'
+import { SIDEWALK, ROAD, PARKING } from './streetGrid.js'
 import { SPANS, N } from './coast.js'
 import { PARK, parkType } from './parks.js'
 import { toCoast } from './coastFrame.js'
@@ -29,10 +30,12 @@ const FOREST1 = C('#2f5d2a'), FOREST2 = C('#4f7f36'), FOREST3 = C('#244a24')
 // and `aCoast` (shore coordinates t, n; see coastFrame.js). `uCityMap` has one texel per block: r = buildings,
 // g = footprint / 40 m, b = square, a = paving style. `uStreets` has one texel
 // per grid line (row 0 north–south, row 1 east–west): r = main street,
-// g = one-way, b = direction. `uJunctions` has one texel per junction, its N,
+// g = one-way, b = direction; rows 2 and 3 the same lines' shape: r = half
+// width × 20, g = (parking side + 1) × 100, b = lanes each way × 50. `uJunctions` has one texel per junction, its N,
 // E, S, W arms in r, g, b, a: 0 no street, 0.5 a street, 1 a street with a zebra.
 const MAX_FOOT = 40
 const f = (v) => v.toFixed(2)
+const LINES = f(Math.max(cityCols, cityRows) + 1)
 const GROUND_FUNCS = /* glsl */ `
   uniform sampler2D uCityMap;
   uniform sampler2D uStreets;
@@ -149,9 +152,13 @@ const GROUND_FRAG = /* glsl */ `
     vec4 jn = texture2D(uJunctions, (J + 0.5) / vec2(${cityCols + 1}.0, ${cityRows + 1}.0));
     float armV = step(0.25, o.y < 0.0 ? jn.r : jn.b); // the north–south street
     float armH = step(0.25, o.x < 0.0 ? jn.a : jn.g); // the east–west street
+    // the shape of the two streets through it: x the north–south one, y the east–west
+    vec4 gV = texture2D(uStreets, vec2((J.x + 0.5) / ${LINES}, 0.625));
+    vec4 gH = texture2D(uStreets, vec2((J.y + 0.5) / ${LINES}, 0.875));
+    vec2 hw = vec2(gV.r, gH.r) * (255.0 / 20.0); // half widths of the asphalt
 
     // metres in from the kerb (negative out on the road), corners rounded
-    vec2 q = vec2(armV > 0.5 ? ao.x - ${f(ROAD_HALF)} : 99.0, armH > 0.5 ? ao.y - ${f(ROAD_HALF)} : 99.0);
+    vec2 q = vec2(armV > 0.5 ? ao.x - hw.x : 99.0, armH > 0.5 ? ao.y - hw.y : 99.0);
     vec2 qc = ${f(KERB_RADIUS)} - q;
     float inner = (qc.x > 0.0 && qc.y > 0.0) ? ${f(KERB_RADIUS)} - length(qc) : min(q.x, q.y);
     float walkW = ${f(SIDEWALK)} + ${f(GROUND_INSET)} * built; // on under the set-back shopfronts
@@ -168,7 +175,7 @@ const GROUND_FRAG = /* glsl */ `
       ground *= mix(0.6, 1.0, smoothstep(0.0, 4.0, max(pq.x, pq.y)));
       // in front of the buildings where no street runs (facing the seafront), more sidewalk
       vec2 e = min(cf, 1.0 - cf) * uCell;
-      if (min(e.x, e.y) < ${f(CITY_GRID.cell / 2 - BUILD_HALF + 0.5)}) ground = pavement(e.x < e.y ? vXZ.y : vXZ.x, 8.0 + mod(min(e.x, e.y), 1.0), style, px);
+      if (min(e.x, e.y) < ${f(ROAD.avenue + SIDEWALK + 0.5)}) ground = pavement(e.x < e.y ? vXZ.y : vXZ.x, 8.0 + mod(min(e.x, e.y), 1.0), style, px);
     } else if (info.b > 0.75) {
       // a square (see parks.js, whose parkPaving() this mirrors): stone paths
       // and a paved middle through mown lawns, a sand pit for the playground
@@ -208,52 +215,75 @@ const GROUND_FRAG = /* glsl */ `
       vec3 asphalt = ASPHALT * (0.86 + 0.28 * vnoise(vXZ * 0.15));
       asphalt *= 1.0 + 0.22 * (hash12(floor(vXZ * 30.0)) - 0.5) * (1.0 - smoothstep(0.01, 0.04, px));
       float paint = 0.0, yellow = 0.0;
-      bool inV = armV > 0.5 && ao.x < ${f(ROAD_HALF)};
-      bool inH = armH > 0.5 && ao.y < ${f(ROAD_HALF)};
+      bool inV = armV > 0.5 && ao.x < hw.x;
+      bool inH = armH > 0.5 && ao.y < hw.y;
       if (inV != inH) {
         // on one street, away from the junction box: across it and along it
         float lat = inV ? o.x : o.y;
         float along = inV ? o.y : o.x;
         float aa = abs(along);
-        vec4 st = texture2D(uStreets, vec2(((inV ? J.x : J.y) + 0.5) / ${f(Math.max(cityCols, cityRows) + 1)}, inV ? 0.25 : 0.75));
+        float ak = aa - (inV ? hw.y : hw.x); // metres past the kerb line of the street this one meets
+        vec4 st = texture2D(uStreets, vec2(((inV ? J.x : J.y) + 0.5) / ${LINES}, inV ? 0.125 : 0.375));
+        vec4 sg = inV ? gV : gH;
+        float sh = inV ? hw.x : hw.y;
         float major = step(0.5, st.r), oneWay = step(0.5, st.g), dir = st.b > 0.5 ? 1.0 : -1.0;
+        // the parking strip along one kerb, and the traffic lanes in the rest (lo to hi across)
+        float park = floor(sg.g * 2.55 + 0.5) - 1.0;
+        float nLanes = floor(sg.b * 5.1 + 0.5);
+        float lo = -sh + (park < -0.5 ? ${f(PARKING)} : 0.0);
+        float hi = sh - (park > 0.5 ? ${f(PARKING)} : 0.0);
+        float mid = (lo + hi) * 0.5;
         // traffic on this side heads into the junction: all of a one-way street,
-        // or the right-hand lane of a two-way one
-        float approach = oneWay > 0.5 ? step(along * dir, 0.0) : step(0.0, (inV ? 1.0 : -1.0) * lat * along);
+        // or the right-hand side of a two-way one
+        float approach = oneWay > 0.5 ? step(along * dir, 0.0) : step(0.0, (inV ? 1.0 : -1.0) * (lat - mid) * along);
         // a different stretch of asphalt for each block's length of street
         vec2 seg = vec2(inV ? J.x : J.y, (inV ? J.y : J.x) * 2.0 + step(0.0, along)) + (inV ? 0.0 : 500.0);
         float h1 = hash12(seg), h2 = hash12(seg + 17.3), h3 = hash12(seg + 41.9);
 
         // a patch of newer, darker asphalt, and a crack sealed with tar
-        float patchA = 6.0 + h1 * 6.0;
-        asphalt *= 1.0 - 0.28 * step(0.45, h2) * band(aa, patchA, patchA + 2.0 + h3 * 4.0, px) * band(lat * sign(h3 - 0.5), 0.2, 1.4 + h1 * 1.6, px);
-        float crack = abs(lat - (h2 - 0.5) * 4.0 - 0.6 * sin(aa * 0.7 + h1 * 6.3) - 0.2 * sin(aa * 2.3));
+        float patchA = 2.5 + h1 * 6.0;
+        asphalt *= 1.0 - 0.28 * step(0.45, h2) * band(ak, patchA, patchA + 2.0 + h3 * 4.0, px) * band(lat * sign(h3 - 0.5), 0.2, 1.4 + h1 * 2.4, px);
+        float crack = abs(lat - (h2 - 0.5) * 5.0 - 0.6 * sin(aa * 0.7 + h1 * 6.3) - 0.2 * sin(aa * 2.3));
         asphalt *= 1.0 - 0.25 * (1.0 - smoothstep(0.02, 0.02 + px, crack)) * step(0.7, h3) * fine;
-        // a manhole cover in the middle of each stretch
-        float mh = length(vec2(aa - 13.0 - h1 * 3.0, lat - (h2 > 0.5 ? 1.5 : -1.5)));
+        // a manhole cover in the middle of each stretch, out in the traffic lanes
+        float mh = length(vec2(ak - 9.5 - h1 * 3.0, lat - mid - (h2 > 0.5 ? 1.5 : -1.5)));
         asphalt = mix(asphalt, vec3(0.13, 0.12, 0.11) * (0.8 + 0.4 * step(0.5, fract((lat + aa) * 6.0))), (1.0 - smoothstep(0.34, 0.34 + px, mh)) * step(0.3, h3) * fine);
         asphalt *= 1.0 - 0.5 * band(mh, 0.34, 0.4, px) * step(0.3, h3) * fine;
 
         // zebra crossing and stop line, where this arm of the junction has one
         float zebra = step(0.75, inV ? (along < 0.0 ? jn.r : jn.b) : (along < 0.0 ? jn.a : jn.g));
-        float bars = stripes(lat + 0.25, 1.0, 0.5, px) * (1.0 - smoothstep(${f(ROAD_HALF - 0.4)}, ${f(ROAD_HALF - 0.4)} + px, abs(lat)));
-        paint = max(paint, zebra * band(aa, ${f(CROSSWALK.from)}, ${f(CROSSWALK.to)}, px) * bars);
-        paint = max(paint, zebra * approach * band(aa, ${f(CROSSWALK.stop)}, ${f(CROSSWALK.stop + 0.4)}, px) * (1.0 - smoothstep(${f(ROAD_HALF - 0.25)}, ${f(ROAD_HALF - 0.25)} + px, abs(lat))));
+        float bars = stripes(lat + 0.25, 1.0, 0.5, px) * (1.0 - smoothstep(sh - 0.4, sh - 0.4 + px, abs(lat)));
+        paint = max(paint, zebra * band(ak, ${f(CROSSWALK.from)}, ${f(CROSSWALK.to)}, px) * bars);
+        paint = max(paint, zebra * approach * band(ak, ${f(CROSSWALK.stop)}, ${f(CROSSWALK.stop + 0.4)}, px) * (1.0 - smoothstep(sh - 0.25, sh - 0.25 + px, abs(lat))));
 
         // lane markings, stopping short of the junction
-        float lanes = step(${f(CROSSWALK.stop + 1.2)}, aa) * paintFade;
+        float lanes = step(${f(CROSSWALK.stop + 1.2)}, ak) * paintFade;
+        // a thin white line along the parking strip
+        if (park != 0.0) paint = max(paint, 0.75 * lanes * paintLine(abs(lat - (park > 0.0 ? hi : lo)), 0.1, px));
         if (oneWay > 0.5) {
-          // a dashed white line between the two lanes, and an arrow in each before the junction
-          paint = max(paint, lanes * paintLine(abs(lat), 0.12, px) * dashes(along, 6.0, 0.45, px));
-          float s = 14.5 - aa, w = abs(abs(lat) - 1.8);
+          // dashed white lines between the lanes, and an arrow in each before the junction
+          float lw = (hi - lo) / nLanes;
+          for (int k = 1; k < 3; k++) {
+            if (float(k) < nLanes) paint = max(paint, lanes * paintLine(abs(lat - lo - float(k) * lw), 0.12, px) * dashes(along, 6.0, 0.45, px));
+          }
+          float li = clamp(floor((lat - lo) / lw), 0.0, nLanes - 1.0);
+          float s = 10.9 - ak, w = abs(lat - lo - (li + 0.5) * lw);
           float arrow = band(s, 0.0, 2.3, px) * (1.0 - smoothstep(0.09, 0.09 + px, w));
           arrow = max(arrow, band(s, 2.2, 3.4, px) * (1.0 - smoothstep(0.42 * (3.4 - s) / 1.2, 0.42 * (3.4 - s) / 1.2 + px, w)));
-          paint = max(paint, arrow * approach * (1.0 - smoothstep(0.6, 2.0, px)));
-        } else if (major > 0.5) {
-          // two solid yellow lines down the middle of a main street
-          yellow = lanes * max(paintLine(abs(abs(lat) - 0.13), 0.12, px), paintLine(abs(lat), 0.38, px) * smoothstep(0.3, 0.6, px) * 0.6);
+          paint = max(paint, arrow * approach * step(lo, lat) * step(lat, hi) * (1.0 - smoothstep(0.6, 2.0, px)));
         } else {
-          yellow = lanes * paintLine(abs(lat), 0.12, px) * dashes(along, 7.0, 0.5, px);
+          float c = abs(lat - mid);
+          if (major > 0.5) {
+            // two solid yellow lines down the middle of a main street
+            yellow = lanes * max(paintLine(abs(c - 0.13), 0.12, px), paintLine(c, 0.38, px) * smoothstep(0.3, 0.6, px) * 0.6);
+          } else {
+            yellow = lanes * paintLine(c, 0.12, px) * dashes(along, 7.0, 0.5, px);
+          }
+          // dashed white lines between the lanes going the same way
+          float side = lat > mid ? hi - mid : mid - lo;
+          for (int k = 1; k < 3; k++) {
+            if (float(k) < nLanes) paint = max(paint, lanes * paintLine(abs(c - float(k) * side / nLanes), 0.12, px) * dashes(along, 6.0, 0.45, px));
+          }
         }
       }
       // paint wears: lighter where the tyres run
@@ -400,7 +430,7 @@ export default function Terrain() {
       return t
     }
     const cityMap = tex(cityCols, cityRows)
-    const streetMap = tex(Math.max(cityCols, cityRows) + 1, 2)
+    const streetMap = tex(Math.max(cityCols, cityRows) + 1, 4)
     const junctionMap = tex(cityCols + 1, cityRows + 1)
     const make = (cut) => {
       const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 })
@@ -442,13 +472,17 @@ export default function Terrain() {
     const streets = planStreets(cityTop, cityPlaza)
     const lines = streetMap.image.data
     const W = streetMap.image.width
-    const put = (k, s) => {
-      lines[k * 4] = s.major ? 255 : 0
-      lines[k * 4 + 1] = s.oneWay ? 255 : 0
-      lines[k * 4 + 2] = s.dir > 0 ? 255 : 0
+    const put = (k, row, s) => {
+      const a = (row * W + k) * 4, b = ((row + 2) * W + k) * 4
+      lines[a] = s.major ? 255 : 0
+      lines[a + 1] = s.oneWay ? 255 : 0
+      lines[a + 2] = s.dir > 0 ? 255 : 0
+      lines[b] = Math.round(s.half * 20)
+      lines[b + 1] = (s.park + 1) * 100
+      lines[b + 2] = s.lanes * 50
     }
-    streets.ns.forEach((s, c) => put(c, s))
-    streets.ew.forEach((s, r) => put(W + r, s))
+    streets.ns.forEach((s, c) => put(c, 0, s))
+    streets.ew.forEach((s, r) => put(r, 1, s))
     streetMap.needsUpdate = true
     junctionMap.image.data.set(streets.arms.map((v) => v * 127))
     junctionMap.needsUpdate = true

@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { planCity } from './buildings.js'
-import { planStreets, ROAD_HALF, pavingAt, PAVING, CELL } from './streets.js'
+import { planStreets, ROAD_HALF, PARKING, pavingAt, PAVING, CELL } from './streets.js'
+import { SIDEWALK, blockEdges } from './streetGrid.js'
 import { CITY, cityCols, cityRows } from './terrain.js'
 
 const plan = planCity()
@@ -13,8 +14,24 @@ for (const i of plan.forecourts) cells[i] = CELL.forecourt
 const streets = planStreets(built, cells)
 const isBuilt = (c, r) => c >= 0 && r >= 0 && c < cityCols && r < cityRows && built[r * cityCols + c] > 0
 
-test('the road is as wide as the gap the buildings leave', () => {
-  assert.ok(Math.abs(ROAD_HALF - 3.6) < 1e-9)
+test('streets are real widths: side streets 10 m, main streets and avenues 13 m, 3 m sidewalks', () => {
+  assert.equal(ROAD_HALF, 5)
+  assert.equal(SIDEWALK, 3)
+  for (const [c, s] of streets.ns.entries()) assert.equal(s.half, s.major ? 6.5 : 5, `street ${c}`)
+  for (const [r, s] of streets.ew.entries()) assert.equal(s.half, s.major ? 6.5 : 5, `street ${r}`)
+  // the road and both sidewalks fill exactly the gap between two blocks' building lines
+  for (let c = 1; c < cityCols; c++) {
+    const gap = CITY.cell - blockEdges(c - 1, 5).e - blockEdges(c, 5).w
+    assert.ok(Math.abs(gap - 2 * (streets.ns[c].half + SIDEWALK)) < 1e-9)
+  }
+})
+
+test('every lane is a real lane width once the parked cars have their strip', () => {
+  for (const s of [...streets.ns, ...streets.ew]) {
+    const travel = 2 * s.half - (s.park ? PARKING : 0)
+    const lane = travel / (s.oneWay ? s.lanes : 2 * s.lanes)
+    assert.ok(lane >= 3.2 && lane <= 3.9, `a ${lane.toFixed(2)} m lane`)
+  }
 })
 
 test('the streets are the same on every load', () => {

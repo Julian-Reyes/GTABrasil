@@ -7,7 +7,8 @@
 // the lawns clear of the paths.
 import { mulberry32, heightAt, CITY, cityCols } from './terrain.js'
 
-export const PARK = { half: 13, path: 1.2, plaza: [4.5, 4.2], ring: 8, ringHalf: 1.1, playground: [10.3, 10.3, 2.3] }
+// sized to the smallest square, one beside two avenues (21 m half a block, less 6.5 m of road and 3 m of sidewalk)
+export const PARK = { half: 11.5, path: 1.2, plaza: [4.5, 4.2], ring: 8, ringHalf: 1.1, playground: [9, 9, 2.3] }
 export const PARK_TYPE = { fountain: 0, bandstand: 1, ring: 2 }
 
 /** The layout of square `i`, the same on every load. */
@@ -54,7 +55,7 @@ export function planParks(squares) {
         for (const d of [6.8, 10.2]) {
           for (const s of [-1, 1]) bench(ax * d + az * s * off, az * d + ax * s * off, -az * s, -ax * s)
         }
-        lamp(ax * 12 + az * 1.7, az * 12 + ax * 1.7)
+        lamp(ax * 10.6 + az * 1.7, az * 10.6 + ax * 1.7)
       }
       for (let k = 0; k < 4; k++) {
         const a = Math.PI / 4 + (k * Math.PI) / 2
@@ -91,9 +92,9 @@ export function planParks(squares) {
       for (const [x, z] of [[-1.6, -1.2], [-1.6, 1.2], [1.4, -1.4], [1.4, 1.4]]) out.solids.push({ x: g.x + x, z: g.z + z, sx: 0.3, sz: 0.3, ry: 0, top: g.y + 2.2 })
     }
     // trees in the lawns, clear of the paths, the middle and the playground
-    for (let x = -11; x <= 11; x += 5.5) {
-      for (let z = -11; z <= 11; z += 5.5) {
-        const tx = x + (rnd() - 0.5) * 2, tz = z + (rnd() - 0.5) * 2
+    for (let x = -10; x <= 10; x += 5) {
+      for (let z = -10; z <= 10; z += 5) {
+        const tx = x + (rnd() - 0.5) * 1.6, tz = z + (rnd() - 0.5) * 1.6
         const roll = rnd(), pick = rnd(), size = rnd(), spin = rnd()
         if (roll > 0.6) continue
         if (parkPaving(type, tx, tz) < 2.2) continue
