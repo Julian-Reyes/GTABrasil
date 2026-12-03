@@ -95,12 +95,9 @@ export function palmCrownGeo() {
 }
 
 
-// ---- trees ------------------------------------------------------------------------
-// Three of Rio's street and park trees, each a tapered trunk with a few
-// branches and a crown of irregular leaf masses. The leaves are tinted by the
-// instance colour (so one geometry serves every shade of green, or an ipê in
-// bloom); their vertex colours carry the shading: darker underneath and inside,
-// lighter on top. Heights are real metres; instances scale them.
+// ---- the old tree -----------------------------------------------------------------
+// The city's trees are now trees/ (TreeField). This simple one is kept only
+// so the tree lab (?treelab) can show what they replaced.
 
 /** A rough leaf mass: a jittered icosphere, its underside flattened a little. */
 function leafMass(rnd, r, x, y, z, sy = 0.8, detail = 1) {
@@ -149,27 +146,6 @@ function limb(a, b, r0, r1, color = 0x5a4634) {
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z)
 
-/**
- * An amendoeira (Terminalia catappa), the almond tree of Rio's streets and
- * beaches: a straight trunk and branches spreading flat in tiers.
- */
-export function almondTreeGeo(seed = 21) {
-  const rnd = mulberry32(seed)
-  const parts = [limb(V(0, 0, 0), V(0, 4.2, 0), 0.2, 0.12)]
-  const tiers = [[2.6, 2.6], [3.5, 2.1], [4.3, 1.5]]
-  for (const [y, spread] of tiers) {
-    const n = 3
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + rnd() * 0.8 + y
-      const tip = V(Math.cos(a) * spread * 0.8, y + 0.15, Math.sin(a) * spread * 0.8)
-      parts.push(limb(V(0, y - 0.2, 0), tip, 0.07, 0.035))
-      parts.push(leafMass(rnd, spread * 0.6, tip.x, y + 0.35, tip.z, 0.42, 0))
-    }
-    parts.push(leafMass(rnd, spread * 0.6, 0, y + 0.45, 0, 0.4))
-  }
-  return mergeGeometries(parts)
-}
-
 /** A dense round crown: an oiti or a fig, the shade trees of Rio's squares. */
 export function roundTreeGeo(seed = 33) {
   const rnd = mulberry32(seed)
@@ -186,26 +162,4 @@ export function roundTreeGeo(seed = 33) {
   }
   parts.push(leafMass(rnd, 1.4, 0.2, 5.6, -0.1, 0.8))
   return mergeGeometries(parts)
-}
-
-/** An open, airy crown on a leaning trunk: an ipê (tinted yellow or pink when in bloom) or any loose-leaved tree. */
-export function looseTreeGeo(seed = 47) {
-  const rnd = mulberry32(seed)
-  const top = V(0.35, 3.2, 0.1)
-  const parts = [limb(V(0, 0, 0), top, 0.18, 0.1)]
-  for (let k = 0; k < 5; k++) {
-    const a = (k / 5) * Math.PI * 2 + rnd() * 0.7
-    const tip = V(top.x + Math.cos(a) * (1.4 + rnd()), top.y + 1.0 + rnd() * 1.2, top.z + Math.sin(a) * (1.4 + rnd()))
-    parts.push(limb(top, tip, 0.07, 0.03))
-    parts.push(leafMass(rnd, 0.9 + rnd() * 0.5, tip.x, tip.y + 0.2, tip.z, 0.7, 0))
-  }
-  parts.push(leafMass(rnd, 1.1, top.x, top.y + 1.6, top.z, 0.75))
-  return mergeGeometries(parts)
-}
-
-/** Tree species, their geometry and the instance colours they come in. */
-export const TREE_SPECIES = {
-  almond: { geo: almondTreeGeo, colors: [0x3e7a2e, 0x4a8834, 0x35702a, 0x4a8834, 0xa8442a, 0xc0662c] }, // a few turned red
-  round: { geo: roundTreeGeo, colors: [0x2c5f26, 0x356b2c, 0x2f6630, 0x3b7432] },
-  ipe: { geo: looseTreeGeo, colors: [0x4c8a36, 0x5a9440, 0xe8c21e, 0xd9609a] }, // some in bloom
 }

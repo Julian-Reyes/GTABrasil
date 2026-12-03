@@ -23,11 +23,7 @@ export function parkPaving(type, x, z) {
   return d
 }
 
-const TREES = ['round', 'round', 'ipe', 'almond']
-const ROUND = [0x2c5f26, 0x356b2c, 0x2f6630, 0x3b7432]
-const IPE = [0x4c8a36, 0x5a9440, 0xe8c21e, 0xd9609a, 0xe8c21e]
-const ALMOND = [0x3e7a2e, 0x4a8834, 0x35702a, 0xa8442a]
-const COLORS = { round: ROUND, ipe: IPE, almond: ALMOND }
+const TREES = ['sibipiruna', 'sibipiruna', 'flamboyant', 'ipe', 'amendoeira']
 const ROOF = [0x2f6b45, 0x9a2f2a, 0x2f5f8a]
 
 /** Plan every square: `squares` lists the city-grid index of each. */
@@ -87,7 +83,7 @@ export function planParks(squares) {
       }
       // one great fig in the middle
       const p = at(0, 0)
-      out.trees.push({ ...p, species: 'round', ry: rnd() * 6, sx: 1.7, sy: 1.5, sz: 1.7, c: ROUND[0] })
+      out.trees.push({ ...p, species: 'sibipiruna', ry: rnd() * 6, s: 1.3 })
       out.solids.push({ x: p.x, z: p.z, sx: 1, sz: 1, ry: 0, top: p.y + 5 })
       const [gx, gz] = PARK.playground
       const g = at(gx, gz)
@@ -95,18 +91,17 @@ export function planParks(squares) {
       for (const [x, z] of [[-1.6, -1.2], [-1.6, 1.2], [1.4, -1.4], [1.4, 1.4]]) out.solids.push({ x: g.x + x, z: g.z + z, sx: 0.3, sz: 0.3, ry: 0, top: g.y + 2.2 })
     }
     // trees in the lawns, clear of the paths, the middle and the playground
-    for (let x = -11.5; x <= 11.5; x += 3.3) {
-      for (let z = -11.5; z <= 11.5; z += 3.3) {
+    for (let x = -11; x <= 11; x += 5.5) {
+      for (let z = -11; z <= 11; z += 5.5) {
         const tx = x + (rnd() - 0.5) * 2, tz = z + (rnd() - 0.5) * 2
         const roll = rnd(), pick = rnd(), size = rnd(), spin = rnd()
-        if (roll > 0.42) continue
+        if (roll > 0.6) continue
         if (parkPaving(type, tx, tz) < 2.2) continue
         if (type !== PARK_TYPE.ring && Math.hypot(tx, tz) < 6.5) continue
         if (type === PARK_TYPE.ring && (Math.hypot(tx, tz) < 6 || Math.hypot(tx - PARK.playground[0], tz - PARK.playground[1]) < 4)) continue
         const species = TREES[Math.floor(pick * TREES.length)]
         const p = at(tx, tz)
-        const s = 0.8 + size * 0.45
-        out.trees.push({ ...p, species, ry: spin * 6.28, sx: s, sy: s, sz: s, c: COLORS[species][Math.floor(spin * 97) % COLORS[species].length] })
+        out.trees.push({ ...p, species, ry: spin * 6.28, s: 0.75 + size * 0.35 })
         out.solids.push({ x: p.x, z: p.z, sx: 0.5, sz: 0.5, ry: 0, top: p.y + 3 })
       }
     }

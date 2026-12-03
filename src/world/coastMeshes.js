@@ -8,7 +8,6 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { makeInstanced } from './instancing.js'
 import { SPANS, N, LEVEL, KERB, SEA_EDGE, GRASS, LANE, GUTTER, DECAL, KIOSK, KIOSK_NAMES, coastPoint, coastAxes, roadLevel, deckHeight, beachHeight } from './coast.js'
 import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial, palmTrunkGeo, palmCrownGeo } from './propParts.js'
-import { treeMeshes } from './parkMeshes.js'
 
 // surface kinds, read by the deck shader
 const S = { calcadao: 0, bike: 1, road: 2, plain: 3, walk: 4, grass: 5, sidewalk: 6, kerb: 7, face: 8 }
@@ -706,7 +705,6 @@ function buildProps(plan) {
     makeInstanced(tentGeo(), mat, p.tents),
     makeInstanced(netGeo(), mat, p.nets),
     makeInstanced(mastGeo(), mat, p.masts),
-    ...treeMeshes(p.trees, mat),
     makeInstanced(lampGeo(), mat, p.lamps),
     makeInstanced(palmTrunkGeo(), flat(), p.palmTrunks),
     makeInstanced(palmCrownGeo(), frond, p.palmCrowns),

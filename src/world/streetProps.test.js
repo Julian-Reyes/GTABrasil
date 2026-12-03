@@ -2,10 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { planCity, planDetails, SHOP_KIND } from './buildings.js'
 import { planStreetProps } from './streetProps.js'
+import { planStreets, CELL } from './streets.js'
+import { cityCols, cityRows } from './terrain.js'
 
 const plan = planCity()
 const details = planDetails(plan.buildings)
-const props = planStreetProps(plan, details)
+const built = new Float32Array(cityCols * cityRows)
+for (const { i, top } of plan.blocks) built[i] = top
+const cells = new Uint8Array(cityCols * cityRows)
+for (const i of plan.plazas) cells[i] = CELL.square
+for (const i of plan.forecourts) cells[i] = CELL.forecourt
+const props = planStreetProps(plan, details, planStreets(built, cells))
 
 // the ground floor's footprint, turned with the building if it faces the sea at an angle
 const insideBuilding = (x, z) => plan.buildings.some((b) => {
@@ -17,7 +24,7 @@ const insideBuilding = (x, z) => plan.buildings.some((b) => {
 })
 
 test('the same props on every load', () => {
-  const again = planStreetProps(plan, details)
+  const again = planStreetProps(plan, details, planStreets(built, cells))
   for (const k of Object.keys(props)) assert.equal(again[k].length, props[k].length, k)
   assert.deepEqual(again.tables[7], props.tables[7])
 })
@@ -27,11 +34,13 @@ test('there is life on the sidewalks', () => {
   assert.ok(props.chairs.length >= props.tables.length * 2)
   assert.ok(props.motos.length > 300, `${props.motos.length} parked bikes`)
   assert.ok(props.bins.length > 1000 && props.kiosks.length > 50)
+  assert.ok(props.trees.length > 1500, `${props.trees.length} street trees`)
+  assert.ok(props.cars.length > 500 && props.lights.length > 500, `${props.cars.length} parked cars, ${props.lights.length} street lights`)
   assert.ok(props.fruit.length > 100 && props.crates.length >= props.fruit.length)
 })
 
 test('nothing stands inside a building', () => {
-  for (const k of ['tables', 'chairs', 'crates', 'boards', 'motos', 'bins', 'kiosks']) {
+  for (const k of ['tables', 'chairs', 'crates', 'boards', 'motos', 'bins', 'kiosks', 'cars', 'lights', 'trees']) {
     for (const it of props[k]) assert.ok(!insideBuilding(it.x, it.z), `a ${k} item is inside a building`)
   }
 })

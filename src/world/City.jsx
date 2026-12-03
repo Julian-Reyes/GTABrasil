@@ -12,7 +12,8 @@ import { planStreets, CELL } from './streets.js'
 import { planCoast } from './coast.js'
 import { coastMeshes, coastStreamed } from './coastMeshes.js'
 import { planParks } from './parks.js'
-import { parkMeshes, treeMeshes } from './parkMeshes.js'
+import { parkMeshes } from './parkMeshes.js'
+import TreeField from './trees/TreeField.jsx'
 import {
   heightAt, coastZ, lagoaShoreDist, fbm, mulberry32, FAVELAS,
   CITY, cityCols, cityTop, cityFoot, cityPlaza, JOCKEY, LAGOA,
@@ -154,19 +155,21 @@ function buildCity() {
   for (const b of plan.buildings) addSolid(b.groundBox.x, b.groundBox.z, b.groundBox.sx, b.groundBox.sz, b.ry || 0, b.floorY + b.height, 'building')
   const details = planDetails(plan.buildings)
   for (const s of details.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry || 0, s.top, 'fence') // lobby fences and planters
-  const props = planStreetProps(plan, details)
-  for (const s of props.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // kiosks, parked bikes, crates
+  const streets = planStreets(cityTop, cityPlaza)
+  const props = planStreetProps(plan, details, streets)
+  for (const s of props.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // kiosks, parked bikes and cars, crates, street trees and lights
   // the seafront: its kerbs open where the streets reach it, so it needs them first
-  const coast = planCoast(planStreets(cityTop, cityPlaza))
+  const coast = planCoast(streets)
   for (const s of coast.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop')
-  return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast)], props, beach: coastStreamed(coast) }
+  return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast)], props, beach: coastStreamed(coast), coast }
 }
 
-// Trees round the lagoon's park, and the squares (parks.js: paths, benches,
-// lamps, a fountain or bandstand or playground, trees in the lawns).
-const LAGOON_TREES = ['almond', 'round', 'round', 'ipe']
-const LAGOON_COLORS = { almond: [0x3e7a2e, 0x4a8834, 0xa8442a], round: [0x2c5f26, 0x356b2c, 0x3b7432], ipe: [0x4c8a36, 0xe8c21e, 0xd9609a] }
-function buildTrees() {
+// Every tree, as data for TreeField (trees/: drawn by level of detail round
+// the rider): the lagoon's park, the squares (parks.js, which also places
+// their benches, lamps and fountains), the seafront's palms and median, and
+// the street trees (streetProps.js).
+const LAGOON_TREES = ['amendoeira', 'sibipiruna', 'sibipiruna', 'flamboyant', 'ipe']
+function buildTrees(coast, props) {
   const tr = mulberry32(77)
   const trees = []
   // lagoon: jittered grid over its bounding box, kept where it falls in the tree band
@@ -177,9 +180,7 @@ function buildTrees() {
       const d = lagoaShoreDist(px, pz)
       if (d < 15 || d > 25 || tr() < 0.3 || heightAt(px, pz) > 4) continue
       const h = heightAt(px, pz)
-      const species = LAGOON_TREES[Math.floor(tr() * LAGOON_TREES.length)]
-      const s = 0.9 + tr() * 0.5
-      trees.push({ x: px, y: h, z: pz, ry: tr() * 6.28, sx: s, sy: s, sz: s, species, c: LAGOON_COLORS[species][Math.floor(tr() * LAGOON_COLORS[species].length)] })
+      trees.push({ x: px, y: h, z: pz, ry: tr() * 6.28, s: 0.85 + tr() * 0.35, species: LAGOON_TREES[Math.floor(tr() * LAGOON_TREES.length)] })
       addSolid(px, pz, 0.6, 0.6, 0, h + 3, 'tree')
     }
   }
@@ -187,7 +188,8 @@ function buildTrees() {
   for (let i = 0; i < cityPlaza.length; i++) if (cityPlaza[i] === CELL.square) squares.push(i)
   const parks = planParks(squares)
   for (const s of parks.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'tree')
-  return [...treeMeshes(trees), ...parkMeshes(parks)]
+  trees.push(...parks.trees, ...coast.props.trees, ...(props.trees || []))
+  return { meshes: parkMeshes(parks), trees }
 }
 
 // The scattered favela layout this replaced drew this many numbers from the
@@ -435,12 +437,14 @@ function JockeyStands() {
 }
 
 export default function City() {
-  const { objects, props, beach } = useMemo(() => {
+  const { objects, props, beach, trees } = useMemo(() => {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
     const city = buildCity()
-    const objects = [...city.meshes, ...buildFavelas(), ...(burnLegacyBeachRand(), []), buildClouds(), ...buildBoats(), ...buildTrees()]
-    return { objects, props: city.props, beach: city.beach }
+    const objects = [...city.meshes, ...buildFavelas(), ...(burnLegacyBeachRand(), []), buildClouds(), ...buildBoats()]
+    const greenery = buildTrees(city.coast, city.props)
+    objects.push(...greenery.meshes)
+    return { objects, props: city.props, beach: city.beach, trees: greenery.trees }
   }, [])
   return (
     <group>
@@ -449,6 +453,7 @@ export default function City() {
       ))}
       <StreetProps props={props} />
       <StreamedProps kinds={beach} />
+      <TreeField trees={trees} />
       <CableCar />
       <HangGliders />
       <CristoRedentor />

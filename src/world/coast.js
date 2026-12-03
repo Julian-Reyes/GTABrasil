@@ -254,7 +254,7 @@ function emptyProps() {
   return {
     kiosks: [], kioskSigns: [], postos: [], signs: [], tables: [], chairs: [], parasols: [], umbrellas: [],
     beachChairs: [], towels: [], coolers: [], tents: [], nets: [], masts: [], showers: [],
-    palmTrunks: [], palmCrowns: [], trees: [], lamps: [],
+    palmTrunks: [], palmCrowns: [], trees: [], lamps: [], // trees: { x, y, z, species, s, ry } for TreeField
   }
 }
 
@@ -515,7 +515,8 @@ function planSpan(plan, si, rnd) {
       const y = deckY(t, midN)
       const h = 3.2 + rnd() * 1.6
       const sc = h / 4
-      out.trees.push({ x: P.x, y, z: P.z, ry: rnd() * 6, sx: sc, sy: sc, sz: sc, species: 'almond', c: pick(rnd, TREE) })
+      pick(rnd, TREE)
+      out.trees.push({ x: P.x, y, z: P.z, ry: rnd() * 6, s: sc * 0.85, species: 'amendoeira' })
       solids.push({ x: P.x, z: P.z, sx: 0.5, sz: 0.5, ry: 0, top: y + h })
     }
     const tl = t + 6

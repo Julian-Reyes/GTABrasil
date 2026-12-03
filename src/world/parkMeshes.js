@@ -1,19 +1,10 @@
-// Draws trees (any list, by species) and the furniture of the squares planned
-// in parks.js: benches, park lamps, fountains, bandstands and playgrounds.
+// Draws the furniture of the squares planned in parks.js: benches, park lamps,
+// fountains, bandstands and playgrounds. (Their trees go to trees/TreeField.jsx.)
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { makeInstanced } from './instancing.js'
-import { part, box, cyl, WHITE, propMaterial, TREE_SPECIES } from './propParts.js'
+import { part, box, cyl, WHITE, propMaterial } from './propParts.js'
 
-/** Every tree in the list, one instanced mesh per species. Trees cast shadows; they're static. */
-export function treeMeshes(trees, material = propMaterial()) {
-  const out = []
-  for (const [species, { geo }] of Object.entries(TREE_SPECIES)) {
-    const list = trees.filter((t) => t.species === species)
-    if (list.length) out.push(makeInstanced(geo(), material, list))
-  }
-  return out
-}
 
 /** A Rio park bench, facing +z: concrete feet, wooden slats for the seat and back. */
 function benchGeo() {
@@ -109,7 +100,6 @@ function playgroundGeo() {
 export function parkMeshes(parks) {
   const mat = propMaterial()
   return [
-    ...treeMeshes(parks.trees, mat),
     makeInstanced(benchGeo(), mat, parks.benches, { cast: false }),
     makeInstanced(parkLampGeo(), mat, parks.lamps, { cast: false }),
     makeInstanced(fountainGeo(), mat, parks.fountains),

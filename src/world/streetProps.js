@@ -1,13 +1,15 @@
 // Life on the sidewalks, as plain data: tables and chairs outside the bars,
 // crates of fruit outside the grocers, A-frame menu boards, motorbikes parked
 // at the kerb, Rio's orange "laranjinha" litter bins and the green newsstands
-// (bancas de jornal) on the corners. Planned once for the whole city from the
+// (bancas de jornal) on the corners; and the street furniture: trees in their
+// pits along most streets, street lights, and cars parked down one side of
+// each one-way street. Planned once for the whole city from the
 // building plan; StreetProps.jsx only draws what is near the rider.
 //
 // Every item is { x, y, z, sx, sy, sz, rx?, ry?, rz?, c } like makeInstanced();
 // `solids` are boxes { x, z, sx, sz, ry, top } the rider collides with.
 import { heightAt, mulberry32, CITY, cityCols } from './terrain.js'
-import { SHOP_KIND, BUILD_HALF, SIDEWALK } from './buildings.js'
+import { SHOP_KIND, BUILD_HALF, SIDEWALK, districtAt } from './buildings.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
 
 const TABLE = [0xf2c200, 0xf2c200, 0xf2c200, 0xc62828, 0xeeeeee] // mostly the classic yellow plastic
@@ -57,9 +59,9 @@ class Occupancy {
   }
 }
 
-export function planStreetProps(plan, details) {
+export function planStreetProps(plan, details, streets = null) {
   const rnd = mulberry32(9001)
-  const out = { tables: [], chairs: [], crates: [], fruit: [], boards: [], motos: [], bins: [], kiosks: [], solids: [] }
+  const out = { tables: [], chairs: [], crates: [], fruit: [], boards: [], motos: [], bins: [], kiosks: [], cars: [], lights: [], trees: [], solids: [] }
   const taken = new Occupancy()
   // along the seafront the buildings come forward to the avenue, over what
   // would be a block's sidewalk; nothing goes inside them
@@ -169,5 +171,83 @@ export function planStreetProps(plan, details) {
       }
     }
   }
+  if (streets) streetFurniture(out, plan, details, streets, taken)
   return out
+}
+
+const CAR = [0xf2f2ee, 0xf2f2ee, 0xc4c8cc, 0xc4c8cc, 0x8e9296, 0x1d1f22, 0x1d1f22, 0xa8241e, 0x1f3f78, 0x6e5a3e]
+const STREET_TREES = {
+  copacabana: ['amendoeira', 'amendoeira', 'sibipiruna', 'sibipiruna', 'flamboyant', 'ipe'],
+  ipanema: ['amendoeira', 'sibipiruna', 'sibipiruna', 'ipe', 'flamboyant'],
+  other: ['sibipiruna', 'sibipiruna', 'amendoeira', 'ipe', 'flamboyant'],
+}
+
+/**
+ * Along every block side with a street: trees in pits near the kerb on most
+ * streets, a street light at each end of the block's north and east sides,
+ * and on the one-way streets cars parked along one kerb (alternate streets,
+ * alternate sides), clear of the junctions' zebras and of garage entrances.
+ */
+function streetFurniture(out, plan, details, streets, taken) {
+  const rnd = mulberry32(9101)
+  const K = BUILD_HALF + SIDEWALK // from a block's middle to its kerb
+  for (const g of details.storefronts) if (g.kind === SHOP_KIND.garage) taken.add(g.x, g.z, 3.8)
+  const W = cityCols + 1
+  for (const { i } of plan.blocks) {
+    const c = i % cityCols, r = Math.floor(i / cityCols)
+    const cx = CITY.x0 + (c + 0.5) * CITY.cell, cz = CITY.z0 + (r + 0.5) * CITY.cell
+    const d = districtAt(cx, cz)
+    const district = d === 'copacabana' ? 'copacabana' : d === 'ipanema' || d === 'leblon' ? 'ipanema' : 'other'
+    const sides = [
+      { on: streets.hEdges[r * cityCols + c], nx: 0, nz: -1, line: r, ew: true },
+      { on: streets.hEdges[(r + 1) * cityCols + c], nx: 0, nz: 1, line: r + 1, ew: true },
+      { on: streets.vEdges[r * W + c], nx: -1, nz: 0, line: c, ew: false },
+      { on: streets.vEdges[r * W + c + 1], nx: 1, nz: 0, line: c + 1, ew: false },
+    ]
+    for (const s of sides) {
+      if (!s.on) continue
+      const tx = -s.nz, tz = s.nx
+      const at = (along, out) => ({ x: cx + s.nx * out + tx * along, z: cz + s.nz * out + tz * along })
+      // trees down most streets (each street decides once, all along its length)
+      const lined = ((s.line * 2654435761 + (s.ew ? 7 : 13)) >>> 0) % 100 < 70
+      if (lined) {
+        for (let along = -10.5 + rnd() * 1.5; along < 11; along += 6.5 + rnd() * 1.5) {
+          const p = at(along, K - 0.7)
+          const roll = rnd()
+          if (!taken.free(p.x, p.z, 1.0)) continue
+          taken.add(p.x, p.z, 1.3)
+          const list = STREET_TREES[district]
+          const y = heightAt(p.x, p.z)
+          out.trees.push({ x: p.x, y, z: p.z, species: list[Math.floor(roll * list.length)], s: 0.72 + rnd() * 0.25, ry: rnd() * 6.28 })
+          out.solids.push({ x: p.x, z: p.z, sx: 0.5, sz: 0.5, ry: 0, top: y + 3 })
+        }
+      }
+      // a street light at either end of the north and east sides (so each street gets one row)
+      if (s.nz < 0 || s.nx > 0) {
+        for (const along of [-12, 12]) {
+          const p = at(along, K - 0.3)
+          if (!taken.free(p.x, p.z, 0.4)) continue
+          taken.add(p.x, p.z, 0.5)
+          const y = heightAt(p.x, p.z)
+          out.lights.push({ x: p.x, y, z: p.z, ry: Math.atan2(s.nx, s.nz), sx: 1, sy: 1, sz: 1, c: 0x8a9096 })
+          out.solids.push({ x: p.x, z: p.z, sx: 0.3, sz: 0.3, ry: 0, top: y + 7 })
+        }
+      }
+      // cars parked down one kerb of each one-way street, on alternate sides
+      const parkHere = s.ew && streets.ew[s.line].oneWay && (s.nz < 0) === (s.line % 2 === 0)
+      if (parkHere) {
+        const dir = streets.ew[s.line].dir
+        for (let along = -9.5; along <= 9.5; along += 4.7) {
+          if (rnd() < 0.22) continue
+          const p = at(along + (rnd() - 0.5) * 0.6, K + 1.05)
+          if (!taken.free(p.x, p.z, 1.2)) continue
+          taken.add(p.x, p.z, 2)
+          const y = heightAt(p.x, p.z)
+          const ry = (dir > 0 ? Math.PI / 2 : -Math.PI / 2) + (rnd() - 0.5) * 0.04
+          out.cars.push({ x: p.x, y, z: p.z, ry, sx: 1, sy: 1, sz: 1, c: CAR[Math.floor(rnd() * CAR.length)] })
+          out.solids.push({ x: p.x, z: p.z, sx: 1.75, sz: 4.1, ry, top: y + 1.45 })
+        }
+      }
+    }
+  }
 }
