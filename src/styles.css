@@ -172,6 +172,27 @@ kbd {
 .cargo-chip.frozen { background: #ca9cff; }
 .cargo-chip.parcel { background: #d0d0d0; }
 .cargo-chip.groceries { background: #97df7a; }
+/* the cargo slot: what's on order, under the minimap; greyed out until collected */
+.cargo-slot { position: absolute; top: 212px; right: 16px; width: 112px; padding: 10px 8px 9px; display: grid; justify-items: center; gap: 2px;
+  background: rgba(12, 22, 40, 0.72); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 14px; backdrop-filter: blur(8px); text-shadow: none; }
+.cargo-slot b { font-size: 13px; font-weight: 800; }
+.cargo-slot span { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #ffe7b8; }
+.cargo-slot.waiting { border-style: dashed; border-color: rgba(255, 255, 255, 0.35); }
+.cargo-slot.waiting .cargo-art { filter: grayscale(1) brightness(0.9); opacity: 0.42; }
+.cargo-slot.waiting b { opacity: 0.6; }
+.cargo-slot.picked { animation: cargo-in .45s cubic-bezier(.2, 1.6, .4, 1); }
+.cargo-slot.picked span { color: #33e07a; }
+.cargo-slot.damaged { border-color: rgba(255, 90, 74, 0.8); box-shadow: 0 0 18px rgba(255, 90, 74, 0.45); }
+.cargo-art { line-height: 0; }
+.cargo-art.hit { animation: cargo-shake .3s ease; }
+@keyframes cargo-in { 0% { transform: scale(.7); } 100% { transform: scale(1); } }
+/* the icon, then the shop name taking the room, then the chip */
+.offer-head b { flex: 1; }
+.offer-icon { line-height: 0; flex: none; }
+@media (max-width: 760px) { .cargo-slot { top: 148px; width: 96px; } }
+.touch-ui .cargo-slot { top: calc(max(12px, env(safe-area-inset-top)) + 140px); right: max(14px, env(safe-area-inset-right)); width: 84px; padding: 7px 6px; }
+.touch-ui .cargo-slot b { font-size: 11px; }
+.touch-ui .cargo-slot span { font-size: 9px; }
 .refresh { height: 3px; border-radius: 2px; overflow: hidden; background: rgba(255,255,255,.2); }
 .refresh div { height: 100%; background: #f2c230; }
 .order-card { margin-top: 9px; width: min(310px, calc(100vw - 40px)); padding: 10px 12px; text-shadow: none; }

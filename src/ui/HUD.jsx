@@ -6,6 +6,7 @@ import { coastKindAt } from '../world/coast.js'
 import { bikeAudio } from '../bike/bikeAudio.js'
 import { ENGINE } from '../bike/tuning.js'
 import TouchControls from './TouchControls.jsx'
+import CargoIcon, { cargoIconKind } from './CargoIcon.jsx'
 import { resetTouchInput } from '../input.js'
 import { QUALITY_LEVELS, QUALITY_CHOICES } from '../quality.js'
 import { acceptOffer, cancelOrder, dismissResult, currentTarget } from '../delivery/delivery.js'
@@ -280,10 +281,23 @@ export default function HUD({ quality, level, onQuality }) {
                 <button onClick={() => { if (cancelOrder(shift)) saveShiftResult() }}>{touch ? 'Cancel' : 'X cancelar'}</button></div>
             </div>}
           </div>
+          {active && (() => {
+            // what's on order, on the right under the map: greyed out until it's collected
+            const picked = shift.order.target === 'dropoff'
+            const cargo = shift.order.cargo
+            const label = cargoIconKind(shift.order.offer) === 'icecream' ? 'Sorvete' : CARGO_LABEL[shift.order.offer.cargo]
+            return <div key={picked ? 'in' : 'out'} className={`cargo-slot ${picked ? 'picked' : 'waiting'}${picked && cargo.condition < 0.35 ? ' damaged' : ''}`}>
+              <div key={picked ? cargo.events.length : 0} className={`cargo-art${picked && cargo.events.length ? ' hit' : ''}`}>
+                <CargoIcon kind={cargoIconKind(shift.order.offer)} size={touch ? 46 : 70} />
+              </div>
+              <b>{label}</b>
+              <span>{picked ? 'No baú' : 'A coletar'}</span>
+            </div>
+          })()}
           {shift?.phase === 'offers' && <div className="order-board">
             <div className="board-title">Orders nearby</div>
             {shift.offers.map((offer, i) => <button key={offer.id} className="offer" onClick={() => acceptOffer(shift, i)}>
-              <span className="offer-head"><b>[{i + 1}] {offer.pickup.name}</b><span className={`cargo-chip ${offer.cargo}`}>{CARGO_LABEL[offer.cargo]}</span></span>
+              <span className="offer-head"><span className="offer-icon"><CargoIcon kind={cargoIconKind(offer)} size={26} /></span><b>[{i + 1}] {offer.pickup.name}</b><span className={`cargo-chip ${offer.cargo}`}>{CARGO_LABEL[offer.cargo]}</span></span>
               <span>→ {offer.dropoff.name} · {offer.dropoff.street}</span>
               <span>{distanceText(offer.route)} · até {formatMoney(offer.estPay)}</span>
             </button>)}
