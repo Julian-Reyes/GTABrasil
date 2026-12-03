@@ -58,6 +58,8 @@ Roadmap: step 1 (done) is a drivable motorcycle on the map. Next comes the deliv
 - Delivery loop (step 2): order picker, pickup / drop-off markers and a guide arrow, cargo condition from the rider's telemetry (`rider.telemetry` already publishes speed, braking, airtime, landings and scrapes), pay and a results screen
 - Streets through the favelas: right now the houses are wall to wall, so the favelas are solid blocks you ride around. Alleys and stairs like delivery-game's hillside would open them up
 - Traffic (cars on the avenues, motorbikes on the hills), as in delivery-game
+- Traffic lights (sinais) at the main junctions: poles with red / amber / green heads on a shared cycle, matched to the zebras and stop lines `streets.js` already plans (every junction on a main street or avenue); later the traffic stops at them
+- The rest of the street furniture: bus shelters, bollards, street-name plaques
 - Wheelies, crashes and respawn at the last safe spot
 - Gravity along slopes (the delivery-game handling ignores it; fine on its roads, less so on open hillsides)
 - Night mode: emissive windows in the favelas and along Avenida Atlântica, beach lights, headlight; this is where the bloom will shine
