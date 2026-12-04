@@ -18,6 +18,7 @@ import { HOLD_TIME, RUSH } from '../delivery/tuning.js'
 import { currentTraffic } from '../traffic/trafficWorld.js'
 import { Flame, CARGO_LABEL, clockText, distanceText, percent } from './deliveryText.jsx'
 import Phone from './Phone.jsx'
+import { levelOf, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
 
 
 // ---------- minimap ----------------------------------------------------------
@@ -162,6 +163,69 @@ function Minimap() {
   )
 }
 
+// ---------- level and achievements ----------------------------------------------
+
+/** A small trophy, for achievements. */
+export function Trophy({ size = 18 }) {
+  return <svg className="trophy" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7 3h10v3h3.2c0 3.4-1.7 5.6-4.4 6.1A5.2 5.2 0 0 1 13 15v2.2h3.2V21H7.8v-3.8H11V15a5.2 5.2 0 0 1-2.8-2.9C5.5 11.6 3.8 9.4 3.8 6H7V3Zm-1.2 4.8c.3 1.4 1 2.3 1.6 2.6-.2-.8-.4-1.7-.4-2.6H5.8Zm11 0c0 .9-.2 1.8-.4 2.6.6-.3 1.3-1.2 1.6-2.6h-1.2Z" fill="#f7c600" />
+    <path d="M9 4.6h1.6v6.2c-.9-.6-1.6-2.4-1.6-4.2v-2Z" fill="#fff3b0" opacity=".8" />
+  </svg>
+}
+
+/** Top of the screen: the courier's level and a yellow bar to the next, with what was just earned. */
+function LevelBar({ xp }) {
+  const { level, into, need, frac } = levelOf(xp)
+  const last = useRef({ xp, level })
+  const [gain, setGain] = useState(null)
+  useEffect(() => {
+    if (xp > last.current.xp) setGain({ amount: xp - last.current.xp, key: performance.now(), up: level > last.current.level })
+    last.current = { xp, level }
+  }, [xp, level])
+  return <div className="level-bar">
+    <div key={level} className="level-badge"><small>LV</small>{level}</div>
+    <div className="level-track"><div className="level-fill" style={{ width: `${frac * 100}%` }} /></div>
+    <div className="level-xp">{into} / {need} XP</div>
+    {gain && <div key={gain.key} className="xp-gain">+{gain.amount} XP</div>}
+  </div>
+}
+
+/** Banners for achievements, level-ups and unlocks, one after another, each with a chime as it comes up. */
+const SHOW = { achievement: 2600, level: 3200, unlock: 3600 }
+function Rewards() {
+  const queue = useRef({ last: 0, end: 0 })
+  const now = performance.now()
+  for (const r of game.rewards) {
+    if (r.start) continue
+    r.start = Math.max(now, queue.current.end)
+    r.end = r.start + SHOW[r.kind]
+    queue.current.end = r.end
+  }
+  game.rewards = game.rewards.filter((r) => r.end > now)
+  const r = game.rewards.find((x) => x.start <= now)
+  if (r && r.id > queue.current.last) {
+    queue.current.last = r.id
+    bikeAudio.playChime(r.kind === 'achievement' ? 'achievement' : 'levelup')
+  }
+  if (!r) return null
+  return <div className="rewards">
+    <div key={r.id} className={`reward ${r.kind}`} style={{ animationDuration: `${r.end - r.start}ms` }}>
+      {r.kind === 'achievement' ? <Trophy size={30} /> : <span className="reward-star">{r.kind === 'level' ? '▲' : '★'}</span>}
+      <div><small>{r.kind === 'achievement' ? 'Achievement' : r.kind === 'level' ? 'Level up' : 'Unlocked'}</small><b>{r.title}</b><span>{r.text}</span></div>
+      {r.xp > 0 && <em>+{r.xp} XP</em>}
+    </div>
+  </div>
+}
+
+/** The title screen's list of achievements, earned ones lit. */
+function AchievementList({ earned }) {
+  return <div className="achievement-list">
+    {ACHIEVEMENTS.map((a) => <div key={a.id} className={earned.includes(a.id) ? 'got' : ''}>
+      <Trophy size={20} /><span><b>{a.title}</b><small>{a.text}</small></span><em>+{a.xp} XP</em>
+    </div>)}
+  </div>
+}
+
 // ---------- HUD --------------------------------------------------------------
 export default function HUD({ quality, level, onQuality }) {
   const [, setTick] = useState(0)
@@ -174,6 +238,7 @@ export default function HUD({ quality, level, onQuality }) {
   const [phoneChoice, setPhoneChoice] = useState(null) // { group, up }
   const phoneNow = useRef({ group: '', up: false })
   const buzz = useRef({ board: -1, at: -1e9, banner: null })
+  const [showAchievements, setShowAchievements] = useState(false)
 
   useEffect(() => {
     const detect = (e) => { if (e.pointerType === 'touch') setTouch(true) }
@@ -281,6 +346,7 @@ export default function HUD({ quality, level, onQuality }) {
               <p>{formatMoney(g.summary.earnings)} earned · {g.summary.averageStars.toFixed(1)} ★ average</p>
               <p>Courier rating ★ {formatRating(g.summary.rating)} · {percent(payFactor(g.summary.rating))}</p>
               <p>Best delivery {formatMoney(g.summary.bestDelivery)}{g.summary.rushes > 0 && ` · ${g.summary.rushes} urgent on time`}</p>
+              {g.summary.xp > 0 && <p className="summary-xp">+{g.summary.xp} XP · level {levelOf(g.progress.xp).level}</p>}
               <button className="primary" onClick={() => { g.summary = null }}>OK</button>
             </div> : <div className="buttons">
               {g.shift ? <>
@@ -292,6 +358,21 @@ export default function HUD({ quality, level, onQuality }) {
               </>}
             </div>}
             <div className="lifetime">★ {formatRating(rating)} · {formatMoney(g.progress?.earnings || 0)} total · {g.progress?.deliveries || 0} deliveries</div>
+            {(() => {
+              const lv = levelOf(g.progress.xp)
+              const sport = g.progress.unlocked.bikes.includes('sport')
+              return <div className="title-level">
+                <div className="level-badge"><small>LV</small>{lv.level}</div>
+                <div className="title-level-main">
+                  <div className="level-track"><div className="level-fill" style={{ width: `${lv.frac * 100}%` }} /></div>
+                  <span>{lv.into} / {lv.need} XP · {sport ? 'Sport bike unlocked' : `sport bike at level ${LEVEL.sportAt}`}</span>
+                </div>
+                <button className="achievements-toggle" onClick={() => setShowAchievements((v) => !v)} aria-expanded={showAchievements}>
+                  <Trophy size={16} />{g.progress.achievements.length}/{ACHIEVEMENTS.length}
+                </button>
+              </div>
+            })()}
+            {showAchievements && <AchievementList earned={g.progress.achievements} />}
             <div className="quality" role="group" aria-label="Graphics quality">
               <span className="qlabel">Quality</span>
               {QUALITY_CHOICES.map((c) => (
@@ -318,6 +399,8 @@ export default function HUD({ quality, level, onQuality }) {
 
       {riding && (
         <>
+          <LevelBar xp={g.progress.xp} />
+          <Rewards />
           <div className="topleft">
             <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas · ★ ${formatRating(rating)}` : 'Free ride'}{!touch && ' · V camera · C look back · Esc for menu'}</div>
             {active && <div className={`order-card${shift.order.offer.rush ? ' rush' : ''}`}>
@@ -392,6 +475,11 @@ export default function HUD({ quality, level, onQuality }) {
                 ? <div className="rush-result"><Flame />Bônus urgente {formatMoney(shift.result.bonus)}</div>
                 : <div className="rush-result late">Urgente, mas atrasado · sem bônus</div>)}
               <strong>Total {formatMoney(shift.result.total)}</strong>
+              {shift.result.award && (shift.result.award.xp > 0 || shift.result.award.bonus > 0) && <div className="result-xp">
+                <b>+{shift.result.award.xp + shift.result.award.bonus} XP</b>
+                {shift.result.award.achievements.map((a) => <div key={a.id} className="result-achievement"><Trophy size={16} />{a.title}<em>+{a.xp} XP</em></div>)}
+                {shift.result.award.level > shift.result.award.levelBefore && <div className="result-level">Level {shift.result.award.level}!{shift.result.award.unlocks.includes('sport') && ' Sport bike unlocked'}</div>}
+              </div>}
               {(() => {
                 const { ratingBefore: before, rating: after } = shift.result
                 const delta = Math.round((after - before) * 100) / 100
