@@ -1,8 +1,7 @@
 // The courier's phone, bottom left, with three apps on its dock (invented
 // names): motoca, the delivery app (the order board, the order on the go and
 // the last result; offline outside a shift), Sintonia, the music app (what's
-// on, on / off and skip, the volume, and every station to pick from,
-// generated and live), and Perfil (level, totals and achievements). It comes
+// on, on / off and skip, the volume, and every live station to pick from), and Perfil (level, totals and achievements). It comes
 // up on its own when there are orders to take, buzzes (shake, vibration, a
 // banner) and opens motoca whenever a new board of orders comes in, and lies
 // down out of the way, peeking, otherwise. Tab (or tapping its top) raises
@@ -115,34 +114,29 @@ function Offline() {
 const blurAfter = (fn) => (e) => { fn(e); e.currentTarget.blur() } // so Space and the arrow keys go back to riding
 
 function NowPlaying({ info }) {
-  const playing = radio.audible && (info.type === 'gen' || info.status === 'Ao vivo')
-  return <div className={`music-now ${info.type}${playing ? ' playing' : ''}`} style={{ '--radio': info.colour || '#ff5a4a' }}>
+  const playing = radio.audible && info.status === 'Ao vivo'
+  return <div className={`music-now ${info.type}${playing ? ' playing' : ''}`} style={{ '--radio': info.colour || '#8a5cff' }}>
     <div className="music-art">
-      {info.type === 'gen' && <b>{info.freq}</b>}
-      {info.type === 'live' && <b className="live"><i />AO VIVO</b>}
-      {info.type === 'off' && <b className="off">OFF</b>}
+      {info.type === 'live' ? <b>{info.freq}</b> : <b className="off">{info.type === 'off' ? 'OFF' : 'FM'}</b>}
       <span className="radio-eq" aria-hidden="true"><i /><i /><i /><i /></span>
     </div>
     <div className="music-text">
-      {info.type === 'gen' && <><b>{info.title || info.name}</b><span>{info.artist}</span><small>{info.name} · {info.genre}</small></>}
-      {info.type === 'live' && <><b>{info.pending ? 'Rádios do Brasil' : info.name}</b><span>{info.genre}</span><small>{info.status || 'Sintonizando…'}</small></>}
+      {info.type !== 'off' && <><b>{info.name}</b><span>{info.genre}</span><small>{info.status === 'Ao vivo' ? '● Ao vivo' : info.status || 'Sintonizando…'}</small></>}
       {info.type === 'off' && <><b>Rádio desligado</b><span>Pick a station below</span></>}
     </div>
   </div>
 }
 
 function StationRow({ st, on, onPick }) {
-  const gen = st.type === 'gen'
-  return <button className={`music-station${on ? ' on' : ''}`} style={{ '--radio': gen ? st.genre.colour : '#ff5a4a' }} onClick={blurAfter(onPick)}>
-    <span className="st-freq">{gen ? st.genre.freq : <i className="st-live" />}</span>
-    <span className="st-name"><b>{gen ? st.genre.station : st.name}</b><small>{gen ? st.genre.name : st.label}</small></span>
+  return <button className={`music-station${on ? ' on' : ''}`} style={{ '--radio': st.colour }} onClick={blurAfter(onPick)}>
+    <span className="st-freq">{st.freq}</span>
+    <span className="st-name"><b>{st.name}</b><small>{st.label}</small></span>
     {on && <span className={`radio-eq${radio.audible ? ' go' : ''}`} aria-hidden="true"><i /><i /><i /><i /></span>}
   </button>
 }
 
 function Music({ touch }) {
   const info = radio.info()
-  const stations = radio.stations
   const current = radio.current.id
   const live = radio.live
   return <>
@@ -161,13 +155,11 @@ function Music({ touch }) {
       <span className="music-vol-num">{Math.round(radio.volume * 100)}</span>
     </label>
     <div className="phone-list music-list">
-      <div className="phone-title">Estações</div>
-      {stations.filter((st) => st.type === 'gen').map((st) => <StationRow key={st.id} st={st} on={st.id === current} onPick={() => radio.tuneTo(st.id)} />)}
-      <div className="phone-title">Ao vivo · rádios do Brasil</div>
+      <div className="phone-title">Rádios ao vivo · Brasil</div>
       {Array.isArray(live)
-        ? live.map((st) => <StationRow key={st.uuid} st={{ type: 'live', ...st }} on={`live:${st.uuid}` === current} onPick={() => radio.tuneTo(`live:${st.uuid}`)} />)
-        : <button className="music-find" disabled={live === 'loading'} onClick={blurAfter(() => radio.lookUpLive())}>
-          {live === 'loading' ? 'Procurando rádios…' : live === 'error' ? 'Sem conexão · tentar de novo' : 'Buscar rádios ao vivo'}
+        ? live.map((st) => <StationRow key={st.uuid} st={st} on={`live:${st.uuid}` === current} onPick={() => radio.tuneTo(`live:${st.uuid}`)} />)
+        : <button className="music-find" disabled={live !== 'error'} onClick={blurAfter(() => { radio.live = null; radio.lookUp() })}>
+          {live === 'error' ? 'Sem conexão · tentar de novo' : 'Procurando rádios…'}
         </button>}
     </div>
     {!touch && <div className="phone-hint">Q E estação · − = volume</div>}
@@ -214,7 +206,7 @@ export default function Phone({ app, onApp, shift, clock, progress, up, buzzing,
   const factor = payFactor(rating)
   const info = app === 'music' ? radio.info() : null
   const peek = app === 'motoca' ? peekLine(shift, targetDistance)
-    : app === 'music' ? (info.type === 'off' ? 'Rádio desligado' : `♪ ${info.type === 'gen' ? `${info.title || info.name} · ${info.freq}` : info.name}`)
+    : app === 'music' ? (info.type === 'off' ? 'Rádio desligado' : `♪ ${info.freq ? `${info.freq} · ` : ''}${info.name}`)
     : `Level ${levelOf(progress.xp).level} · ${progress.achievements.length}/${ACHIEVEMENTS.length} conquistas`
   return <div className={`phone app-${app}${up ? ' up' : ''}${buzzing ? ' buzz' : ''}`}>
     <div className="phone-screen">
@@ -223,7 +215,7 @@ export default function Phone({ app, onApp, shift, clock, progress, up, buzzing,
         <div className="phone-app">
           {app === 'motoca' && <><span className="phone-logo"><i />motoca</span>
             {shift ? <span className={`board-rating ${factor > 1 ? 'up' : factor < 1 ? 'down' : ''}`}>★ {formatRating(rating)} · {percent(factor)}</span> : <span className="board-rating">offline</span>}</>}
-          {app === 'music' && <><span className="phone-logo"><AppIcon app="music" />sintonia</span><span className="board-rating">{info.type === 'gen' ? `${info.freq} FM` : info.type === 'live' ? 'ao vivo' : 'off'}</span></>}
+          {app === 'music' && <><span className="phone-logo"><AppIcon app="music" />sintonia</span><span className="board-rating">{info.type === 'live' ? `${info.freq} FM` : info.type === 'off' ? 'off' : 'ao vivo'}</span></>}
           {app === 'profile' && <><span className="phone-logo"><AppIcon app="profile" />perfil</span><span className="board-rating">LV {levelOf(progress.xp).level}</span></>}
         </div>
         {!up && <div className="phone-peek">{peek}<span>{touch ? '▲' : 'Tab ▲'}</span></div>}
