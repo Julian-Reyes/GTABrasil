@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { SUN_DIR, SUN_COLOR } from './env.js'
-import { addSolid, resetSolids } from './collide.js'
+import { addSolid, resetSolids, groundAt } from './collide.js'
 import { makeInstanced } from './instancing.js'
 import { planCity, planDetails, BUILD_HALF, districtAt } from './buildings.js'
 import { buildingMeshes } from './buildingMeshes.js'
@@ -12,6 +12,9 @@ import { planStreets, CELL } from './streets.js'
 import { planCoast } from './coast.js'
 import { planSpots } from '../delivery/spots.js'
 import { setDeliveryWorld } from '../delivery/deliveryWorld.js'
+import { buildTrafficNet } from '../traffic/trafficNet.js'
+import { Traffic } from '../traffic/traffic.js'
+import { setTraffic } from '../traffic/trafficWorld.js'
 import { coastMeshes, coastStreamed } from './coastMeshes.js'
 import { planParks } from './parks.js'
 import { parkMeshes } from './parkMeshes.js'
@@ -166,6 +169,10 @@ function buildCity() {
   const spots = planSpots({ details, streets, districtAt, solids: [...props.solids, ...coast.solids] })
   setDeliveryWorld({ ...spots, streets })
   if (import.meta.env.DEV) console.info(`Delivery spots: ${spots.pickups.length} pickups, ${spots.dropoffs.length} drop-offs`)
+  // the moving traffic, on the same streets and the avenue, stopping at the same lights
+  const traffic = new Traffic(buildTrafficNet(streets, coast), { seed: 11, ground: (x, z) => groundAt(x, z) })
+  setTraffic(traffic)
+  if (import.meta.env.DEV) window.__traffic = traffic
   // the avenue's traffic lights stream and run with the streets'
   for (const k of ['lightPoles', 'arms', 'heads', 'signs']) if (props[k]) props[k].push(...coast.signals[k])
   return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast)], props, beach: coastStreamed(coast), coast }

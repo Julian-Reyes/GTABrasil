@@ -570,6 +570,9 @@ function planSpan(plan, si, rnd) {
  * the promenade has a gap); and where it has one, for the eastbound ocean
  * lanes a pole by the bike lane before the zebra and one on the promenade.
  */
+/** Where the signals at the cross street reaching the avenue at t are in their cycle (0..1); the traffic reads it too. */
+export const openingOffset = (t) => Math.abs((Math.sin(t * 12.9898) * 43758.5453) % 1)
+
 function planSignals(plan, si, kioskT) {
   const s = plan.spans[si]
   const out = plan.signals
@@ -580,8 +583,7 @@ function planSignals(plan, si, kioskT) {
     return { x: P.x, z: P.z, y: n < N.end ? deckHeight(si, t, n, plan) : heightAt(P.x, P.z) }
   }
   for (const o of s.openings) {
-    const offset = (Math.sin(o.t * 12.9898) * 43758.5453) % 1
-    const off = Math.abs(offset)
+    const off = openingOffset(o.t)
     const gap = inRange(s.gaps, o.t)
     // westbound city lanes, coming from +t: the near (east) corner of the mouth
     let p = place(o.t + o.half + 0.6, N.sidewalk + 0.6)

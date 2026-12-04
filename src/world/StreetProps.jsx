@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { game } from '../game.js'
 import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from './propParts.js'
 import CarField from './cars/CarField.jsx'
-import { signKinds, signalClock } from './streetSignMeshes.js'
+import { signKinds } from './streetSignMeshes.js'
 
 // Draws the sidewalk props planned in streetProps.js, streamed: the whole
 // city's worth (tens of thousands of chairs, crates and bikes) would be
@@ -56,7 +56,7 @@ function boardGeo() {
   return mergeGeometries(parts)
 }
 /** A small commuter motorbike facing +z at full size (the instances scale it to the rider's bike). */
-function motoGeo() {
+export function motoGeo() {
   const parts = []
   for (const z of [0.66, -0.64]) {
     parts.push(part(cyl(0.3, 0.1, 10), 0x141414, 0, { y: 0.3, z, rz: Math.PI / 2 }))
@@ -194,7 +194,6 @@ export default function StreetProps({ props }) {
       ...signKinds(props, props.streets),
     ]
   }, [props])
-  useFrame(({ clock }) => (signalClock.value = clock.elapsedTime))
   return (
     <>
       <StreamedProps kinds={kinds} />
