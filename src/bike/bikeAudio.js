@@ -82,6 +82,8 @@ export class BikeAudio {
     this.level = 1
     this.spec = ENGINE
     this.cylinders = 1
+    /** Called on every phone buzz and order chime (the radio ducks under them). */
+    this.onCue = null
   }
 
   /** Sound like this bike (bikes.js): its rev range, and a single's thump or a four's howl. */
@@ -319,6 +321,7 @@ export class BikeAudio {
   buzz() {
     const g = this.graph
     if (!g || g.context.state !== 'running' || this.level <= 0) return
+    this.onCue?.(2.2)
     const ctx = g.context, now = ctx.currentTime
     for (const t of [0, 0.42]) {
       const start = now + t
@@ -363,6 +366,7 @@ export class BikeAudio {
     const g = this.graph
     if (!g || g.context.state !== 'running' || this.level <= 0) return
     if (kind === 'offers') { this.buzz(); return }
+    this.onCue?.(kind === 'levelup' ? 2.2 : 1.2)
     // achievements sparkle up an arpeggio; a level-up climbs a full fanfare
     const notes = kind === 'pickup' ? [523, 784] : kind === 'delivery' ? [523, 659, 988] : kind === 'rush' ? [988, 988, 988]
       : kind === 'achievement' ? [784, 988, 1175, 1568] : kind === 'levelup' ? [523, 659, 784, 1047, 1319, 1568] : [160, 115]

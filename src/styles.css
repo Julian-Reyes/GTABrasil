@@ -493,3 +493,37 @@ kbd {
 .touch-ui .select-card { bottom: max(10px, env(safe-area-inset-bottom)); padding: 12px 14px; }
 .touch-ui .select-card p { display: none; }
 .touch-ui .select-name b { font-size: 20px; }
+
+/* ---- bike radio ---- */
+.radio { position: absolute; right: 16px; bottom: 20px; width: 272px; padding: 9px 12px; border-radius: 12px;
+  background: rgba(12, 22, 40, 0.62); border: 1px solid rgba(255, 255, 255, 0.14); backdrop-filter: blur(8px); text-shadow: none;
+  font-size: 12px; transition: background .2s; }
+.radio.open { background: rgba(12, 22, 40, 0.8); }
+.radio-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.radio-freq { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-weight: 700; font-size: 13px; color: var(--radio);
+  font-variant-numeric: tabular-nums; flex: none; }
+.radio-freq.live { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #ff5a4a; }
+.radio-freq.live i { width: 7px; height: 7px; border-radius: 50%; background: #ff5a4a; box-shadow: 0 0 8px #ff5a4a; }
+.radio.playing .radio-freq.live i { animation: live-pulse 1.4s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: .35; } }
+.radio-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.radio.off .radio-name { opacity: .6; font-weight: 600; }
+.radio-keys { display: flex; gap: 3px; flex: none; opacity: .75; }
+.radio-keys kbd { padding: 0 5px; font-size: 10px; line-height: 16px; }
+.radio-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; flex: none; opacity: 0; transition: opacity .3s; }
+.radio-eq i { width: 3px; height: 30%; background: var(--radio); border-radius: 1px; }
+.radio.playing .radio-eq { opacity: .9; }
+.radio.playing .radio-eq i { animation: radio-eq .9s ease-in-out infinite alternate; }
+.radio.playing .radio-eq i:nth-child(2) { animation-duration: .62s; animation-delay: -.3s; }
+.radio.playing .radio-eq i:nth-child(3) { animation-duration: .78s; animation-delay: -.5s; }
+.radio.playing .radio-eq i:nth-child(4) { animation-duration: .55s; animation-delay: -.1s; }
+@keyframes radio-eq { from { height: 20%; } to { height: 100%; } }
+.radio-more { display: grid; gap: 1px; margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.12);
+  animation: radio-open .25s ease-out; }
+.radio-more b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radio-more span { font-size: 11px; opacity: .72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes radio-open { from { opacity: 0; transform: translateY(4px); } }
+.radio-turn { flex: none; min-height: 32px; min-width: 36px; padding: 0 8px; font-size: 20px; line-height: 1; touch-action: manipulation; }
+.radio-volume input[type=range] { width: 150px; accent-color: #ffcf3a; }
+.touch-ui .radio { right: auto; bottom: auto; left: 50%; transform: translateX(-50%); top: calc(max(12px, env(safe-area-inset-top)) + 44px);
+  width: min(300px, 46vw); padding: 5px 6px 5px 10px; }

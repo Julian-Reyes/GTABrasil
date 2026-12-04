@@ -4,6 +4,7 @@ import { game, keys, SPAWN, saveShiftResult } from './game.js'
 import { touchInput } from './input.js'
 import { Rider } from './bike/rider.js'
 import { ChaseCamera } from './bike/chaseCamera.js'
+import { radio } from './radio/radio.js'
 import { bikeAudio } from './bike/bikeAudio.js'
 import { isPaved } from './world/collide.js'
 import { landmarkAt } from './world/terrain.js'
@@ -82,6 +83,7 @@ export default function Bike() {
     if (game.phase !== 'riding') {
       rider.object.visible = false
       bikeAudio.setLevel(0)
+      radio.update()
       s.wasTitle = true
       if (game.phase !== 'title') return // the selection screen's showcase has the camera
       const t = state.clock.elapsedTime * 0.04
@@ -121,6 +123,7 @@ export default function Bike() {
     }
     rider.object.visible = true
     bikeAudio.setLevel(game.muted ? 0 : 1)
+    radio.update()
 
     readInput(s.input)
     s.acc += dt
