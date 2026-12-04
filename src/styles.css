@@ -527,3 +527,85 @@ kbd {
 .radio-volume input[type=range] { width: 150px; accent-color: #ffcf3a; }
 .touch-ui .radio { right: auto; bottom: auto; left: 50%; transform: translateX(-50%); top: calc(max(12px, env(safe-area-inset-top)) + 44px);
   width: min(300px, 46vw); padding: 5px 6px 5px 10px; }
+
+/* ---- phone apps: the dock, Sintonia (music), Perfil, motoca offline ---- */
+.phone.app-music .phone-top { background: linear-gradient(180deg, #8a5cff, #5d34e0); }
+.phone.app-profile .phone-top { background: linear-gradient(180deg, #2c8a66, #1d6b4f); }
+.phone-logo .app-icon { width: 20px; height: 20px; border-radius: 6px; }
+.phone-dock { display: flex; align-items: center; gap: 4px; padding: 6px 8px 10px; border-top: 1px solid rgba(255,255,255,.08); background: rgba(0,0,0,.25); }
+.phone-dock button { all: unset; cursor: pointer; flex: 1; display: grid; justify-items: center; gap: 3px; padding: 4px 0; border-radius: 10px;
+  font-size: 10px; font-weight: 800; color: rgba(255,255,255,.6); }
+.phone-dock button.on { color: #fff; background: rgba(255,255,255,.09); }
+.phone-dock button:focus-visible { outline: 2px solid #fff; }
+.phone-dock em { flex: none; font-style: normal; font-size: 9px; font-weight: 800; color: rgba(255,255,255,.4); writing-mode: vertical-rl; transform: rotate(180deg); }
+.app-icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-content: center; flex: none; }
+.app-icon.motoca { background: linear-gradient(180deg, #ff7a1a, #f05a12); }
+.app-icon.motoca i { width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: inset -4px -2px 0 #ffd23a; }
+.app-icon.music { background: linear-gradient(180deg, #8a5cff, #5d34e0); }
+.app-icon.music svg { width: 18px; height: 18px; }
+.phone-top .app-icon { background: rgba(255,255,255,.22); }
+.phone-top .app-icon.music svg { width: 15px; height: 15px; }
+.app-icon.profile { background: linear-gradient(180deg, #2c8a66, #1d6b4f); }
+.phone-dock button:not(.on) .app-icon { filter: saturate(.6) brightness(.85); }
+
+.phone-offline { margin: auto 0; display: grid; justify-items: center; gap: 8px; text-align: center; padding: 0 10px; }
+.phone-offline b { font-size: 17px; }
+.phone-offline span:last-child { font-size: 12px; opacity: .7; line-height: 1.4; }
+.phone-logo.big { font-size: 26px; color: #ff7a1a; } .phone-logo.big i { width: 22px; height: 22px; background: #ff7a1a; box-shadow: inset -6px -3px 0 #ffd23a; }
+
+.music-now { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 14px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--radio) 30%, #1b1e25), rgba(255,255,255,.04)); }
+.music-art { flex: none; width: 64px; height: 64px; border-radius: 12px; display: grid; place-content: center; justify-items: center; gap: 4px;
+  background: #0d0f14; border: 1px solid rgba(255,255,255,.1); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.music-art b { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: 15px; color: var(--radio); font-variant-numeric: tabular-nums; }
+.music-art b.live { display: inline-flex; align-items: center; gap: 4px; font-size: 9px; letter-spacing: .08em; color: #ff5a4a; }
+.music-art b.live i { width: 6px; height: 6px; border-radius: 50%; background: #ff5a4a; }
+.music-art b.off { font-size: 12px; color: rgba(255,255,255,.4); }
+.music-now.playing .radio-eq { opacity: .9; }
+.music-now.playing .radio-eq i, .music-station .radio-eq.go i { animation: radio-eq .9s ease-in-out infinite alternate; }
+.music-now.playing .radio-eq i:nth-child(2), .music-station .radio-eq.go i:nth-child(2) { animation-duration: .62s; animation-delay: -.3s; }
+.music-now.playing .radio-eq i:nth-child(3), .music-station .radio-eq.go i:nth-child(3) { animation-duration: .78s; animation-delay: -.5s; }
+.music-now.playing .radio-eq i:nth-child(4), .music-station .radio-eq.go i:nth-child(4) { animation-duration: .55s; animation-delay: -.1s; }
+.music-text { display: grid; gap: 1px; min-width: 0; }
+.music-text b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-text span { font-size: 12px; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-text small { font-size: 10px; opacity: .55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-controls { display: flex; justify-content: center; align-items: center; gap: 14px; }
+.music-controls button { all: unset; cursor: pointer; width: 36px; height: 36px; display: grid; place-content: center; border-radius: 50%;
+  font-size: 15px; color: #fff; background: rgba(255,255,255,.08); }
+.music-controls button:hover { background: rgba(255,255,255,.15); }
+.music-controls .music-power { width: 44px; height: 44px; font-size: 16px; background: #fff; color: #5d34e0; }
+.music-controls .music-power.on { background: #8a5cff; color: #fff; }
+.music-volume { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 0 4px; }
+.music-volume input { flex: 1; accent-color: #8a5cff; }
+.music-vol-num { width: 24px; text-align: right; font-size: 11px; font-weight: 800; opacity: .7; font-variant-numeric: tabular-nums; }
+.music-list { gap: 4px; }
+.music-list .phone-title { margin: 6px 2px 2px; color: #b9a3ff; }
+.music-station { all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 10px; background: rgba(255,255,255,.05); }
+.music-station:hover { background: rgba(255,255,255,.1); }
+.music-station.on { background: color-mix(in srgb, var(--radio) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--radio) 60%, transparent); }
+.music-station .st-freq { flex: none; width: 42px; font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: 12px; font-weight: 700; color: var(--radio); display: grid; place-content: center; }
+.music-station .st-live { width: 8px; height: 8px; border-radius: 50%; background: #ff5a4a; box-shadow: 0 0 6px #ff5a4a; }
+.music-station .st-name { flex: 1; display: grid; min-width: 0; }
+.music-station .st-name b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-station .st-name small { font-size: 10px; opacity: .6; }
+.music-station .radio-eq { opacity: .9; }
+.music-find { padding: 9px; font-size: 12px; font-weight: 800; border-radius: 10px; color: #ffb3a8; background: rgba(255, 90, 74, .12); }
+.music-find:disabled { opacity: .6; cursor: default; }
+
+.profile-card { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.06); }
+.profile-card > div { flex: 1; display: grid; gap: 5px; }
+.profile-card b { font-size: 16px; }
+.profile-card span { font-size: 11px; opacity: .65; }
+.level-badge.big { width: 48px; height: 48px; font-size: 20px; }
+.profile-xp { height: 7px; border-radius: 4px; background: rgba(255,255,255,.15); overflow: hidden; }
+.profile-xp div { height: 100%; background: #f7c600; border-radius: 4px; }
+.phone .achievement-list { margin: 0; max-height: none; }
+.phone .phone-facts .trophy { vertical-align: -2px; }
+.phone .achievement-list { grid-template-columns: 1fr; overflow: visible; }
+.phone .achievement-list em { font-size: 10px; }
+.radio-volume-row { display: flex; align-items: center; gap: 8px; animation: none; }
+.radio-volume-row span { font-size: 11px; opacity: .7; }
+.radio-volume-row b { width: 24px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.radio-vol { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.18); overflow: hidden; }
+.radio-vol div { height: 100%; background: var(--radio); border-radius: 3px; }

@@ -44,6 +44,8 @@ export class Radio {
     this.idle = true
     this.duckUntil = 0
     this.lastDir = 1
+    this.lastOn = saved.station !== 'off' ? saved.station : 'samba'
+    this.volumeAt = -1e9
     this.syncDial()
     bikeAudio.onCue = (seconds) => this.duck(seconds)
   }
@@ -68,8 +70,26 @@ export class Radio {
   }
 
   setVolume(v) {
-    this.volume = Math.min(1, Math.max(0, v))
+    this.volume = Math.round(Math.min(1, Math.max(0, v)) * 100) / 100
+    this.volumeAt = performance.now()
     this.save()
+  }
+
+  /** Tune straight to a station on the dial by its id (the music app's list). */
+  tuneTo(id) {
+    const i = this.stations.findIndex((s) => s.id === id)
+    if (i < 0 || i === this.dial) return
+    this.lastDir = i > this.dial ? 1 : -1
+    this.dial = i
+    this.wanted = id
+    this.save()
+    this.tune()
+  }
+
+  /** Off, or back on to the last station played. */
+  toggle() {
+    if (this.current.type === 'off') this.tuneTo(this.stations.some((s) => s.id === this.lastOn) ? this.lastOn : 'samba')
+    else this.tuneTo('off')
   }
 
   attach(ctx) {
@@ -114,6 +134,7 @@ export class Radio {
 
   /** Stop what's playing and start the station on the dial. */
   tune() {
+    if (this.current.type !== 'off') this.lastOn = this.current.id
     this.player = null
     this.song = null
     this.kit?.clear()
