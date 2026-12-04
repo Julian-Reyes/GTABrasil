@@ -1,9 +1,9 @@
 import { radio } from '../radio/radio.js'
 
-// The bike radio's display, bottom right: the station on the dial, opening up
-// for a few seconds when it changes or a new song starts to show the song and
-// artist (or, live, the style and whether it has connected). Read from the
-// radio on the HUD's tick, like the rest of the HUD.
+// The bike radio's display, bottom right: the frequency and the station on
+// the dial, opening up for a few seconds when it changes (the station's
+// style and whether it has connected), and showing the volume when that
+// changes. Read from the radio on the HUD's tick, like the rest of the HUD.
 
 const OPEN_MS = 6000
 
@@ -11,12 +11,11 @@ export default function RadioDisplay({ touch, onTurn }) {
   const info = radio.info()
   const volume = performance.now() - radio.volumeAt < 1600
   const open = performance.now() - radio.changedAt < OPEN_MS || info.status === 'Sem sinal' || volume
-  const playing = radio.audible && (info.type === 'gen' || info.status === 'Ao vivo')
+  const playing = radio.audible && info.status === 'Ao vivo'
   return (
-    <div className={`radio ${info.type}${open ? ' open' : ''}${playing ? ' playing' : ''}`} style={{ '--radio': info.colour || '#ff5a4a' }}>
+    <div className={`radio ${info.type}${open ? ' open' : ''}${playing ? ' playing' : ''}`} style={{ '--radio': info.colour || '#ffcf3a' }}>
       <div className="radio-row">
-        {info.type === 'gen' && <span className="radio-freq">{info.freq}</span>}
-        {info.type === 'live' && <span className="radio-freq live"><i />Ao vivo</span>}
+        {info.type === 'live' && <span className="radio-freq">{info.freq}</span>}
         <span className="radio-name">{info.name}</span>
         <span className="radio-eq" aria-hidden="true"><i /><i /><i /><i /></span>
         {touch
@@ -27,9 +26,8 @@ export default function RadioDisplay({ touch, onTurn }) {
         <span>Volume</span><div className="radio-vol"><div style={{ width: `${radio.volume * 100}%` }} /></div><b>{Math.round(radio.volume * 100)}</b>
       </div>}
       {open && !volume && <div className="radio-more">
-        {info.type === 'gen' && <><b>{info.title}</b><span>{info.artist}</span></>}
-        {info.type === 'live' && <><b>{info.pending ? 'Real stations, live' : info.name}</b>
-          <span>{info.genre} · {info.status || 'Sintonizando…'}{info.status === 'Sem sinal' && (touch ? ' · › next station' : ' · E next station')}</span></>}
+        {info.type !== 'off' && <><b>{info.genre}</b>
+          <span>{info.status || 'Sintonizando…'}{info.status === 'Sem sinal' && (touch ? ' · › next station' : ' · E next station')}</span></>}
         {info.type === 'off' && <span>{touch ? '› to switch on' : 'E to switch on'}</span>}
       </div>}
     </div>
