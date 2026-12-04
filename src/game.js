@@ -4,6 +4,7 @@ import { resetTouchInput } from './input.js'
 import { CAMERA_VIEWS } from './bike/chaseCamera.js'
 import { createShift, summarizeShift } from './delivery/delivery.js'
 import { loadProgress, saveProgress, syncProgress } from './delivery/progress.js'
+import { awardResult } from './delivery/levels.js'
 
 // Spawn: in the ocean-side lanes of Vieira Souto in Ipanema, riding east along
 // the beach toward Arpoador.
@@ -28,6 +29,8 @@ export const game = {
   progress: loadProgress(),
   savedShift: { earnings: 0, deliveries: 0, failed: 0 },
   lastShiftEventId: 0,
+  rewards: [], // banners for the HUD: { kind: 'achievement' | 'level' | 'unlock', title, text, xp, at }
+  rewardId: 0,
   pos: new THREE.Vector3(SPAWN.x, 0, SPAWN.z),
   heading: SPAWN.heading,
   speed: 0, // m/s along the heading, negative while backing up
@@ -81,7 +84,7 @@ export function endShift() {
   syncProgress(game.progress, game.shift, game.savedShift)
   game.progress.shifts++
   saveProgress(game.progress)
-  game.summary = summarizeShift(game.shift)
+  game.summary = { ...summarizeShift(game.shift), xp: game.shift.xp || 0 }
   game.shift = null
   game.mode = 'free'
   game.phase = 'title'
@@ -91,7 +94,20 @@ export function endShift() {
 export function saveShiftResult() {
   if (!game.shift) return
   syncProgress(game.progress, game.shift, game.savedShift)
+  // a finished order counts toward the courier's level, once
+  const result = game.shift.result
+  if (result && !result.award) {
+    const award = result.award = awardResult(game.progress, result, game.shift)
+    game.shift.xp = (game.shift.xp || 0) + award.xp + award.bonus
+    for (const a of award.achievements) reward('achievement', a.title, a.text, a.xp)
+    if (award.level > award.levelBefore) reward('level', `Level ${award.level}`, 'Level up!', 0)
+    if (award.unlocks.includes('sport')) reward('unlock', 'Sport bike unlocked', 'A faster bike, yours from level 5', 0)
+  }
   saveProgress(game.progress)
+}
+
+function reward(kind, title, text, xp) {
+  game.rewards.push({ id: ++game.rewardId, kind, title, text, xp, at: performance.now() })
 }
 
 export function cycleView() {

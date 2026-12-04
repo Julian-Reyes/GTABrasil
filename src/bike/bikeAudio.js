@@ -346,20 +346,23 @@ export class BikeAudio {
     const g = this.graph
     if (!g || g.context.state !== 'running' || this.level <= 0) return
     if (kind === 'offers') { this.buzz(); return }
-    const notes = kind === 'pickup' ? [523, 784] : kind === 'delivery' ? [523, 659, 988] : kind === 'rush' ? [988, 988, 988] : [160, 115]
-    const now = g.context.currentTime
+    // achievements sparkle up an arpeggio; a level-up climbs a full fanfare
+    const notes = kind === 'pickup' ? [523, 784] : kind === 'delivery' ? [523, 659, 988] : kind === 'rush' ? [988, 988, 988]
+      : kind === 'achievement' ? [784, 988, 1175, 1568] : kind === 'levelup' ? [523, 659, 784, 1047, 1319, 1568] : [160, 115]
+    const now = g.context.currentTime + (kind === 'achievement' || kind === 'levelup' ? 0.45 : 0) // after the delivery's own chime
     for (let i = 0; i < notes.length; i++) {
-      const start = now + i * (kind === 'delivery' ? 0.11 : kind === 'rush' ? 0.09 : 0.13)
+      const start = now + i * (kind === 'delivery' ? 0.11 : kind === 'rush' ? 0.09 : kind === 'achievement' || kind === 'levelup' ? 0.08 : 0.13)
       const oscillator = g.context.createOscillator()
       oscillator.type = kind === 'fail' || kind === 'hit' || kind === 'late' ? 'triangle' : kind === 'rush' ? 'square' : 'sine'
       oscillator.frequency.value = notes[i]
       const gain = g.context.createGain()
       gain.gain.setValueAtTime(0.001, start)
       gain.gain.linearRampToValueAtTime(kind === 'hit' ? 0.07 : kind === 'rush' ? 0.05 : 0.13, start + 0.018)
-      gain.gain.exponentialRampToValueAtTime(0.001, start + (kind === 'rush' ? 0.07 : 0.22))
+      const tail = kind === 'rush' ? 0.07 : kind === 'levelup' && i === notes.length - 1 ? 0.7 : 0.22
+      gain.gain.exponentialRampToValueAtTime(0.001, start + tail)
       oscillator.connect(gain).connect(g.master)
       oscillator.start(start)
-      oscillator.stop(start + 0.23)
+      oscillator.stop(start + tail + 0.01)
     }
   }
 }
