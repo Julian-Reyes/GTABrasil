@@ -8,8 +8,9 @@
 // lamps and mosaic walkways, two lanes running west (city side), and the city
 // sidewalk in front of the buildings. Each band is its own surface at its own
 // height with granite kerbs between, so the steps are real: the rider bumps up
-// kerbs, and the sand lies too far below the calçadão to ride straight up
-// except at the sand ramps by the kiosks and lifeguard posts.
+// kerbs, and the calçadão stands above the sand behind a flight of granite
+// steps all along the beach (low enough to ride up and down, bumping over each),
+// broken by the sand ramps by the kiosks and lifeguard posts and the decks.
 //
 // Only where the coast is flat: the avenues end where the hills come down to
 // the water (Arpoador, Leme, Dois Irmãos), as the real ones do.
@@ -40,6 +41,12 @@ export const N = {
 export const LEVEL = { calcadao: 0.3, bike: 0.15, road: 0, median: 0.25, sidewalk: 0.15 }
 export const KERB = 0.18 // width of a kerb stone
 export const SEA_EDGE = 0.4 // the granite band along the calçadão's edge
+/**
+ * The steps down from the calçadão to the sand, seaward of its edge: `treads`
+ * treads over `width` metres, every riser a share of the drop (so never more
+ * than about 0.2 m, which the bike rides over; see collide.js STEP_UP).
+ */
+export const STAIRS = { width: 1.2, treads: 3 }
 export const LANE = 3.5
 export const GUTTER = 0.2
 /** The planting strip down the middle of the central promenade. */
@@ -97,7 +104,7 @@ let active = null // set by planCoast(); the collision queries read it
  */
 export function planCoast(streets) {
   const rnd = mulberry32(2024)
-  const plan = { spans: SPANS.map(() => ({ openings: [], gaps: [], ramps: [] })), props: emptyProps(), decals: [], solids: [] }
+  const plan = { spans: SPANS.map(() => ({ openings: [], gaps: [], ramps: [], noStairs: [] })), props: emptyProps(), decals: [], solids: [] }
   // traffic lights and signs, drawn with the streets' own (streetSignMeshes.js)
   plan.signals = { lightPoles: [], arms: [], heads: [], signs: [], solids: plan.solids }
   findOpenings(plan, streets)
@@ -144,6 +151,20 @@ function findOpenings(plan, streets) {
   }
 }
 
+/** Overlapping { t, half } ranges joined into one, in order along the shore. */
+function mergeRanges(list) {
+  const out = []
+  for (const r of [...list].sort((a, b) => a.t - b.t)) {
+    const last = out.at(-1)
+    if (last && r.t - r.half <= last.t + last.half) {
+      const a = last.t - last.half, b = Math.max(last.t + last.half, r.t + r.half)
+      last.t = (a + b) / 2
+      last.half = (b - a) / 2
+    } else out.push({ ...r })
+  }
+  return out
+}
+
 const inRange = (list, t) => {
   for (const o of list) if (Math.abs(t - o.t) <= o.half) return o
   return null
@@ -162,6 +183,26 @@ export function deckHeight(si, t, n, plan = active) {
   // a cross street's mouth ramps gently up to the street behind
   if (plan && inRange(plan.spans[si].openings, t)) return y0 + (LEVEL.sidewalk * (Math.min(n, N.end) - N.sidewalk)) / (N.end - N.sidewalk)
   return y0 + LEVEL.sidewalk
+}
+
+const SP = {}
+/** Where the steps start, seaward of the calçadão. */
+export const STAIRS_FOOT = N.calcadao - STAIRS.width
+/** Whether there are steps down to the sand at t (else a ramp or a kiosk deck). */
+export function hasStairs(si, t, plan = active) {
+  return !!plan && !inRange(plan.spans[si].noStairs, t)
+}
+/** Height of tread j (0 nearest the sea) at t: the drop from the calçadão to the sand at the foot, in equal risers. */
+export function treadHeight(si, t, j, plan = active) {
+  const top = roadLevel(si, t) + LEVEL.calcadao
+  coastPoint(t, STAIRS_FOOT, SP)
+  const foot = Math.min(top - 0.2, beachHeight(si, t, STAIRS_FOOT, SP.x, SP.z, plan))
+  return foot + ((top - foot) * (j + 1)) / (STAIRS.treads + 1)
+}
+/** The steps' surface at (t, n), n between the foot and the calçadão. */
+function stairsHeight(si, t, n, plan = active) {
+  const j = Math.min(STAIRS.treads - 1, Math.floor(((n - STAIRS_FOOT) / STAIRS.width) * STAIRS.treads))
+  return treadHeight(si, t, j, plan)
 }
 
 // value noise for the sand, from an integer hash
@@ -200,7 +241,7 @@ export function beachHeight(si, t, n, x, z, plan = active) {
   return h
 }
 
-const Q = {}, AX = {}, SP = {}
+const Q = {}, AX = {}
 const sandAt = (si, t, n) => {
   coastPoint(t, n, SP)
   return beachHeight(si, t, n, SP.x, SP.z)
@@ -215,12 +256,12 @@ export function coastGround(x, z, out) {
   if (!Q.ok || Q.n < N.sea || Q.n > N.end) return NaN
   const si = spanAt(Q.t)
   if (si < 0) return NaN
-  if (Q.n >= N.calcadao) {
+  if (Q.n >= N.calcadao || (Q.n >= STAIRS_FOOT && hasStairs(si, Q.t))) {
     out.sand = false
     out.nx = 0
     out.ny = 1
     out.nz = 0
-    return deckHeight(si, Q.t, Q.n)
+    return Q.n >= N.calcadao ? deckHeight(si, Q.t, Q.n) : stairsHeight(si, Q.t, Q.n)
   }
   out.sand = true
   const t = Q.t, n = Q.n
@@ -243,7 +284,7 @@ export function coastKindAt(x, z) {
   toCoast(x, z, Q)
   if (!Q.ok || Q.n < N.sea || Q.n > N.end || spanAt(Q.t) < 0) return ''
   const n = Q.n
-  if (n < N.calcadao) return 'sand'
+  if (n < STAIRS_FOOT || (n < N.calcadao && !hasStairs(spanAt(Q.t), Q.t))) return 'sand'
   if (n < N.bike) return 'calcadao'
   if (n < N.oceanRoad) return 'bike'
   if (n < N.median || (n >= N.cityRoad && n < N.sidewalk)) return 'road'
@@ -339,6 +380,8 @@ function planSpan(plan, si, rnd) {
   for (const t of kioskT) s.ramps.push({ t: t + KIOSK.deckHalf + 3.4, half: 2.6 }) // just past the kiosk's deck
   for (const t of postoT) s.ramps.push({ t, half: 2.6 })
   s.ramps.sort((a, b) => a.t - b.t)
+  // steps everywhere else along the calçadão's edge: not at the ramps, nor under the kiosks' decks
+  s.noStairs = mergeRanges([...s.ramps, ...kioskT.map((t) => ({ t, half: KIOSK.deckHalf + 1 }))])
 
   // ---- the lifeguard towers (postos), out on the dry sand, facing the sea
   postoT.forEach((t, k) => {

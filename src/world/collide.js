@@ -265,7 +265,7 @@ function tryMove(x, y, z, tx, tz) {
   if (P.hit && overlapsWall(y)) return false
   if (Math.abs(P.x) > LIMIT || Math.abs(P.z) > LIMIT) return false
   if (h < WATER_EDGE || h > y + CATCH) return false
-  // the seafront's steps are walls when they're taller than a kerb (the calçadão above the sand)
+  // the seafront's steps are walls when they're taller than a kerb (the calçadão above the sand where there are no steps)
   if (onCoast && !onSand && h > y + STEP_UP) return false
   const mx = P.x - x, mz = P.z - z
   const dist = Math.hypot(mx, mz)
