@@ -27,6 +27,19 @@ export const SIGN = { straight: 0, left: 1, right: 2, straightLeft: 3, straightR
 /** The signal cycle, seconds: each group has green, then amber, then red while the other goes. */
 export const SIGNAL = { period: 40, green: 17, amber: 3 }
 
+/**
+ * What a signal shows at clock time t: 'green', 'amber' or 'red'. Group 0 is
+ * the north–south approaches (and the seafront avenue), group 1 east–west (and
+ * the cross streets coming down to the avenue); the same sums as the lamps'
+ * shader in streetSignMeshes.js.
+ */
+export function signalState(group, offset, t) {
+  const P = SIGNAL.period
+  let cyc = ((t + offset * P) % P + P) % P
+  if (group > 0.5) cyc = (cyc + P / 2) % P
+  return cyc < SIGNAL.green ? 'green' : cyc < SIGNAL.green + SIGNAL.amber ? 'amber' : 'red'
+}
+
 // ---- street names ----------------------------------------------------------------
 // Invented, the kind Rio's streets have: trees and flowers, the sea, birds,
 // music. One per grid line; main streets and avenues are Avenidas.
@@ -61,6 +74,8 @@ export function streetNames(streets) {
 /** Index of a street's plaque on the plaque atlas: north–south lines first, then east–west. */
 export const plaqueIndex = (axis, index, streets) => (axis === 'ns' ? index : streets.ns.length + index)
 
+/** Where junction (c, r) is in the signal cycle, 0..1 of SIGNAL.period (the traffic reads it too). */
+export const junctionOffset = (a, b) => hash(a, b)
 const hash = (a, b) => {
   const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453
   return s - Math.floor(s)

@@ -9,6 +9,7 @@ import { isPaved } from './world/collide.js'
 import { landmarkAt } from './world/terrain.js'
 import { stepShift, currentTarget, acceptOffer, penalizeRespawn } from './delivery/delivery.js'
 import { deliveryWorld } from './delivery/deliveryWorld.js'
+import { currentTraffic, syncMovers } from './traffic/trafficWorld.js'
 
 // The player's motorcycle: reads input, runs the rider at a fixed 60 Hz step
 // with interpolated rendering (as delivery-game does), drives the chase camera
@@ -117,7 +118,14 @@ export default function Bike() {
 
     readInput(s.input)
     s.acc += dt
+    const traffic = currentTraffic()
     while (s.acc >= STEP) {
+      // the traffic first, so the rider collides with where the cars are this step
+      if (traffic) {
+        traffic.step(STEP, rider)
+        syncMovers(traffic, rider.x, rider.z)
+        for (const h of traffic.horns) bikeAudio.horn(Math.hypot(h.x - rider.x, h.z - rider.z), h.bike)
+      }
       rider.step(STEP, s.input)
       if (game.mode === 'shift' && game.shift) {
         stepShift(game.shift, { dt: STEP, pos: rider, sample: rider.sample }, deliveryWorld())
@@ -125,6 +133,7 @@ export default function Bike() {
       }
       s.acc -= STEP
     }
+    game.simAlpha = s.acc / STEP // how far between fixed steps this frame is drawn, for TrafficView
     rider.render(s.acc / STEP)
     const pose = rider.pose
     chase.update(dt, pose, rider.eye)

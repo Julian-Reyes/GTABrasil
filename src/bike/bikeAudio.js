@@ -263,6 +263,41 @@ export class BikeAudio {
     this.burst(g, 'lowpass', 500, 0.4 * strength, 0.12)
   }
 
+  /**
+   * A horn from the traffic, `distance` metres away: a car's two-tone blare, or
+   * a motorbike's thin double beep. Quieter with distance, silent past ~120 m.
+   */
+  horn(distance, bike = false) {
+    const g = this.graph
+    if (!g || g.context.state !== 'running' || this.level <= 0) return
+    const level = 0.22 * Math.max(0, 1 - distance / 120) ** 2
+    if (level < 0.004) return
+    const now = g.context.currentTime
+    const beeps = bike ? [[0, 0.09], [0.14, 0.09]] : [[0, 0.32 + Math.random() * 0.25]]
+    const tones = bike ? [880, 1046] : [415, 523]
+    const filter = g.context.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.frequency.value = bike ? 3200 : 1800
+    filter.connect(g.master)
+    for (const [delay, length] of beeps) {
+      const start = now + delay
+      const gain = g.context.createGain()
+      gain.gain.setValueAtTime(0.0001, start)
+      gain.gain.linearRampToValueAtTime(level, start + 0.012)
+      gain.gain.setValueAtTime(level, start + length)
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + length + 0.05)
+      gain.connect(filter)
+      for (const f of tones) {
+        const osc = g.context.createOscillator()
+        osc.type = 'square'
+        osc.frequency.value = f
+        osc.connect(gain)
+        osc.start(start)
+        osc.stop(start + length + 0.06)
+      }
+    }
+  }
+
   /** Short order cues through the existing master gain, including its mute. */
   playChime(kind) {
     const g = this.graph

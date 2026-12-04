@@ -130,10 +130,20 @@ export function addSolid(x, z, w, d, ry, top, kind = 'wall') {
   }
 }
 
-// Boxes whose bounding cells touch the square of half-size r around (x, z).
-// Fills `found` (reused, so queries allocate nothing) and returns its length.
+// Moving boxes (the traffic near the rider), the same shape as the solids,
+// replaced every step by setMovers(). Walls to the rider; left out of the
+// camera's rays so it doesn't jump at every passing car.
+let movers = []
+/** The moving solids this step: [{ x, z, hx, hz, c, s, top }] (c, s: cos and sin of the box's turn). */
+export function setMovers(list) {
+  movers = list
+}
+
+// Boxes whose bounding cells touch the square of half-size r around (x, z),
+// and the moving ones near it unless `still`. Fills `found` (reused, so
+// queries allocate nothing) and returns its length.
 const found = []
-function near(x, z, r) {
+function near(x, z, r, still = false) {
   found.length = 0
   visit++
   for (let i = Math.floor((x - r) / BUCKET); i <= Math.floor((x + r) / BUCKET); i++) {
@@ -147,6 +157,12 @@ function near(x, z, r) {
       }
     }
   }
+  if (!still) {
+    for (const m of movers) {
+      const reach = r + m.hx + m.hz
+      if (Math.abs(m.x - x) < reach && Math.abs(m.z - z) < reach) found.push(m)
+    }
+  }
   return found.length
 }
 
@@ -158,7 +174,7 @@ const inside = (b, x, z) => {
 /** Highest solid thing at (x, z): the terrain or a roof. For camera rays. */
 export function solidTopAt(x, z) {
   let h = groundAt(x, z)
-  const n = near(x, z, 0)
+  const n = near(x, z, 0, true)
   for (let i = 0; i < n; i++) {
     const b = found[i]
     if (b.top > h && inside(b, x, z)) h = b.top

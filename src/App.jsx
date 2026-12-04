@@ -9,6 +9,7 @@ import Water from './world/Water.jsx'
 import Sky from './world/Sky.jsx'
 import City from './world/City.jsx'
 import Bike from './Bike.jsx'
+import TrafficView from './traffic/TrafficView.jsx'
 import DeliveryMarkers from './delivery/DeliveryMarkers.jsx'
 import Lights from './Lights.jsx'
 import HUD from './ui/HUD.jsx'
@@ -103,6 +104,7 @@ export default function App() {
         <Water />
         <City />
         <Bike />
+        <TrafficView />
         <DeliveryMarkers />
         <EffectComposer ref={composer} multisampling={0} disableNormalPass>
           <Bloom mipmapBlur intensity={0.7} luminanceThreshold={0.85} luminanceSmoothing={0.2} />

@@ -14,6 +14,7 @@ import { courierRating, payFactor, formatRating } from '../delivery/rating.js'
 import { formatMoney } from '../delivery/pay.js'
 import { guideBearing } from '../delivery/route.js'
 import { HOLD_TIME, OFFER_REFRESH } from '../delivery/tuning.js'
+import { currentTraffic } from '../traffic/trafficWorld.js'
 
 const CARGO_LABEL = { fragile: 'Marmita', drinks: 'Bebidas', pizza: 'Pizza', frozen: 'Açaí', parcel: 'Remédios', groceries: 'Compras' }
 
@@ -84,6 +85,17 @@ function Minimap() {
       ctx.fillStyle = '#2e6f7a'
       ctx.fillRect(0, 0, MM, MM)
       ctx.drawImage(bg, cx - span / 2, cz - span / 2, span, span, 0, 0, MM, MM)
+      // the traffic, as small dark dots
+      const traffic = currentTraffic()
+      if (traffic) {
+        ctx.fillStyle = 'rgba(24, 34, 48, 0.7)'
+        for (const v of traffic.vehicles) {
+          const x = MM / 2 + (v.x - game.pos.x) * MM / VIEW, y = MM / 2 + (v.z - game.pos.z) * MM / VIEW
+          if (x < 0 || y < 0 || x > MM || y > MM) continue
+          const r = v.kind === 'bike' ? 1.2 : 1.8
+          ctx.fillRect(x - r, y - r, r * 2, r * 2)
+        }
+      }
       const target = game.mode === 'shift' ? currentTarget(game.shift) : null
       if (target && game.shift.phase !== 'result') {
         const dx = (target.stop.x - game.pos.x) * MM / VIEW
