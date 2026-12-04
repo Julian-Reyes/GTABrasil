@@ -19,6 +19,8 @@ import { HOLD_TIME, RUSH } from '../delivery/tuning.js'
 import { currentTraffic } from '../traffic/trafficWorld.js'
 import { Flame, CARGO_LABEL, clockText, distanceText, percent } from './deliveryText.jsx'
 import Phone from './Phone.jsx'
+import RadioDisplay from './RadioDisplay.jsx'
+import { radio } from '../radio/radio.js'
 import { levelOf, xpToNext, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
 
 
@@ -371,6 +373,7 @@ export default function HUD({ quality, level, onQuality }) {
         }
         if (e.code === 'KeyR') game.respawn = true
         if (e.code === 'KeyV') cycleView()
+        if (e.code === 'KeyQ' || e.code === 'KeyE') { radio.turn(e.code === 'KeyE' ? 1 : -1); setTick((t) => t + 1) }
         if (e.code === 'Escape') { game.phase = 'title'; resetTouchInput(); keys.clear() }
       } else if (game.phase === 'select') {
         if (e.code === 'ArrowRight' || e.code === 'KeyD') { stepBike(1); setTick((t) => t + 1) }
@@ -457,6 +460,12 @@ export default function HUD({ quality, level, onQuality }) {
               </div>
             })()}
             {showAchievements && <AchievementList earned={g.progress.achievements} />}
+            <div className="quality radio-volume">
+              <span className="qlabel">Radio</span>
+              <input type="range" min="0" max="1" step="0.05" value={radio.volume} aria-label="Radio volume"
+                onChange={(e) => { radio.setVolume(Number(e.target.value)); setTick((t) => t + 1) }} />
+              <span className="qnote">{radio.volume === 0 ? 'off' : `${Math.round(radio.volume * 100)}%`}</span>
+            </div>
             <div className="quality" role="group" aria-label="Graphics quality">
               <span className="qlabel">Quality</span>
               {QUALITY_CHOICES.map((c) => (
@@ -475,6 +484,7 @@ export default function HUD({ quality, level, onQuality }) {
               <div>Hold brake when stopped to back up</div>
               <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> steer (hold for a tighter turn)</div>
               <div><kbd>V</kbd> camera · <kbd>C</kbd> look back (hold) · <kbd>R</kbd> respawn · <kbd>M</kbd> mute · <kbd>Esc</kbd> menu</div>
+              <div><kbd>Q</kbd><kbd>E</kbd> radio station</div>
               <div><kbd>Tab</kbd> phone · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> accept · <kbd>X</kbd> cancel · <kbd>Enter</kbd> continue</div>
             </div>}
           </div>
@@ -579,6 +589,7 @@ export default function HUD({ quality, level, onQuality }) {
             </div>
           </div>}
           <Minimap />
+          <RadioDisplay touch={touch} onTurn={(d) => { bikeAudio.start(); radio.turn(d); setTick((t) => t + 1) }} />
           {touch && <>
             <div className="ride-toolbar">
               <button onClick={() => { resetTouchInput(); keys.clear(); g.phase = 'title' }}>Menu</button>
