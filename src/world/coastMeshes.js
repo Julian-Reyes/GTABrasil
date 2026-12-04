@@ -642,6 +642,76 @@ function showerGeo() {
   ])
 }
 
+// ---- bike share ---------------------------------------------------------------------
+
+const SHARE_ORANGE = 0xf26a1b, SHARE_DARK = 0x2a2c30, SHARE_STEEL = 0x9aa0a6
+/** A box from a to b in the y–z plane (each [z, y]), `w` thick: a tube of a bike frame. */
+function tube(a, b, w, hex, x = 0) {
+  const dz = b[0] - a[0], dy = b[1] - a[1]
+  return part(box(w, w, Math.hypot(dz, dy)), hex, 0, { x, y: (a[1] + b[1]) / 2, z: (a[0] + b[0]) / 2, rx: Math.atan2(-dy, dz) })
+}
+
+/** A dock post: a base plate, an orange post with its head leaning toward the bike (local −z), and the clamp. */
+function bikeDockGeo() {
+  return mergeGeometries([
+    part(box(0.36, 0.04, 0.5), SHARE_STEEL, 0, { y: 0.02, z: -0.08 }),
+    part(box(0.14, 0.82, 0.16), SHARE_ORANGE, 0, { y: 0.43 }),
+    part(box(0.16, 0.2, 0.2), SHARE_ORANGE, 0, { y: 0.9, z: -0.03, rx: -0.35 }),
+    part(box(0.1, 0.06, 0.02), 0x58d68d, 0, { y: 0.93, z: -0.14, rx: -0.35 }), // the dock's light
+    part(box(0.12, 0.1, 0.22), SHARE_DARK, 0, { y: 0.36, z: -0.15 }), // the clamp the front wheel locks into
+  ])
+}
+
+/** A rental bike, step-through, orange, its front (local +z) toward the dock. */
+function rentBikeGeo() {
+  const R = 0.3
+  const wheel = (z) => {
+    const tyre = new THREE.TorusGeometry(R, 0.028, 4, 12)
+    tyre.rotateY(Math.PI / 2)
+    tyre.translate(0, R, z)
+    const hub = new THREE.CylinderGeometry(0.035, 0.035, 0.1, 6)
+    hub.rotateZ(Math.PI / 2)
+    hub.translate(0, R, z)
+    return [part(tyre, 0x1d1d1f, 0), part(hub, SHARE_STEEL, 0)]
+  }
+  const rear = [-0.5, R], front = [0.5, R], bb = [0, 0.3], seat = [-0.13, 0.78], head = [0.36, 0.78], headLow = [0.39, 0.62]
+  return mergeGeometries([
+    ...wheel(rear[0]), ...wheel(front[0]),
+    tube(headLow, bb, 0.06, SHARE_ORANGE), // the low step-through tube
+    tube(bb, seat, 0.05, SHARE_ORANGE),
+    tube(head, headLow, 0.06, SHARE_ORANGE),
+    tube(headLow, front, 0.035, SHARE_ORANGE, 0.05), tube(headLow, front, 0.035, SHARE_ORANGE, -0.05), // the fork
+    tube(bb, rear, 0.03, SHARE_ORANGE, 0.05), tube(bb, rear, 0.03, SHARE_ORANGE, -0.05), // chain stays
+    tube([-0.11, 0.7], rear, 0.03, SHARE_ORANGE, 0.05), tube([-0.11, 0.7], rear, 0.03, SHARE_ORANGE, -0.05), // seat stays
+    part(box(0.05, 0.16, 0.34), SHARE_ORANGE, 0, { x: 0.06, y: 0.33, z: -0.18 }), // chain guard
+    // deep mudguards over both wheels
+    part(box(0.1, 0.03, 0.42), SHARE_ORANGE, 0, { y: 2 * R + 0.05, z: rear[0] - 0.02, rx: 0.12 }),
+    part(box(0.1, 0.03, 0.34), SHARE_ORANGE, 0, { y: 2 * R + 0.05, z: front[0] + 0.02, rx: -0.12 }),
+    part(box(0.05, 0.22, 0.05), SHARE_STEEL, 0, { y: 0.88, z: -0.14 }), // seat post
+    part(box(0.16, 0.06, 0.26), SHARE_DARK, 0, { y: 1.0, z: -0.15 }), // saddle
+    part(box(0.04, 0.24, 0.04), SHARE_STEEL, 0, { y: 0.92, z: 0.35 }), // stem
+    part(box(0.56, 0.03, 0.03), SHARE_DARK, 0, { y: 1.04, z: 0.3 }), // bars
+    part(box(0.07, 0.035, 0.035), 0x111111, 0, { x: 0.25, y: 1.04, z: 0.28 }), part(box(0.07, 0.035, 0.035), 0x111111, 0, { x: -0.25, y: 1.04, z: 0.28 }),
+    // the front carrier, an orange tray over the front wheel
+    part(box(0.3, 0.025, 0.26), SHARE_ORANGE, 0, { y: 0.84, z: 0.5 }),
+    part(box(0.3, 0.1, 0.02), SHARE_ORANGE, 0, { y: 0.89, z: 0.63 }),
+    tube([0.5, 0.84], [0.48, R], 0.02, SHARE_STEEL, 0.12), tube([0.5, 0.84], [0.48, R], 0.02, SHARE_STEEL, -0.12),
+  ])
+}
+
+/** The station's totem: a tall orange pillar with a screen and card reader facing local +z, a little solar panel on top. */
+function bikeTotemGeo() {
+  return mergeGeometries([
+    part(box(0.7, 0.06, 0.5), SHARE_STEEL, 0, { y: 0.03 }),
+    part(box(0.5, 2.0, 0.32), SHARE_ORANGE, 0, { y: 1.03 }),
+    part(box(0.36, 0.42, 0.02), SHARE_DARK, 0, { y: 1.45, z: 0.17 }), // the screen
+    part(box(0.34, 0.38, 0.005), 0x2f5f8a, 0, { y: 1.45, z: 0.182 }),
+    part(box(0.16, 0.1, 0.05), SHARE_DARK, 0, { y: 1.12, z: 0.18 }), // card reader
+    part(box(0.5, 0.22, 0.33), 0xf4f1ea, 0, { y: 1.85 }), // the white band with the map
+    part(box(0.62, 0.03, 0.44), 0x1e2f4a, 0, { y: 2.12, rx: -0.25 }), // solar panel
+  ])
+}
+
 /** A double-armed lamp post for the central promenade: one arm out over each carriageway (local ±z). */
 function lampGeo() {
   const parts = [part(new THREE.CylinderGeometry(0.07, 0.12, 9, 6), 0x4a4f54, 0, { y: 4.5 })]
@@ -776,5 +846,8 @@ export function coastStreamed(plan) {
     [towelGeo(), mat, p.towels],
     [coolerGeo(), mat, p.coolers],
     [showerGeo(), mat, p.showers],
+    [bikeDockGeo(), mat, p.bikeDocks],
+    [rentBikeGeo(), mat, p.rentBikes],
+    [bikeTotemGeo(), mat, p.bikeTotems],
   ]
 }

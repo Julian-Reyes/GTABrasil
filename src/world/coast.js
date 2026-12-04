@@ -41,6 +41,8 @@ export const N = {
 export const LEVEL = { calcadao: 0.3, bike: 0.15, road: 0, median: 0.25, sidewalk: 0.15 }
 export const KERB = 0.18 // width of a kerb stone
 export const SEA_EDGE = 0.4 // the granite band along the calçadão's edge
+/** Bike-share stations on the promenade: dock spacing along it, the bike's reach from its dock, room for the totem. */
+export const BIKE_SHARE = { spacing: 0.85, reach: 0.82, totem: 1.4 }
 /**
  * The steps down from the calçadão to the sand, seaward of its edge: `treads`
  * treads over `width` metres, every riser a share of the drop (so never more
@@ -299,6 +301,7 @@ function emptyProps() {
     kiosks: [], kioskSigns: [], postos: [], signs: [], tables: [], chairs: [], parasols: [], umbrellas: [],
     beachChairs: [], towels: [], coolers: [], tents: [], nets: [], masts: [], showers: [],
     trees: [], lamps: [], seaLamps: [], cityLamps: [], // trees: { x, y, z, species, s, ry } for TreeField
+    bikeDocks: [], rentBikes: [], bikeTotems: [],
   }
 }
 
@@ -575,6 +578,39 @@ function planSpan(plan, si, rnd) {
       solids.push({ x: P.x, z: P.z, sx: 0.35, sz: 0.35, ry: 0, top: y + 9 })
     }
   }
+
+  // ---- bike share: a row of orange docks on the promenade's ocean-side walkway
+  // just past a gap, orange bikes nosed into most of them, a payment totem at
+  // the near end (after Rio's real stations, unbranded). Their own stream, so
+  // nothing planned after them moves.
+  const brnd = mulberry32(977 + si * 31)
+  const DOCK = BIKE_SHARE
+  const dockN = GRASS.n0 - 0.35 // the posts stand along the grass; the bikes reach toward the kerb
+  s.gaps.forEach((g, k) => {
+    if (k % 2 !== si % 2) return // every other gap
+    const start = g.t + g.half + 2.2
+    const count = 10 + Math.floor(brnd() * 7)
+    const end = start + DOCK.totem + count * DOCK.spacing
+    const next = s.gaps.find((h) => h.t > g.t)
+    if (end > span.t1 - 6 || (next && end > next.t - next.half - 3)) return
+    // the promenade's trees and lamps stand on the grass, so the walkway is free
+    at(start + 0.4, dockN - 0.3)
+    out.bikeTotems.push({ x: P.x, y: deckY(start + 0.4, dockN), z: P.z, ry: yawTo(-A.tx, -A.tz), sx: 1, sy: 1, sz: 1, c: 0xffffff })
+    for (let i = 0; i < count; i++) {
+      const t = start + DOCK.totem + (i + 0.5) * DOCK.spacing
+      at(t, dockN)
+      const y = deckY(t, dockN)
+      const ry = yawTo(A.nx, A.nz)
+      out.bikeDocks.push({ x: P.x, y, z: P.z, ry, sx: 1, sy: 1, sz: 1, c: 0xffffff })
+      if (brnd() < 0.18) continue // an empty dock
+      at(t, dockN - DOCK.reach)
+      out.rentBikes.push({ x: P.x, y, z: P.z, ry: ry + (brnd() - 0.5) * 0.06, sx: 1, sy: 1, sz: 1, c: 0xffffff })
+    }
+    // one solid over the whole row, bikes and all
+    const mid = (start + end) / 2
+    at(mid, dockN - 0.8)
+    solids.push({ x: P.x, z: P.z, sx: end - start, sz: 1.9, ry: yawX(A.tx, A.tz), top: deckY(mid, dockN) + 1.3 })
+  })
 
   // ---- street lights down both sidewalks: along the calçadão's sea edge, an
   // arm over the calçadão and the bike lane and a lamp turned to the sand; at
