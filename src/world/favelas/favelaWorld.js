@@ -6,6 +6,7 @@ import { planFavelas, cityMask, onCoast } from './favelaPlan.js'
 import { buildFavelaGround } from './favelaGround.js'
 import { planFavelaHouses } from './favelaHouses.js'
 import { planFavelaSpots } from './favelaSpots.js'
+import { planFavelaLife } from './favelaLife.js'
 
 let world = null
 export const favelaWorld = () => world
@@ -16,6 +17,6 @@ export function buildFavelaWorld(built, streets) {
   const city = cityMask(built, streets)
   const ground = buildFavelaGround(plan, (x, z) => city(x, z, 1) || onCoast(x, z))
   const houses = planFavelaHouses(plan, ground)
-  world = { plan, ground, houses, spots: planFavelaSpots(plan, houses.doors) }
+  world = { plan, ground, houses, spots: planFavelaSpots(plan, houses.doors), life: planFavelaLife(plan, houses, ground) }
   return world
 }

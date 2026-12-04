@@ -24,7 +24,7 @@ const MAX_SLOPE = 1.05
  */
 export function planFavelaHouses(plan, ground) {
   const rnd = mulberry32(5150)
-  const out = { houses: [], solids: [], tanks: [], foundations: [], doors: [] }
+  const out = { houses: [], solids: [], tanks: [], foundations: [], doors: [], homes: [] }
   const placed = []
   const buckets = new Map()
   const key = (i, j) => i * 100003 + j
@@ -61,10 +61,14 @@ export function planFavelaHouses(plan, ground) {
   /** Whether a house fits: in its favela, on the patch, off every road, clear of every house. */
   const fits = (h, roadMargin = 0.4) => {
     const pts = [...corners(h), { x: h.x, z: h.z }, ...corners(h).map((p, k, a) => ({ x: (p.x + a[(k + 1) % 4].x) / 2, z: (p.z + a[(k + 1) % 4].z) / 2 }))]
+    // far enough from every road at its middle, its corners are too
+    const mid = ground.clearance(h.x, h.z)
+    if (mid < roadMargin) return false
+    const clear = mid > Math.hypot(h.w, h.d) / 2 + roadMargin
     for (const p of pts) {
       if (!areaOf(p.x, p.z)) return false
       if (ground.patchAt(p.x, p.z) !== ground.patchAt(p.x, p.z)) return false
-      if (ground.clearance(p.x, p.z) < roadMargin) return false
+      if (!clear && ground.clearance(p.x, p.z) < roadMargin) return false
     }
     for (const o of near(h)) if (overlap(h, o)) return false
     return true
@@ -95,7 +99,8 @@ export function planFavelaHouses(plan, ground) {
     while (floors < 5 && h.floor + floors * 3 + 0.6 < highest + 1.2) floors++
     const height = floors * 3 + 0.6
     const top = h.floor + height
-    out.houses.push({ x: h.x, y: h.floor - SINK, z: h.z, ry: h.ry, sx: h.w, sy: height + SINK, sz: h.d, c: h.c })
+    const box = { x: h.x, y: h.floor - SINK, z: h.z, ry: h.ry, sx: h.w, sy: height + SINK, sz: h.d, c: h.c }
+    out.houses.push(box)
     out.solids.push({ x: h.x, z: h.z, sx: h.w, sz: h.d, ry: h.ry, top })
     if (lowest < h.floor - SINK) out.foundations.push({ x: h.x, y: lowest - 0.5, z: h.z, ry: h.ry, sx: h.w - 0.1, sy: h.floor - SINK - lowest + 0.6, sz: h.d - 0.1, c: '#6b5c52' })
     // "puxadinho": a smaller room built on the roof later, in its own colour
@@ -109,7 +114,10 @@ export function planFavelaHouses(plan, ground) {
       out.solids.push({ x: tx, z: tz, sx: aw, sz: ad, ry: h.ry, top: ty + 3.6 })
       ty += 3.6
     }
-    if (rnd() < 0.35) out.tanks.push({ x: tx + (rnd() - 0.5), y: ty, z: tz + (rnd() - 0.5), sx: 1.1, sy: 1.3, sz: 1.1, c: '#2f6fd0' })
+    const tank = rnd() < 0.35
+    if (tank) out.tanks.push({ x: tx + (rnd() - 0.5), y: ty, z: tz + (rnd() - 0.5), sx: 1.1, sy: 1.3, sz: 1.1, c: '#2f6fd0' })
+    // for the street life (favelaLife.js): the house's front faces local +z (the street, or downhill)
+    out.homes.push({ x: h.x, z: h.z, w: h.w, d: h.d, ry: h.ry, floor: h.floor, top, roof: ty, floors, road: h.road ?? null, c: h.c, tank, extra: ty > top, box })
   }
 
   // front rows: every street's, both sides, before any back row
@@ -129,7 +137,7 @@ export function planFavelaHouses(plan, ground) {
         const nx = (-tz / tl) * side, nz = (tx / tl) * side
         const p = road.pts[i]
         const off = road.half + APRON + d / 2
-        const h = { x: p.x + nx * off, z: p.z + nz * off, w, d, ry: Math.atan2(-nx, -nz), floor: p.y + 0.15, floors: storeys(), c: color() }
+        const h = { x: p.x + nx * off, z: p.z + nz * off, w, d, ry: Math.atan2(-nx, -nz), floor: p.y + 0.15, floors: storeys(), c: color(), road: road.id }
         if (fits(h)) {
           add(h)
           fronts.push({ h, nx, nz })
