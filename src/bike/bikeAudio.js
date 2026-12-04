@@ -20,7 +20,8 @@ import { ENGINE } from './tuning.js'
 const MASTER = 0.65
 /** How quickly sound parameters follow the bike, as a time constant in seconds. */
 const SMOOTH = 0.035
-const POP_RPM = 5200
+/** Pops on the overrun above this share of the rev range (5200 rpm on the CG). */
+const POP_REVS = 0.47
 const SCUFF_EVERY = 0.55
 
 function noiseBuffer(context) {
@@ -51,13 +52,15 @@ function noiseVoice(context, noise, type, frequency, q, out) {
  * Spectrum of a single-cylinder exhaust: a train of short pulses, so every
  * harmonic of the firing rate is present and they fall off slowly.
  */
-function exhaustWave(context) {
+function exhaustWave(context, cylinders = 1) {
   const harmonics = 48
   const real = new Float32Array(harmonics)
   const imag = new Float32Array(harmonics)
-  const duty = 0.22
+  // an inline four fires evenly four times as often: wider, smoother pulses whose harmonics fall away faster
+  const duty = cylinders > 1 ? 0.42 : 0.22
+  const fall = cylinders > 1 ? 1.35 : 1
   for (let n = 1; n < harmonics; n++) {
-    imag[n] = (Math.abs(Math.sin(n * Math.PI * duty)) / n) * (n % 2 === 0 ? 0.8 : 1)
+    imag[n] = (Math.abs(Math.sin(n * Math.PI * duty)) / n ** fall) * (n % 2 === 0 ? 0.8 : 1)
   }
   return context.createPeriodicWave(real, imag)
 }
@@ -77,6 +80,16 @@ export class BikeAudio {
     this.lastLoad = 0
     this.scuffClock = 0
     this.level = 1
+    this.spec = ENGINE
+    this.cylinders = 1
+  }
+
+  /** Sound like this bike (bikes.js): its rev range, and a single's thump or a four's howl. */
+  setBike(bike) {
+    this.spec = bike.engine
+    const cylinders = bike.sound?.cylinders || 1
+    if (cylinders !== this.cylinders && this.graph) this.graph.firing.setPeriodicWave(exhaustWave(this.graph.context, cylinders))
+    this.cylinders = cylinders
   }
 
   /** Build the sound graph. Call from a user gesture (a click or key press). */
@@ -112,7 +125,7 @@ export class BikeAudio {
     drive.connect(shaper).connect(tone).connect(engine).connect(master)
 
     const firing = context.createOscillator()
-    firing.setPeriodicWave(exhaustWave(context))
+    firing.setPeriodicWave(exhaustWave(context, this.cylinders))
     const firingLevel = context.createGain()
     firingLevel.gain.value = 0.55
     firing.connect(firingLevel).connect(drive)
@@ -146,7 +159,7 @@ export class BikeAudio {
     rumbleBeat.start()
 
     this.graph = {
-      context, master, noise, firing, crank, pulse,
+      context, master, noise, firing, crank, crankLevel, pulse,
       roughness: rough.gain, roughDepth, roughFilter: rough.filter,
       drive, tone, engine,
       wind: wind.gain, windFilter: wind.filter,
@@ -182,21 +195,25 @@ export class BikeAudio {
     const now = g.context.currentTime
     const set = (param, value) => param.setTargetAtTime(value, now, SMOOTH)
 
-    const revs = (engine.rpm - ENGINE.idleRpm) / (ENGINE.redlineRpm - ENGINE.idleRpm)
+    const spec = this.spec
+    const four = this.cylinders > 1
+    const revs = (engine.rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm)
     const load = engine.load
-    const firingHz = engine.rpm / 120
+    // a four-stroke fires each cylinder every second revolution
+    const firingHz = (engine.rpm / 120) * this.cylinders
     set(g.firing.frequency, firingHz)
     set(g.pulse.frequency, firingHz)
-    set(g.crank.frequency, engine.rpm / 60)
-    set(g.drive.gain, 0.8 + load * 2.4)
-    set(g.tone.frequency, 320 + revs * 2300 + load * 2400)
+    set(g.crank.frequency, four ? firingHz * 2 : engine.rpm / 60) // the four's top-end howl
+    set(g.crankLevel.gain, four ? 0.11 : 0.06)
+    set(g.drive.gain, four ? 0.7 + load * 1.9 : 0.8 + load * 2.4)
+    set(g.tone.frequency, four ? 520 + revs * 3600 + load * 2000 : 320 + revs * 2300 + load * 2400)
     set(g.roughFilter.frequency, 900 + revs * 2200)
-    set(g.roughness.gain, 0.12 + load * 0.35)
-    set(g.roughDepth.gain, 0.1 + load * 0.3)
+    set(g.roughness.gain, four ? 0.05 + load * 0.16 : 0.12 + load * 0.35)
+    set(g.roughDepth.gain, four ? 0.04 + load * 0.1 : 0.1 + load * 0.3)
     set(g.engine.gain, 0.16 + load * 0.2 + revs * 0.12)
 
     // Shutting the throttle at high revs: a few pops from the exhaust.
-    if (this.lastLoad > 0.6 && load < 0.25 && engine.rpm > POP_RPM) this.pops(g)
+    if (this.lastLoad > 0.6 && load < 0.25 && revs > POP_REVS) this.pops(g)
     this.lastLoad = load
 
     const speed = Math.abs(ride.speed)

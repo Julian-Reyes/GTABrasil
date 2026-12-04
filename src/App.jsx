@@ -9,6 +9,7 @@ import Water from './world/Water.jsx'
 import Sky from './world/Sky.jsx'
 import City from './world/City.jsx'
 import Bike from './Bike.jsx'
+import BikeShowcase from './BikeShowcase.jsx'
 import TrafficView from './traffic/TrafficView.jsx'
 import DeliveryMarkers from './delivery/DeliveryMarkers.jsx'
 import Lights from './Lights.jsx'
@@ -104,6 +105,7 @@ export default function App() {
         <Water />
         <City />
         <Bike />
+        <BikeShowcase />
         <TrafficView />
         <DeliveryMarkers />
         <EffectComposer ref={composer} multisampling={0} disableNormalPass>

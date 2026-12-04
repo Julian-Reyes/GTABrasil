@@ -22,7 +22,10 @@ function loadView() {
 // One mutable object for everything per-frame; Bike.jsx writes the rider's
 // state here after each frame and the HUD reads it on rAF.
 export const game = {
-  phase: 'title', // title | riding
+  phase: 'title', // title | select (choosing a bike) | riding
+  bike: 'cg', // the bike being ridden (bikes.js)
+  selectBike: 'cg', // the bike shown on the selection screen
+  pendingMode: 'free', // what the selection screen starts: free | shift
   mode: 'free', // free | shift
   shift: null,
   summary: null,
@@ -45,6 +48,24 @@ export const game = {
   view: loadView(), // chase camera: far | near | first
   respawn: false, // set to put the rider back at the spawn on the next frame
   teleport: null, // (x, z, heading) => void, set by Bike.jsx; for the console
+}
+
+/** Start shift / Free ride: choose a bike first. The CG is shown first. */
+export function chooseBike(mode) {
+  if (mode === 'free' && game.shift) return false
+  resetTouchInput()
+  game.pendingMode = mode
+  game.selectBike = 'cg'
+  game.summary = null
+  game.phase = 'select'
+  return true
+}
+
+/** Ride the bike on the selection screen, if it's unlocked: start the shift or the free ride. */
+export function rideSelected() {
+  if (!game.progress.unlocked.bikes.includes(game.selectBike)) return false
+  game.bike = game.selectBike
+  return game.pendingMode === 'shift' ? (startShift(), true) : startRide()
 }
 
 export function startRide() {

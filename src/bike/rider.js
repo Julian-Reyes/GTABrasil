@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { BikeModel } from './bikeModel.js'
 import { createEngine, stepEngine } from './engine.js'
-import { RIDE, ENGINE, BIKE_SCALE } from './tuning.js'
+import { RIDE, BIKE_SCALE } from './tuning.js'
+import { bikeById } from './bikes.js'
 import { slideRider, surfaceAt, groundAt } from '../world/collide.js'
 
 // The rider's handling, ported from delivery-game (src/bike/rider.ts): arcade
@@ -13,27 +14,15 @@ import { slideRider, surfaceAt, groundAt } from '../world/collide.js'
 // the last two steps. Heading 0 faces +z (south); forward is
 // (sin heading, 0, cos heading), the same as three.js rotation.y.
 
-const {
-  drive: DRIVE, aero: AERO, brake: BRAKE, drag: DRAG, maxSpeed: MAX_SPEED,
-  highSpeedSteer: HIGH_SPEED_STEER, steerResponse: STEER_RESPONSE,
-  turnRate: TURN_RATE, heldTurnRate: HELD_TURN_RATE,
-  fullSteerSpeed: FULL_STEER_SPEED, heldFullSteerSpeed: HELD_FULL_STEER_SPEED,
-  maxLean: MAX_LEAN, heldMaxLean: HELD_MAX_LEAN, holdRamp: HOLD_RAMP, fullLock: FULL_LOCK,
-  gravity: GRAVITY, stick: STICK, airSteer: AIR_STEER, scrapeKeep: SCRAPE_KEEP,
-  reverseSpeed: REVERSE_SPEED, reverseAccel: REVERSE_ACCEL, reverseDelay: REVERSE_DELAY,
-  stopped: STOPPED, reverseSteer: REVERSE_STEER,
-  barLockSlow: BAR_LOCK_SLOW, barLockFast: BAR_LOCK_FAST,
-  wheelRadius: WHEEL_RADIUS, feetDownSpeed: FEET_DOWN_SPEED,
-} = RIDE
 
 /**
  * Forward acceleration on the ground, m/s², going forwards at `speed`. The
  * engine pushes through its current gear (none while it shifts); the air
  * holds the bike back, and so does the engine when the throttle is closed.
  */
-export function driveAccel(speed, throttle, brake, engine) {
-  const push = engine.shifting > 0 ? 0 : (throttle * DRIVE) / ENGINE.ratios[engine.gear - 1]
-  return push - brake * BRAKE - AERO * speed * speed - (1 - throttle) * DRAG * speed
+export function driveAccel(speed, throttle, brake, engine, ride = RIDE) {
+  const push = engine.shifting > 0 ? 0 : (throttle * ride.drive) / engine.spec.ratios[engine.gear - 1]
+  return push - brake * ride.brake - ride.aero * speed * speed - (1 - throttle) * ride.drag * speed
 }
 
 /** Below this the rider has fallen out of the world somehow; put them back. */
@@ -58,14 +47,16 @@ export class Rider {
     this.sample = { dt: 0, speed: 0, accel: 0, yawRate: 0, lateral: 0, lean: 0,
       grounded: true, airtime: 0, landing: 0, scrape: 0 }
     this.skipSample = true
-    /** Revs, gear and load, for the engine sound. */
-    this.engine = createEngine()
+    /** Which bike (bikes.js), its handling numbers, and its revs, gear and load, for the engine sound. */
+    this.bike = bikeById('cg')
+    this.ride = this.bike.ride
+    this.engine = createEngine(this.bike.engine)
     /** The ground under the rider after the last step: y, normal, roof. */
     this.ground = { y: 0, nx: 0, ny: 1, nz: 0, roof: false }
 
     this.body = new THREE.Group()
-    this.model = new BikeModel()
-    this.model.object.scale.setScalar(BIKE_SCALE)
+    this.models = {}
+    this.model = this.modelFor('cg')
     this.body.add(this.model.object)
     this.body.rotation.order = 'YXZ'
     this.object.add(this.body)
@@ -84,6 +75,26 @@ export class Rider {
     this.paddle = 0
     this.savePrevious()
     this.respawn()
+  }
+
+  modelFor(id) {
+    if (!this.models[id]) {
+      const model = this.models[id] = new BikeModel(id)
+      model.object.scale.setScalar(BIKE_SCALE)
+    }
+    return this.models[id]
+  }
+
+  /** Ride a different bike (bikes.js): its model, handling and engine. */
+  setBike(id) {
+    const bike = bikeById(id)
+    if (bike === this.bike) return
+    this.body.remove(this.model.object)
+    this.bike = bike
+    this.ride = bike.ride
+    this.engine = createEngine(bike.engine)
+    this.model = this.modelFor(bike.id)
+    this.body.add(this.model.object)
   }
 
   get speedKmh() {
@@ -128,44 +139,45 @@ export class Rider {
 
   /** One fixed step. `input` is { throttle 0..1, brake 0..1, steer -1 (left)..1 (right) }. */
   step(dt, input) {
+    const R = this.ride
     this.savePrevious()
     const prevSpeed = this.speed
     const prevHeading = this.heading
 
     const braking = input.brake > 0.5 && input.throttle < 0.1
-    this.stoppedFor = Math.abs(this.speed) < STOPPED && braking ? this.stoppedFor + dt : 0
-    const reversing = this.grounded && braking && (this.speed < -STOPPED || this.stoppedFor > REVERSE_DELAY)
+    this.stoppedFor = Math.abs(this.speed) < R.stopped && braking ? this.stoppedFor + dt : 0
+    const reversing = this.grounded && braking && (this.speed < -R.stopped || this.stoppedFor > R.reverseDelay)
 
     if (reversing) {
-      this.speed = Math.max(-REVERSE_SPEED, this.speed - REVERSE_ACCEL * dt)
+      this.speed = Math.max(-R.reverseSpeed, this.speed - R.reverseAccel * dt)
     } else if (this.speed < 0) {
       // Feet down: rolling backwards stops as soon as the brake is let go.
-      this.speed = Math.min(0, this.speed + REVERSE_ACCEL * 3 * dt)
+      this.speed = Math.min(0, this.speed + R.reverseAccel * 3 * dt)
     } else {
       const accel = this.grounded
-        ? driveAccel(this.speed, input.throttle, input.brake, this.engine)
-        : -AERO * this.speed * this.speed
+        ? driveAccel(this.speed, input.throttle, input.brake, this.engine, R)
+        : -R.aero * this.speed * this.speed
       this.speed += accel * dt
-      this.speed = Math.min(MAX_SPEED, Math.max(0, this.speed))
+      this.speed = Math.min(R.maxSpeed, Math.max(0, this.speed))
     }
 
     // Steering fades in with speed so the bike cannot spin on the spot. Pushed
     // backwards, the turned front wheel swings the bike the other way, and only
     // slowly. Holding full lock one way builds up; easing off or switching
     // sides starts again.
-    this.steer += (input.steer - this.steer) * Math.min(1, STEER_RESPONSE * dt)
+    this.steer += (input.steer - this.steer) * Math.min(1, R.steerResponse * dt)
     const steer = this.steer
-    const fullLock = Math.abs(input.steer) >= FULL_LOCK ? Math.sign(input.steer) : 0
+    const fullLock = Math.abs(input.steer) >= R.fullLock ? Math.sign(input.steer) : 0
     this.lockHeld = fullLock !== 0 && Math.sign(this.lockHeld) !== -fullLock ? this.lockHeld + fullLock * dt : 0
-    const ramp = Math.min(1, Math.abs(this.lockHeld) / HOLD_RAMP)
+    const ramp = Math.min(1, Math.abs(this.lockHeld) / R.holdRamp)
     const held = ramp * ramp * (3 - 2 * ramp)
-    const turnRate = TURN_RATE + (HELD_TURN_RATE - TURN_RATE) * held
-    const fullSteer = FULL_STEER_SPEED + (HELD_FULL_STEER_SPEED - FULL_STEER_SPEED) * held
-    const maxLean = MAX_LEAN + (HELD_MAX_LEAN - MAX_LEAN) * held
+    const turnRate = R.turnRate + (R.heldTurnRate - R.turnRate) * held
+    const fullSteer = R.fullSteerSpeed + (R.heldFullSteerSpeed - R.fullSteerSpeed) * held
+    const maxLean = R.maxLean + (R.heldMaxLean - R.maxLean) * held
     const grip = this.speed >= 0
-      ? Math.min(1, this.speed / fullSteer) * (1 - (1 - HIGH_SPEED_STEER) * Math.min(1, this.speed / MAX_SPEED)) *
-        (this.grounded ? 1 : AIR_STEER)
-      : -REVERSE_STEER * (-this.speed / REVERSE_SPEED)
+      ? Math.min(1, this.speed / fullSteer) * (1 - (1 - R.highSpeedSteer) * Math.min(1, this.speed / R.maxSpeed)) *
+        (this.grounded ? 1 : R.airSteer)
+      : -R.reverseSteer * (-this.speed / R.reverseSpeed)
     this.heading -= steer * turnRate * grip * dt
 
     const targetLean = steer * maxLean * Math.min(1, Math.max(0, this.speed) / 14)
@@ -184,13 +196,13 @@ export class Rider {
       const along = wanted > 1e-6 ? (this.moved.x * dx + this.moved.z * dz) / (wanted * wanted) : 0
       const kept = Math.max(0, Math.min(1, along))
       scrape = Math.min(1, (Math.abs(this.speed) / 12) * (1 - kept * 0.5))
-      this.speed *= kept * Math.pow(SCRAPE_KEEP, dt)
+      this.speed *= kept * Math.pow(R.scrapeKeep, dt)
     }
     this.x += this.moved.x
     this.z += this.moved.z
 
     // Vertical: follow the ground while it is there, fly when it falls away.
-    const ballisticY = this.y + this.vy * dt - 0.5 * GRAVITY * dt * dt
+    const ballisticY = this.y + this.vy * dt - 0.5 * R.gravity * dt * dt
     const hit = this.ground
     surfaceAt(this.x, this.z, this.y + 1.5, hit)
     let targetPitch
@@ -198,7 +210,7 @@ export class Rider {
     const wasGrounded = this.grounded
     const fallSpeed = -this.vy
     let landing = 0
-    if (hit.y >= ballisticY - STICK) {
+    if (hit.y >= ballisticY - R.stick) {
       if (!wasGrounded) {
         landing = Math.max(0, fallSpeed)
         this.telemetry.landing = Math.max(this.telemetry.landing, landing)
@@ -214,7 +226,7 @@ export class Rider {
     } else {
       this.grounded = false
       this.y = ballisticY
-      this.vy -= GRAVITY * dt
+      this.vy -= R.gravity * dt
       // Nose follows the arc.
       targetPitch = Math.atan2(this.vy, Math.max(4, this.speed)) * 0.6
     }
@@ -228,7 +240,7 @@ export class Rider {
     t.grounded = this.grounded
     t.airtime = this.grounded ? 0 : t.airtime + dt
     t.scrape = scrape
-    t.reversing = this.speed < -STOPPED
+    t.reversing = this.speed < -R.stopped
     const sample = this.sample
     const yaw = Math.atan2(Math.sin(this.heading - prevHeading), Math.cos(this.heading - prevHeading)) / dt
     sample.dt = dt
@@ -246,12 +258,12 @@ export class Rider {
 
     // What the model shows: bars turned by the steering, wheels rolling, feet
     // down when nearly stopped, paddling when backing up.
-    const lock = BAR_LOCK_FAST + (BAR_LOCK_SLOW - BAR_LOCK_FAST) * Math.max(0, 1 - Math.abs(this.speed) / 10)
+    const lock = R.barLockFast + (R.barLockSlow - R.barLockFast) * Math.max(0, 1 - Math.abs(this.speed) / 10)
     this.bars += (steer * lock - this.bars) * Math.min(1, 10 * dt)
-    if (this.grounded) this.wheel += (this.speed / (WHEEL_RADIUS * BIKE_SCALE)) * dt
-    const down = this.grounded && Math.abs(this.speed) < FEET_DOWN_SPEED ? 1 : 0
+    if (this.grounded) this.wheel += (this.speed / (R.wheelRadius * BIKE_SCALE)) * dt
+    const down = this.grounded && Math.abs(this.speed) < R.feetDownSpeed ? 1 : 0
     this.feetDown += (down - this.feetDown) * Math.min(1, 6 * dt)
-    if (this.speed < -STOPPED) this.paddle += -this.speed * 5 * dt
+    if (this.speed < -R.stopped) this.paddle += -this.speed * 5 * dt
   }
 
   /** The strongest landing since the last call, then forget it. */
@@ -280,7 +292,7 @@ export class Rider {
       mix(this.prevBars, this.bars),
       mix(this.prevWheel, this.wheel),
       mix(this.prevFeetDown, this.feetDown),
-      this.speed < -STOPPED ? this.paddle : null,
+      this.speed < -this.ride.stopped ? this.paddle : null,
     )
   }
 

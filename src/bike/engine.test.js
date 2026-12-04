@@ -72,7 +72,7 @@ test('ties the revs to the wheel in gear', () => {
   engine.gear = 3
   run(engine, 2, () => ({ speed: 12, throttle: 0.2 }))
   assert.equal(engine.gear, 3)
-  assert.ok(Math.abs(engine.rpm - wheelRpm(12, 3)) < 50)
+  assert.ok(Math.abs(engine.rpm - wheelRpm(12, 3, ENGINE)) < 50)
 })
 
 test('free revs in the air', () => {

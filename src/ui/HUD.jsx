@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { game, startRide, startShift, resumeShift, endShift, saveShiftResult, cycleView, keys } from '../game.js'
+import { game, chooseBike, rideSelected, resumeShift, endShift, saveShiftResult, cycleView, keys } from '../game.js'
 import { coastZ, favelaAt } from '../world/terrain.js'
 import { terrainAt, allSolids } from '../world/collide.js'
 import { favelaWorld } from '../world/favelas/favelaWorld.js'
 import { coastKindAt } from '../world/coast.js'
 import { bikeAudio } from '../bike/bikeAudio.js'
 import { ENGINE } from '../bike/tuning.js'
+import { BIKE_ORDER, bikeById } from '../bike/bikes.js'
 import TouchControls from './TouchControls.jsx'
 import CargoIcon, { cargoIconKind } from './CargoIcon.jsx'
 import { resetTouchInput } from '../input.js'
@@ -18,7 +19,7 @@ import { HOLD_TIME, RUSH } from '../delivery/tuning.js'
 import { currentTraffic } from '../traffic/trafficWorld.js'
 import { Flame, CARGO_LABEL, clockText, distanceText, percent } from './deliveryText.jsx'
 import Phone from './Phone.jsx'
-import { levelOf, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
+import { levelOf, xpToNext, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
 
 
 // ---------- minimap ----------------------------------------------------------
@@ -226,6 +227,79 @@ function AchievementList({ earned }) {
   </div>
 }
 
+// ---------- bike selection ---------------------------------------------------
+
+function Padlock({ size = 16 }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7 10V7.5a5 5 0 0 1 10 0V10" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+    <rect x="4.5" y="10" width="15" height="11" rx="2.5" fill="currentColor" />
+    <circle cx="12" cy="15.2" r="1.7" fill="#1a1a1a" />
+  </svg>
+}
+
+const Chevron = ({ left }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={left ? 'M15 4 7 12l8 8' : 'M9 4l8 8-8 8'} fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+
+/** Step the bike on show: -1 back, +1 on. */
+export function stepBike(dir) {
+  const i = BIKE_ORDER.indexOf(game.selectBike)
+  const next = BIKE_ORDER[Math.max(0, Math.min(BIKE_ORDER.length - 1, i + dir))]
+  if (next === game.selectBike) return false
+  game.selectBike = next
+  return true
+}
+
+/** Over the turning bike: its name, what it's like, how it compares, and Ride (or what unlocks it). */
+function BikeSelect({ onRide, onBack, onStep, touch }) {
+  const bike = bikeById(game.selectBike)
+  const index = BIKE_ORDER.indexOf(bike.id)
+  const locked = !game.progress.unlocked.bikes.includes(bike.id)
+  const lv = levelOf(game.progress.xp)
+  const STATS = [['Top speed', 'speed', bike.stats.speed], ['Acceleration', 'accel', bike.stats.accel], ['Handling', 'handling', bike.bars.handling > 0.7 ? 'Sharp' : 'Easy']]
+  return <div className="select">
+    <div className="select-top">
+      <small>{game.pendingMode === 'shift' ? 'Start shift' : 'Free ride'}</small>
+      <h2>Choose your bike</h2>
+      <div className="select-dots">{BIKE_ORDER.map((id) => <i key={id} className={id === bike.id ? 'on' : ''} />)}</div>
+    </div>
+    {index > 0 && <button className="select-arrow left" onClick={() => onStep(-1)} aria-label="Previous bike"><Chevron left /></button>}
+    {index < BIKE_ORDER.length - 1 && <button className="select-arrow right" onClick={() => onStep(1)} aria-label="Next bike"><Chevron /></button>}
+    <div key={bike.id} className={`select-card${locked ? ' locked' : ''}`}>
+      <div className="select-name">
+        <b>{bike.name}</b>
+        {locked ? <span className="select-lock"><Padlock size={14} />Level {bike.level}</span> : <span className="select-owned">{index === 0 ? 'Your bike' : 'Unlocked'}</span>}
+      </div>
+      <div className="select-kind">{bike.kind}</div>
+      <p>{bike.blurb}</p>
+      <div className="select-stats">
+        {STATS.map(([label, key, value]) => <div key={key}>
+          <span>{label}</span>
+          <div className="select-bar"><div style={{ width: `${bike.bars[key] * 100}%` }} /></div>
+          <em>{value}</em>
+        </div>)}
+      </div>
+      {locked && <div className="select-unlock">
+        <span>Reach level {bike.level} to unlock · you're level {lv.level}</span>
+        <div className="level-track"><div className="level-fill" style={{ width: `${Math.min(1, unlockProgress(game.progress.xp, bike.level)) * 100}%` }} /></div>
+      </div>}
+      <div className="select-buttons">
+        <button onClick={onBack}>{touch ? 'Back' : 'Esc · Back'}</button>
+        <button className="primary" disabled={locked} onClick={onRide}>
+          {locked ? <><Padlock size={15} /> Locked</> : game.pendingMode === 'shift' ? 'Start shift' : 'Ride'}
+          {!locked && !touch && <span>Enter</span>}
+        </button>
+      </div>
+    </div>
+    {!touch && <div className="select-hint"><kbd>←</kbd><kbd>→</kbd> switch bike</div>}
+  </div>
+}
+
+/** How far the courier's XP has come toward the start of a level, 0..1. */
+function unlockProgress(xp, level) {
+  let need = 0
+  for (let n = 1; n < level; n++) need += xpToNext(n)
+  return need ? xp / need : 1
+}
+
 // ---------- HUD --------------------------------------------------------------
 export default function HUD({ quality, level, onQuality }) {
   const [, setTick] = useState(0)
@@ -239,6 +313,14 @@ export default function HUD({ quality, level, onQuality }) {
   const phoneNow = useRef({ group: '', up: false })
   const buzz = useRef({ board: -1, at: -1e9, banner: null })
   const [showAchievements, setShowAchievements] = useState(false)
+  // Ride on the selection screen: starting to ride is the user gesture browsers require for sound
+  function rideNow() {
+    if (!game.progress.unlocked.bikes.includes(game.selectBike)) return
+    bikeAudio.start()
+    bikeAudio.setBike(bikeById(game.selectBike))
+    keys.clear()
+    rideSelected()
+  }
 
   useEffect(() => {
     const detect = (e) => { if (e.pointerType === 'touch') setTouch(true) }
@@ -290,22 +372,23 @@ export default function HUD({ quality, level, onQuality }) {
         if (e.code === 'KeyR') game.respawn = true
         if (e.code === 'KeyV') cycleView()
         if (e.code === 'Escape') { game.phase = 'title'; resetTouchInput(); keys.clear() }
+      } else if (game.phase === 'select') {
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') { stepBike(1); setTick((t) => t + 1) }
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') { stepBike(-1); setTick((t) => t + 1) }
+        if (e.code === 'Enter') rideNow()
+        if (e.code === 'Escape') game.phase = 'title'
       } else if (e.code === 'Enter') {
         if (game.summary) game.summary = null
         else if (game.shift) { bikeAudio.start(); resumeShift() }
-        else { bikeAudio.start(); startShift() }
+        else chooseBike('shift')
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const begin = () => {
-    bikeAudio.start() // starting to ride is the user gesture browsers require for sound
-    keys.clear()
-    startRide()
-  }
-  const beginShift = () => { bikeAudio.start(); keys.clear(); startShift() }
+  const begin = () => { chooseBike('free'); setTick((t) => t + 1) }
+  const beginShift = () => { chooseBike('shift'); setTick((t) => t + 1) }
   const resume = () => { bikeAudio.start(); keys.clear(); resumeShift() }
   const finishShift = () => { endShift(); keys.clear() }
 
@@ -328,7 +411,8 @@ export default function HUD({ quality, level, onQuality }) {
     buzz.current = { board: shift.boardId, at: performance.now(), banner: { key: shift.boardId, text: first ? 'Você está online · pedidos chegando' : `${shift.offers.length} novos pedidos perto de você` } }
   }
   const sinceBuzz = performance.now() - buzz.current.at
-  const revs = Math.max(0, Math.min(1, (g.rpm - ENGINE.idleRpm) / (ENGINE.redlineRpm - ENGINE.idleRpm)))
+  const spec = g.engineSpec || ENGINE
+  const revs = Math.max(0, Math.min(1, (g.rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm)))
 
   return (
     <div className={`hud${touch ? ' touch-ui' : ''}`}>
@@ -396,6 +480,9 @@ export default function HUD({ quality, level, onQuality }) {
           </div>
         </div>
       )}
+
+      {g.phase === 'select' && <BikeSelect touch={touch} onRide={rideNow} onBack={() => { g.phase = 'title'; setTick((t) => t + 1) }}
+        onStep={(d) => { stepBike(d); setTick((t) => t + 1) }} />}
 
       {riding && (
         <>

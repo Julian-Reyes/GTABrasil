@@ -1,6 +1,7 @@
 // A test scene for the bike and rider (open the game with ?bikelab): the hero
 // model at life size on a strip of road, posed riding (on the pegs, bars a
-// little turned) beside a second one stopped with its feet down, with orbit
+// little turned) beside a second one stopped with its feet down, and the sport
+// bike the same way at -x (window.__bikelabSteer fixes the bars), with orbit
 // controls. window.__bikelabView(px, py, pz, tx, ty, tz) puts the camera
 // somewhere exact. Nothing here touches the game.
 import { useMemo } from 'react'
@@ -10,15 +11,20 @@ import { BikeModel } from './bikeModel.js'
 import { SUN_DIR, SUN_COLOR, FOG_COLOR } from '../world/env.js'
 
 function Bikes() {
-  const [riding, stopped] = useMemo(() => [new BikeModel(), new BikeModel()], [])
+  const [riding, stopped, sport, sportStopped] = useMemo(() => [new BikeModel(), new BikeModel(), new BikeModel('sport'), new BikeModel('sport')], [])
   useFrame(({ clock }) => {
-    riding.update(Math.sin(clock.elapsedTime * 0.6) * 0.15, clock.elapsedTime * 4, 0, null)
+    const steer = window.__bikelabSteer ?? Math.sin(clock.elapsedTime * 0.6) * 0.15
+    riding.update(steer, clock.elapsedTime * 4, 0, null)
     stopped.update(0, 0, 1, null)
+    sport.update(steer, clock.elapsedTime * 4, 0, null)
+    sportStopped.update(0, 0, 1, null)
   })
   return (
     <>
       <primitive object={riding.object} />
       <primitive object={stopped.object} position={[2.2, 0, 0]} />
+      <primitive object={sport.object} position={[-2.4, 0, 0]} />
+      <primitive object={sportStopped.object} position={[-4.8, 0, 0]} />
     </>
   )
 }
