@@ -79,10 +79,11 @@ export default function Bike() {
     const dt = Math.min(rawDt, MAX_FRAME_DT)
     const s = sim.current
 
-    if (game.phase === 'title') {
+    if (game.phase !== 'riding') {
       rider.object.visible = false
       bikeAudio.setLevel(0)
       s.wasTitle = true
+      if (game.phase !== 'title') return // the selection screen's showcase has the camera
       const t = state.clock.elapsedTime * 0.04
       camera.position.set(Math.cos(t) * 1700 - 300, 380 + Math.sin(t * 2) * 60, Math.sin(t) * 1100 + 500)
       camera.up.set(0, 1, 0)
@@ -95,6 +96,11 @@ export default function Bike() {
       return
     }
 
+    if (rider.bike.id !== game.bike) {
+      rider.setBike(game.bike)
+      rider.setFirstPerson(game.view === 'first' && !s.back)
+      bikeAudio.setBike(rider.bike)
+    }
     if (s.wasTitle) {
       s.wasTitle = false
       chase.applyLens()
@@ -148,6 +154,7 @@ export default function Bike() {
     game.heading = pose.heading
     game.speed = rider.telemetry.speed
     game.rpm = rider.engine.rpm
+    game.engineSpec = rider.engine.spec
     game.gear = rider.engine.gear
     game.grounded = rider.telemetry.grounded
     game.landmark = landmarkAt(pose.x, pose.z)

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { skyEnvironment } from '../world/skyEnvironment.js'
+import { Parts, bikeMaterials, box, roundedBox, profile, tube, bent, drum, lamp, ball, lathe, arcBand, spring, sprocket, loft } from './bikeGeometry.js'
+import { sportFrame, sportFrontEnd, sportWheel, backpack, SPORT } from './sportBike.js'
 
 // The delivery rider and their bike: a Rio motoboy on the kind of 150–160 cc
 // air-cooled single (no brand) that carries most of the city's deliveries.
@@ -62,187 +62,6 @@ const THIGH = 0.44
 const SHIN = 0.45
 const UPPER_ARM = 0.3
 const FOREARM = 0.28
-
-// ---- materials ----------------------------------------------------------------------
-
-let materials = null
-function bikeMaterials() {
-  if (materials) return materials
-  const env = typeof document !== 'undefined' ? skyEnvironment() : null
-  const make = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, envMap: env, ...o })
-  materials = {
-    paint: make({ roughness: 0.28, metalness: 0.15, envMapIntensity: 0.9 }), // lacquer
-    matte: make({ roughness: 0.85, metalness: 0, envMapIntensity: 0.25 }), // rubber, plastic, cloth, skin
-    metal: make({ roughness: 0.22, metalness: 0.9, envMapIntensity: 1.1 }), // chrome and polished alloy
-    satin: make({ roughness: 0.5, metalness: 0.6, envMapIntensity: 0.7 }), // cast alloy, frame, engine
-    glass: make({ roughness: 0.06, metalness: 0.3, envMapIntensity: 1.3 }), // lenses, the visor, mirrors
-    lamp: make({ roughness: 0.15, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0.35, envMapIntensity: 1 }), // lit lenses
-  }
-  return materials
-}
-
-// ---- geometry helpers ----------------------------------------------------------------------
-
-/** Paint a geometry one colour; non-indexed, uvs dropped, normals creased so curves are smooth and edges sharp. */
-function paint(geometry, color, crease = 0.6) {
-  let g = geometry.index ? geometry.toNonIndexed() : geometry
-  if (g.attributes.uv) g.deleteAttribute('uv')
-  if (g.attributes.uv1) g.deleteAttribute('uv1')
-  if (crease) g = toCreasedNormals(g, crease)
-  const c = new THREE.Color(color)
-  const n = g.getAttribute('position').count
-  const colors = new Float32Array(n * 3)
-  for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3)
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-  return g
-}
-
-/** Collects parts by material, then merges each material's parts into one mesh. */
-class Parts {
-  constructor() {
-    this.by = {}
-  }
-  add(material, geometry, color, crease) {
-    ;(this.by[material] ||= []).push(paint(geometry, color, crease))
-    return this
-  }
-  group() {
-    const group = new THREE.Group()
-    const mats = bikeMaterials()
-    for (const [key, list] of Object.entries(this.by)) {
-      const geometry = mergeGeometries(list)
-      if (!geometry) throw new Error('Could not merge bike geometry: ' + key)
-      const mesh = new THREE.Mesh(geometry, mats[key])
-      mesh.receiveShadow = true
-      group.add(mesh)
-    }
-    return group
-  }
-}
-
-const box = (w, h, d, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
-  const g = new THREE.BoxGeometry(w, h, d)
-  g.rotateX(rx).rotateY(ry).rotateZ(rz)
-  return g.translate(x, y, z)
-}
-
-/** A box with rounded edges: a rounded rectangle (w × h, in y–z) extruded across x. */
-function roundedBox(w, h, d, r, x = 0, y = 0, z = 0, rx = 0) {
-  const s = new THREE.Shape()
-  const hw = d / 2 - r, hh = h / 2 - r
-  s.moveTo(-hw, -h / 2)
-  s.lineTo(hw, -h / 2)
-  s.quadraticCurveTo(d / 2, -h / 2, d / 2, -hh)
-  s.lineTo(d / 2, hh)
-  s.quadraticCurveTo(d / 2, h / 2, hw, h / 2)
-  s.lineTo(-hw, h / 2)
-  s.quadraticCurveTo(-d / 2, h / 2, -d / 2, hh)
-  s.lineTo(-d / 2, -hh)
-  s.quadraticCurveTo(-d / 2, -h / 2, -hw, -h / 2)
-  const b = Math.min(r, w / 2) * 0.8
-  const g = new THREE.ExtrudeGeometry(s, { depth: w - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b * 0.6, bevelSegments: 2, curveSegments: 3 })
-  g.translate(0, 0, -(w - 2 * b) / 2)
-  g.rotateY(Math.PI / 2) // extrusion along x; shape's x becomes -z
-  g.rotateX(rx)
-  return g.translate(x, y, z)
-}
-
-/** A side profile [[z, y], ...] extruded across x, `width` wide, with a generous rounded bevel. */
-function profile(points, width, bevel, x = 0) {
-  const s = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)))
-  const depth = Math.max(0.001, width - 2 * bevel)
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.85, bevelSegments: 4, curveSegments: 8 })
-  g.translate(0, 0, -depth / 2)
-  // shape x is the bike's z; the extrusion becomes the bike's -x
-  g.rotateY(-Math.PI / 2)
-  return g.translate(x, 0, 0)
-}
-
-/** A round tube between two points. */
-function tube(from, to, r, sides = 10, r2 = r) {
-  const axis = new Vector3().subVectors(to, from)
-  const g = new THREE.CylinderGeometry(r2, r, axis.length(), sides)
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(v(0, 1, 0), axis.clone().normalize()))
-  const mid = new Vector3().addVectors(from, to).multiplyScalar(0.5)
-  return g.translate(mid.x, mid.y, mid.z)
-}
-
-/** A tube bent along a smooth curve through the points. */
-function bent(points, r, segments = 32, sides = 10) {
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), segments, r, sides, false)
-}
-
-/** A cylinder lying along x (a hub, a cover), centred at (x, y, z). */
-function drum(r, width, x, y, z, segments = 24) {
-  return new THREE.CylinderGeometry(r, r, width, segments).rotateZ(Math.PI / 2).translate(x, y, z)
-}
-
-/** A cylinder along z (a lamp, a silencer), centred at (x, y, z). */
-function lamp(r, depth, x, y, z, segments = 20, r2 = r) {
-  return new THREE.CylinderGeometry(r2, r, depth, segments).rotateX(Math.PI / 2).translate(x, y, z)
-}
-
-function ball(r, x, y, z, sx = 1, sy = 1, sz = 1, w = 16, h = 12) {
-  return new THREE.SphereGeometry(r, w, h).scale(sx, sy, sz).translate(x, y, z)
-}
-
-/** A solid of revolution about x: profile [[radius, offset along x], ...]. */
-function lathe(points, segments = 36) {
-  return new THREE.LatheGeometry(points.map(([r, a]) => new THREE.Vector2(r, a)), segments).rotateZ(-Math.PI / 2)
-}
-
-/** A curved band round the x axis (a mudguard): radius r, width w, from angle a0 to a1 (0 = forward, up positive). */
-function arcBand(r, w, thick, a0, a1, segments = 18) {
-  const pos = []
-  const P = (a, rr, x) => [x, Math.sin(a) * rr, Math.cos(a) * rr]
-  for (let i = 0; i < segments; i++) {
-    const a = a0 + ((a1 - a0) * i) / segments, b = a0 + ((a1 - a0) * (i + 1)) / segments
-    for (const [rr, flip] of [[r + thick, false], [r, true]]) {
-      // a gentle crown across the band
-      const quad = [P(a, rr, -w / 2), P(b, rr, -w / 2), P(b, rr + 0.012, 0), P(a, rr + 0.012, 0), P(a, rr, w / 2), P(b, rr, w / 2)]
-      const tris = [[0, 1, 2], [0, 2, 3], [3, 2, 5], [3, 5, 4]]
-      for (const t of tris) for (const k of flip ? [t[0], t[2], t[1]] : t) pos.push(...quad[k])
-    }
-    for (const x of [-w / 2, w / 2]) {
-      const q = [P(a, r, x), P(b, r, x), P(b, r + thick, x), P(a, r + thick, x)]
-      const order = x < 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]
-      for (const k of order) pos.push(...q[k])
-    }
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  g.computeVertexNormals()
-  return g
-}
-
-/** A coil spring between two points: a helix of `turns` round a radius. */
-function spring(from, to, radius, wire, turns) {
-  const axis = new Vector3().subVectors(to, from)
-  const len = axis.length()
-  const q = new THREE.Quaternion().setFromUnitVectors(v(0, 1, 0), axis.normalize())
-  const pts = []
-  const N = turns * 12
-  for (let i = 0; i <= N; i++) {
-    const a = (i / 12) * Math.PI * 2
-    pts.push(v(Math.cos(a) * radius, (i / N) * len, Math.sin(a) * radius).applyQuaternion(q).add(from))
-  }
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), N * 2, wire, 5, false)
-}
-
-/** A toothed sprocket in the y–z plane, centred at (x, y, z). */
-function sprocket(r, teeth, thick, x, y, z) {
-  const s = new THREE.Shape()
-  for (let i = 0; i < teeth * 2; i++) {
-    const a = (i / (teeth * 2)) * Math.PI * 2
-    const rr = i % 2 ? r : r - 0.012
-    i === 0 ? s.moveTo(Math.cos(a) * rr, Math.sin(a) * rr) : s.lineTo(Math.cos(a) * rr, Math.sin(a) * rr)
-  }
-  const hole = new THREE.Path()
-  hole.absarc(0, 0, r * 0.45, 0, Math.PI * 2, true)
-  s.holes.push(hole)
-  const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false, curveSegments: 8 })
-  return g.translate(0, 0, -thick / 2).rotateY(Math.PI / 2).translate(x, y, z)
-}
 
 // ---- the bike ------------------------------------------------------------------------------------
 
@@ -440,55 +259,6 @@ function frontEnd(forkLength, rake) {
 }
 
 // ---- the rider ------------------------------------------------------------------------------------
-
-/**
- * Elliptical cross-sections through a chain of points, joined into a smooth
- * body (torso, neck). `sections`: [[point, width, depth], ...].
- */
-function loft(sections, sides = 14, power = 2) {
-  const pos = [], nrm = []
-  // superelliptical when power > 2: squarer shoulders and a flatter back
-  const e = 2 / power
-  const rings = sections.map(([c, w, d], i) => {
-    const prev = sections[Math.max(0, i - 1)][0], next = sections[Math.min(sections.length - 1, i + 1)][0]
-    const axis = new Vector3().subVectors(next, prev).normalize()
-    const side = v(1, 0, 0).addScaledVector(axis, -axis.x).normalize()
-    const front = new Vector3().crossVectors(side, axis).normalize()
-    return Array.from({ length: sides }, (_, k) => {
-      const a = (k / sides) * Math.PI * 2
-      const ca = Math.cos(a), sa = Math.sin(a)
-      const cx = Math.sign(ca) * Math.abs(ca) ** e, cz = Math.sign(sa) * Math.abs(sa) ** e
-      const p = c.clone().addScaledVector(side, cx * w / 2).addScaledVector(front, cz * d / 2)
-      const gx = Math.sign(ca) * Math.abs(ca) ** (2 - e), gz = Math.sign(sa) * Math.abs(sa) ** (2 - e)
-      const n = side.clone().multiplyScalar(gx / w).addScaledVector(front, gz / d).normalize()
-      return [p, n]
-    })
-  })
-  for (let i = 0; i < rings.length - 1; i++) {
-    for (let k = 0; k < sides; k++) {
-      const a = rings[i][k], b = rings[i][(k + 1) % sides], c = rings[i + 1][(k + 1) % sides], d = rings[i + 1][k]
-      for (const q of [a, c, b, a, d, c]) {
-        pos.push(q[0].x, q[0].y, q[0].z)
-        nrm.push(q[1].x, q[1].y, q[1].z)
-      }
-    }
-  }
-  // close the ends
-  for (const [ring, centre, flip] of [[rings[0], sections[0][0], true], [rings[rings.length - 1], sections[sections.length - 1][0], false]]) {
-    const n = new Vector3().subVectors(centre, sections[flip ? 1 : sections.length - 2][0]).normalize()
-    for (let k = 0; k < sides; k++) {
-      const a = ring[k][0], b = ring[(k + 1) % sides][0]
-      for (const q of flip ? [centre, a, b] : [centre, b, a]) {
-        pos.push(q.x, q.y, q.z)
-        nrm.push(n.x, n.y, n.z)
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
-  return g
-}
 
 /**
  * The rider's body: a courier's jacket over a torso leaning into the bars,
@@ -810,8 +580,29 @@ function joint(from, to, upper, lower, bend, out) {
 
 const SIDES = [1, -1]
 
+/**
+ * How the rider sits on each bike. `seat`/`tilt`: where the body's pivot
+ * (BODY_PIVOT, the base of the spine as riderBody() builds it) goes and how
+ * far the whole upper body tips forward from the CG's upright posture; the
+ * hips, shoulders, helmet and eyes follow. `peg` and `downZ`: feet on the pegs
+ * and where they go down; `grip` / `barOut`: the hands, in the steering frame;
+ * `kneeBend` / `elbowBend`: which way knees and elbows point (x mirrored per side);
+ * `eye` (optional) places the first-person camera.
+ */
+const BODY_PIVOT = v(0, 0.9, -0.23)
+const POSES = {
+  cg: { seat: BODY_PIVOT, tilt: 0, helmetTilt: 0.12, eyeTilt: -0.28, peg: [0.2, 0.39, -0.03], downZ: 0.08,
+    grip: [0.315, 0.162, -0.095], barOut: [0.36, 0.162, -0.095], kneeBend: [0, 0.25, 1], elbowBend: [0.75, -0.55, -0.25] },
+  sport: { seat: v(0, 0.875, -0.34), tilt: 0.58, helmetTilt: 0.2, eye: v(0, 1.44, 0.08), eyeTilt: -0.24, peg: [0.205, 0.42, -0.25], downZ: -0.02,
+    grip: [0.3, 0.02, -0.05], barOut: [0.35, 0.015, -0.062], kneeBend: [0.55, 0.2, 1], elbowBend: [0.85, -0.5, -0.05] },
+}
+
 export class BikeModel {
-  constructor() {
+  /** `kind`: 'cg' or 'sport'; `rider: false` for the bike alone (the selection screen). */
+  constructor(kind = 'cg', { rider = true } = {}) {
+    this.kind = kind === 'sport' ? 'sport' : 'cg'
+    this.hasRider = rider
+    const pose = this.pose = POSES[this.kind]
     this.object = new THREE.Group()
     this.steering = new THREE.Group()
     this.limbs = new Limbs(5200)
@@ -850,43 +641,60 @@ export class BikeModel {
     this.yAxis = new Vector3(0, 1, 0)
     this.xAxis = new Vector3(1, 0, 0)
 
-    this.object.add(frame())
+    const sport = this.kind === 'sport'
+    const steeringHead = this.steeringHead = sport ? SPORT.head : STEERING_HEAD
+    const frontAxle = sport ? SPORT.frontAxle : FRONT_AXLE
+    this.object.add(sport ? sportFrame() : frame())
 
     // The front end pivots about the steering head, along the fork's rake.
-    const fork = FRONT_AXLE.clone().sub(STEERING_HEAD)
+    const fork = frontAxle.clone().sub(steeringHead)
     this.rake = -Math.atan2(fork.z, -fork.y)
     const head = new THREE.Group()
-    head.position.copy(STEERING_HEAD)
+    head.position.copy(steeringHead)
     head.rotation.x = this.rake
     head.add(this.steering)
-    this.steering.add(frontEnd(fork.length(), this.rake))
-    this.frontWheel = wheel(true)
+    this.steering.add(sport ? sportFrontEnd(fork.length()) : frontEnd(fork.length(), this.rake))
+    this.frontWheel = sport ? sportWheel(true) : wheel(true)
     this.frontWheel.position.set(0, -fork.length(), 0)
     this.steering.add(this.frontWheel)
     this.object.add(head)
 
-    this.rearWheel = wheel(false)
-    this.rearWheel.position.copy(REAR_AXLE)
+    this.rearWheel = sport ? sportWheel(false) : wheel(false)
+    this.rearWheel.position.copy(sport ? SPORT.rearAxle : REAR_AXLE)
     this.object.add(this.rearWheel)
 
     // The rider: body and helmet are rigid; the arms and legs are rewritten each frame.
+    // The upper body sits in its own frame, tipped forward over the sport bike's tank.
+    this.torso = new THREE.Group()
+    this.torso.rotation.x = pose.tilt
+    this.torso.position.copy(pose.seat).sub(BODY_PIVOT.clone().applyAxisAngle(this.xAxis, pose.tilt))
+    this.torso.updateMatrix()
+    this.torso.matrixAutoUpdate = false
     this.body = riderBody()
+    this.torso.add(this.body)
+    if (sport) this.torso.add(backpack(BOX, BOX_TRIM, REFLECTIVE)) // no box on this bike: the cargo rides on the courier's back
     this.helmet = helmet()
-    this.helmet.position.set(0, 1.71, -0.01)
-    this.helmet.rotation.x = 0.12
-    this.eye.position.set(0, 1.69, 0.04)
-    this.eye.rotation.set(-0.28, Math.PI, 0, 'YXZ')
-    this.object.add(this.body, this.helmet, this.limbs.mesh, this.eye)
+    this.torso.visible = this.helmet.visible = this.limbs.mesh.visible = rider
+    this.helmet.position.set(0, 1.71, -0.01).applyMatrix4(this.torso.matrix)
+    this.helmet.rotation.x = pose.helmetTilt
+    // first person: where the eyes are, or (tucked over the tank) a little back and up, behind the screen
+    if (pose.eye) this.eye.position.copy(pose.eye)
+    else this.eye.position.set(0, 1.69, 0.04).applyMatrix4(this.torso.matrix)
+    this.eye.rotation.set(pose.eyeTilt, Math.PI, 0, 'YXZ')
+    this.object.add(this.torso, this.helmet, this.limbs.mesh, this.eye)
   }
 
   /** In first person the camera sits inside the helmet, so hide it. */
   setFirstPerson(firstPerson) {
-    this.helmet.visible = !firstPerson
+    this.firstPerson = firstPerson
+    this.helmet.visible = !firstPerson && this.hasRider
+    // tucked over the tank, the eyes are behind the rider's own head and back: hide those too
+    if (this.pose.eye) this.torso.visible = !firstPerson && this.hasRider
   }
 
   /** A point on the bars (in the steering frame) in the bike's frame, with the bars turned by `steer`. */
   barPoint(x, y, z, steer, out) {
-    out.set(x, y, z).applyAxisAngle(this.yAxis, -steer).applyAxisAngle(this.xAxis, this.rake).add(STEERING_HEAD)
+    out.set(x, y, z).applyAxisAngle(this.yAxis, -steer).applyAxisAngle(this.xAxis, this.rake).add(this.steeringHead)
     return out
   }
 
@@ -899,17 +707,20 @@ export class BikeModel {
     this.steering.rotation.y = -steer
     this.frontWheel.rotation.x = wheel
     this.rearWheel.rotation.x = wheel
+    if (!this.hasRider) return
 
     const L = this.limbs
     L.begin()
     for (const side of SIDES) {
       // Legs: from the hip to the peg, or down to the ground, or paddling backwards.
-      this.hip.set(side * 0.1, 0.935, -0.215)
-      const pegX = side * 0.2, pegY = 0.39, pegZ = -0.03
-      let downZ = 0.08
-      if (paddle !== null) downZ = 0.06 + Math.sin(paddle + (side > 0 ? 0 : Math.PI)) * 0.28
+      const P = this.pose
+      this.hip.set(side * 0.1, 0.935, -0.215).applyMatrix4(this.torso.matrix)
+      const pegX = side * P.peg[0], pegY = P.peg[1], pegZ = P.peg[2]
+      let downZ = P.downZ
+      if (paddle !== null) downZ = P.downZ - 0.02 + Math.sin(paddle + (side > 0 ? 0 : Math.PI)) * 0.28
       const t = feetDown
       this.ankle.set(pegX + (side * 0.34 - pegX) * t, pegY + 0.06 + (0.1 - pegY - 0.06) * t, pegZ + (downZ - pegZ) * t)
+      this.kneeBend.set(side * P.kneeBend[0], P.kneeBend[1], P.kneeBend[2])
       joint(this.hip, this.ankle, THIGH, SHIN, this.kneeBend, this.knee)
       // the jeans, thigh through knee to shin, down over the boot
       L.pathStart().pathBones(this.hip, this.knee, this.ankle, 0.09, 7)
@@ -928,10 +739,11 @@ export class BikeModel {
     }
     for (const side of SIDES) {
       // Arms: from inside the shoulder to the grip, which moves as the bars turn.
-      this.shoulder.set(side * 0.178, 1.395, -0.08)
-      this.barPoint(side * 0.315, 0.162, -0.095, steer, this.grip)
+      const P = this.pose
+      this.shoulder.set(side * 0.178, 1.395, -0.08).applyMatrix4(this.torso.matrix)
+      this.barPoint(side * P.grip[0], P.grip[1], P.grip[2], steer, this.grip)
       // Elbows out and a little down, the way riders hold the bars.
-      this.elbowBend.set(side * 0.75, -0.55, -0.25)
+      this.elbowBend.set(side * P.elbowBend[0], P.elbowBend[1], P.elbowBend[2])
       this.reachDir.subVectors(this.grip, this.shoulder).normalize()
       this.wrist.copy(this.grip).addScaledVector(this.reachDir, -0.085)
       joint(this.shoulder, this.wrist, UPPER_ARM, FOREARM, this.elbowBend, this.elbow)
@@ -945,7 +757,7 @@ export class BikeModel {
       this.band0.lerpVectors(this.elbow, this.wrist, 0.86)
       L.segment(this.band0, this.wrist, 0.084, 0.08, 0.088, 0.084, JACKET_DARK)
       // the glove: the back of the hand over the grip, the fingers wrapped round it
-      this.barPoint(side * 0.36, 0.162, -0.095, steer, this.barOut)
+      this.barPoint(side * P.barOut[0], P.barOut[1], P.barOut[2], steer, this.barOut)
       this.barAxis.subVectors(this.barOut, this.grip).normalize()
       this.up.set(0, 1, 0).addScaledVector(this.barAxis, -this.barAxis.y).normalize()
       this.fwd.crossVectors(this.up, this.barAxis).normalize()

@@ -43,3 +43,23 @@ test('closing the throttle slows the bike: engine braking', () => {
   const e = createEngine()
   assert.ok(driveAccel(20, 0, 0, e) < -10)
 })
+
+test('the sport bike is faster everywhere and only reaches its top speed in sixth', async () => {
+  const { BIKES } = await import('./bikes.js')
+  const run = (b) => {
+    const engine = createEngine(b.engine)
+    let speed = 0
+    let to80 = null
+    for (let t = 0; t < 40; t += 1 / 60) {
+      speed = Math.min(b.ride.maxSpeed, speed + driveAccel(speed, 1, 0, engine, b.ride) / 60)
+      stepEngine(engine, { speed, throttle: 1, grounded: true }, 1 / 60)
+      if (to80 === null && speed * 3.6 >= 80) to80 = t
+    }
+    return { speed, gear: engine.gear, to80 }
+  }
+  const cg = run(BIKES.cg), sport = run(BIKES.sport)
+  assert.equal(sport.speed, BIKES.sport.ride.maxSpeed)
+  assert.equal(sport.gear, 6)
+  assert.ok(sport.speed * 3.6 > 135 && cg.speed * 3.6 < 105)
+  assert.ok(sport.to80 < cg.to80 / 2, `0–80 in ${sport.to80.toFixed(1)} s against ${cg.to80.toFixed(1)} s`)
+})

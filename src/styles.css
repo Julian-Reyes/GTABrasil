@@ -443,3 +443,53 @@ kbd {
 .touch-ui .rewards { top: 46px; }
 .touch-ui .reward { width: 270px; padding: 7px 10px; }
 .touch-ui .achievement-list { grid-template-columns: 1fr; }
+
+/* ---- bike selection ---- */
+.select { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(12, 22, 40, 0.55), rgba(12, 22, 40, 0) 26%, rgba(12, 22, 40, 0) 58%, rgba(12, 22, 40, 0.6)); }
+.select-top { position: absolute; top: 26px; left: 0; right: 0; text-align: center; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45); }
+.select-top small { font-size: 12px; letter-spacing: 0.22em; text-transform: uppercase; color: #ffd9a8; }
+.select-top h2 { font-size: clamp(26px, 4vw, 40px); margin-top: 4px; }
+.select-dots { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
+.select-dots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.35); transition: all .25s; }
+.select-dots i.on { width: 26px; border-radius: 99px; background: #f7c600; }
+.select-arrow { position: absolute; top: 44%; transform: translateY(-50%); width: 76px; height: 76px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; background: #f7c600; border: 3px solid #fff3b0; color: #2a1e00;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35), 0 0 0 6px rgba(247, 198, 0, 0.25); }
+.select-arrow svg { width: 38px; height: 38px; }
+.select-arrow.right { right: clamp(18px, 5vw, 70px); animation: arrow-nudge 1.6s ease-in-out infinite; }
+.select-arrow.left { left: clamp(18px, 5vw, 70px); }
+.select-arrow:hover { background: #ffd83a; transform: translateY(-50%) scale(1.07); }
+.select-arrow.right:hover { animation: none; }
+@keyframes arrow-nudge { 0%, 100% { transform: translateY(-50%); } 50% { transform: translate(7px, -50%); } }
+.select-card { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); width: min(560px, calc(100vw - 32px));
+  padding: 18px 22px 16px; border-radius: 18px; background: rgba(12, 20, 36, 0.78); border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35); pointer-events: auto; animation: card-in .35s ease; }
+@keyframes card-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translateX(-50%); } }
+.select-name { display: flex; align-items: center; gap: 10px; }
+.select-name b { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: 26px; font-weight: 800; letter-spacing: -0.01em; }
+.select-owned, .select-lock { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.select-owned { background: rgba(51, 224, 122, 0.18); color: #7dffa8; }
+.select-lock { background: rgba(247, 198, 0, 0.18); color: #ffe45c; }
+.select-kind { margin-top: 2px; font-size: 13px; color: #ffd9a8; font-weight: 700; }
+.select-card p { margin: 8px 0 12px; font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, 0.85); }
+.select-stats { display: grid; gap: 7px; }
+.select-stats > div { display: grid; grid-template-columns: 96px 1fr 92px; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; }
+.select-stats em { font-style: normal; text-align: right; color: #fff3c2; font-variant-numeric: tabular-nums; }
+.select-bar { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.select-bar div { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #e0a800, #ffe45c); transition: width .5s cubic-bezier(.2, .8, .2, 1); }
+.select-unlock { margin-top: 12px; display: grid; gap: 6px; font-size: 12px; color: #ffe7b8; }
+.select-unlock .level-track { width: 100%; }
+.select-buttons { display: flex; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.select-buttons button { display: flex; align-items: center; gap: 8px; }
+.select-buttons button span { margin: 0; }
+.select-buttons button.primary { min-width: 170px; justify-content: center; }
+.select-buttons button:disabled { cursor: not-allowed; background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.6); border-color: rgba(255, 255, 255, 0.2); transform: none; }
+.select-hint { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-size: 11px; opacity: .7; display: none; }
+.touch-ui .select-top { top: max(10px, env(safe-area-inset-top)); }
+.touch-ui .select-top h2 { font-size: 22px; }
+.touch-ui .select-arrow { width: 58px; height: 58px; }
+.touch-ui .select-arrow svg { width: 28px; height: 28px; }
+.touch-ui .select-card { bottom: max(10px, env(safe-area-inset-bottom)); padding: 12px 14px; }
+.touch-ui .select-card p { display: none; }
+.touch-ui .select-name b { font-size: 20px; }
