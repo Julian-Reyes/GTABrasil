@@ -12,20 +12,13 @@ import { resetTouchInput } from '../input.js'
 import { QUALITY_LEVELS, QUALITY_CHOICES } from '../quality.js'
 import { acceptOffer, cancelOrder, dismissResult, currentTarget } from '../delivery/delivery.js'
 import { courierRating, payFactor, formatRating } from '../delivery/rating.js'
-import { formatMoney, rushBonus } from '../delivery/pay.js'
+import { formatMoney } from '../delivery/pay.js'
 import { guideBearing } from '../delivery/route.js'
-import { HOLD_TIME, OFFER_REFRESH, RUSH } from '../delivery/tuning.js'
+import { HOLD_TIME, RUSH } from '../delivery/tuning.js'
 import { currentTraffic } from '../traffic/trafficWorld.js'
+import { Flame, CARGO_LABEL, clockText, distanceText, percent } from './deliveryText.jsx'
+import Phone from './Phone.jsx'
 
-/** The rush orders' flame. */
-function Flame({ size = 14 }) {
-  return <svg className="flame" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M12 1.5c.6 4-3.2 5.6-4.9 9-1.9 3.8-.4 9.7 4.9 11.9 5.4-1 8.2-5.6 7-10.7-.6-2.6-2.2-4.1-3.2-5.6-.2 2.2-1 3.4-2.2 4-.3-3.6-.5-6.2-1.6-8.6z" fill="#ff7a1a" />
-    <path d="M12.2 10.5c-.9 2.3-3.4 3.6-3 6.9.3 2.3 1.6 3.9 3 4.5 2.3-.5 3.8-2.6 3.4-5-.3-1.6-1.3-2.4-2-3.4-.3 1.1-.7 1.6-1.3 1.9-.1-1.7.3-3.3-.1-4.9z" fill="#ffd23a" />
-  </svg>
-}
-
-const CARGO_LABEL = { fragile: 'Marmita', drinks: 'Bebidas', pizza: 'Pizza', frozen: 'Açaí', parcel: 'Remédios', groceries: 'Compras' }
 
 // ---------- minimap ----------------------------------------------------------
 // A street map of the whole ridable area, baked once into a canvas the first
@@ -176,6 +169,11 @@ export default function HUD({ quality, level, onQuality }) {
   const lastLandmark = useRef('')
   const [landmark, setLandmark] = useState({ name: '', key: 0 })
   const [touch, setTouch] = useState(() => window.matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0)
+  // the phone: up on its own while there are orders to take, down while one is on the go,
+  // unless the player raised or lowered it (Tab) since the shift last changed between the two
+  const [phoneChoice, setPhoneChoice] = useState(null) // { group, up }
+  const phoneNow = useRef({ group: '', up: false })
+  const buzz = useRef({ board: -1, at: -1e9, banner: null })
 
   useEffect(() => {
     const detect = (e) => { if (e.pointerType === 'touch') setTouch(true) }
@@ -219,6 +217,11 @@ export default function HUD({ quality, level, onQuality }) {
           if (e.code === 'KeyX' && cancelOrder(game.shift)) saveShiftResult()
           if (e.code === 'Enter' || e.code === 'Space') dismissResult(game.shift)
         }
+        if (e.code === 'Tab' && game.mode === 'shift' && game.shift) {
+          e.preventDefault()
+          const { group, up } = phoneNow.current
+          setPhoneChoice({ group, up: !up })
+        }
         if (e.code === 'KeyR') game.respawn = true
         if (e.code === 'KeyV') cycleView()
         if (e.code === 'Escape') { game.phase = 'title'; resetTouchInput(); keys.clear() }
@@ -249,11 +252,17 @@ export default function HUD({ quality, level, onQuality }) {
   const targetDistance = target ? Math.hypot(target.stop.x - g.pos.x, target.stop.z - g.pos.z) : 0
   const bearing = target ? guideBearing(g.pos, target, g.heading) : 0
   const elapsed = active && shift.order.pickedAt != null ? shift.clock - shift.order.pickedAt + (shift.order.timePenalty || 0) : 0
-  const clockText = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
-  const distanceText = (metres) => metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km`
   const rating = courierRating(shift ? shift.ratings : g.progress?.ratings || [])
-  const percent = (factor) => factor === 1 ? 'standard pay' : `pay ${factor > 1 ? '+' : '−'}${Math.round(Math.abs(factor - 1) * 100)}%`
   const scoreColor = (x) => x > 0.65 ? '#33e07a' : x > 0.3 ? '#f2c230' : '#ff5a4a'
+  const phoneGroup = !shift ? '' : shift.phase === 'offers' ? 'offers' : shift.phase === 'result' ? 'result' : 'order'
+  const phoneUp = phoneChoice && phoneChoice.group === phoneGroup ? phoneChoice.up : phoneGroup === 'offers'
+  phoneNow.current = { group: phoneGroup, up: phoneUp }
+  if (shift && shift.boardId !== buzz.current.board) {
+    // a new board of orders came in (the sound is the shift event's): shake, and a banner on the screen
+    const first = buzz.current.board < 0 || shift.boardId <= 1
+    buzz.current = { board: shift.boardId, at: performance.now(), banner: { key: shift.boardId, text: first ? 'Você está online · pedidos chegando' : `${shift.offers.length} novos pedidos perto de você` } }
+  }
+  const sinceBuzz = performance.now() - buzz.current.at
   const revs = Math.max(0, Math.min(1, (g.rpm - ENGINE.idleRpm) / (ENGINE.redlineRpm - ENGINE.idleRpm)))
 
   return (
@@ -301,7 +310,7 @@ export default function HUD({ quality, level, onQuality }) {
               <div>Hold brake when stopped to back up</div>
               <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> steer (hold for a tighter turn)</div>
               <div><kbd>V</kbd> camera · <kbd>R</kbd> respawn · <kbd>M</kbd> mute · <kbd>Esc</kbd> menu</div>
-              <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> accept · <kbd>X</kbd> cancel · <kbd>Enter</kbd> continue</div>
+              <div><kbd>Tab</kbd> phone · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> accept · <kbd>X</kbd> cancel · <kbd>Enter</kbd> continue</div>
             </div>}
           </div>
         </div>
@@ -341,16 +350,9 @@ export default function HUD({ quality, level, onQuality }) {
               <span>{picked ? 'No baú' : 'A coletar'}</span>
             </div>
           })()}
-          {shift?.phase === 'offers' && <div className="order-board">
-            <div className="board-title"><span>Orders nearby</span><span className={`board-rating ${payFactor(rating) > 1 ? 'up' : payFactor(rating) < 1 ? 'down' : ''}`}>★ {formatRating(rating)} · {percent(payFactor(rating))}</span></div>
-            {shift.offers.map((offer, i) => <button key={offer.id} className={`offer${offer.rush ? ' rush' : ''}`} onClick={() => acceptOffer(shift, i)}>
-              <span className="offer-head"><span className="offer-icon"><CargoIcon kind={cargoIconKind(offer)} size={26} /></span><b>[{i + 1}] {offer.pickup.name}</b><span className={`cargo-chip ${offer.cargo}`}>{CARGO_LABEL[offer.cargo]}</span></span>
-              <span>→ {offer.dropoff.name} · {offer.dropoff.street}</span>
-              <span>{distanceText(offer.route)} · até {formatMoney(offer.estPay)}</span>
-              {offer.rush && <span className="rush-tag"><Flame size={13} />Urgente · {clockText(offer.par)} para entregar · bônus {formatMoney(rushBonus(offer.route) * (offer.factor ?? 1))}</span>}
-            </button>)}
-            <div className="refresh"><div style={{ width: `${Math.max(0, 100 * (1 - shift.offersAge / OFFER_REFRESH))}%` }} /></div>
-          </div>}
+          {shift && <Phone shift={shift} up={phoneUp} buzzing={sinceBuzz < 900} banner={sinceBuzz < 2600 ? buzz.current.banner : null}
+            rating={rating} touch={touch} targetDistance={targetDistance}
+            onToggle={() => setPhoneChoice({ group: phoneGroup, up: !phoneUp })} />}
           {target && shift.phase !== 'result' && targetDistance >= 12 && <div className="guide">
             <div className="guide-plane" aria-hidden="true">
               <div className="guide-arrow" style={{ transform: `rotate(${bearing}rad)` }}>

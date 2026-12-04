@@ -10,7 +10,7 @@ import { cleanRatings, courierRating, payFactor, addRating } from './rating.js'
 export function createShift(seed, ratings = []) {
   return { seed: seed >>> 0, phase: 'offers', offers: [], offersAge: 0, order: null, result: null, ratings: cleanRatings(ratings),
     earnings: 0, deliveries: 0, failed: 0, starsSum: 0, bestDelivery: 0, rushes: 0,
-    hold: 0, clock: 0, counter: 0, resultAge: 0, message: '', eventId: 0, eventKind: '' }
+    hold: 0, clock: 0, counter: 0, boardId: 0, resultAge: 0, message: '', eventId: 0, eventKind: '' }
 }
 
 function announce(shift, message, kind = '') {
@@ -27,6 +27,8 @@ function refresh(shift, pos, world) {
   // A tiny synthetic world can have no alternatives when the board refreshes.
   if (!shift.offers.length) shift.offers = makeOffers(world, pos, mulberry32(seed), 3, [], factor)
   shift.offersAge = 0
+  // a new board: the phone buzzes
+  if (shift.offers.length) { shift.boardId = (shift.boardId || 0) + 1; announce(shift, '', 'offers') }
 }
 
 export function acceptOffer(shift, index) {

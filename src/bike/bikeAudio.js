@@ -298,10 +298,54 @@ export class BikeAudio {
     }
   }
 
+  /** The phone on vibrate: two rattling pulses, then the app's soft ping. */
+  buzz() {
+    const g = this.graph
+    if (!g || g.context.state !== 'running' || this.level <= 0) return
+    const ctx = g.context, now = ctx.currentTime
+    for (const t of [0, 0.42]) {
+      const start = now + t
+      const motor = ctx.createOscillator()
+      motor.type = 'sawtooth'
+      motor.frequency.value = 148
+      // the phone rattling on whatever it lies on: the motor chopped at 28 Hz
+      const rattle = ctx.createOscillator()
+      rattle.type = 'square'
+      rattle.frequency.value = 28
+      const depth = ctx.createGain()
+      depth.gain.value = 0.025
+      const amp = ctx.createGain()
+      amp.gain.setValueAtTime(0, start)
+      amp.gain.linearRampToValueAtTime(0.045, start + 0.03)
+      amp.gain.setValueAtTime(0.045, start + 0.27)
+      amp.gain.linearRampToValueAtTime(0, start + 0.32)
+      rattle.connect(depth).connect(amp.gain)
+      const tone = ctx.createBiquadFilter()
+      tone.type = 'lowpass'
+      tone.frequency.value = 520
+      motor.connect(tone).connect(amp).connect(g.master)
+      for (const o of [motor, rattle]) { o.start(start); o.stop(start + 0.34) }
+    }
+    ;[1175, 1568].forEach((f, i) => {
+      const start = now + 0.86 + i * 0.1
+      const o = ctx.createOscillator()
+      o.type = 'sine'
+      o.frequency.value = f
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(0.001, start)
+      gain.gain.linearRampToValueAtTime(0.06, start + 0.015)
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.25)
+      o.connect(gain).connect(g.master)
+      o.start(start)
+      o.stop(start + 0.27)
+    })
+  }
+
   /** Short order cues through the existing master gain, including its mute. */
   playChime(kind) {
     const g = this.graph
     if (!g || g.context.state !== 'running' || this.level <= 0) return
+    if (kind === 'offers') { this.buzz(); return }
     const notes = kind === 'pickup' ? [523, 784] : kind === 'delivery' ? [523, 659, 988] : kind === 'rush' ? [988, 988, 988] : [160, 115]
     const now = g.context.currentTime
     for (let i = 0; i < notes.length; i++) {
