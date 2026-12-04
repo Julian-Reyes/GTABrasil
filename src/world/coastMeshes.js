@@ -276,7 +276,10 @@ const DECK_FRAG = /* glsl */ `
     float kind = floor(vSurf.x + 0.5);
     vec2 p = vSurf.yz; // along the shore, and in from the shoreline (metres)
     float px = max(fwidth(p.x), fwidth(p.y));
-    float fine = 1.0 - smoothstep(4.0, 9.0, px); // the paint fades only far out
+    // metres per pixel along the shore and across it: lane lines are sized by the
+    // one across, dashes by the one along, so they stay sharp far up the avenue
+    float pxN = length(vec2(dFdx(p.y), dFdy(p.y))), pxT = length(vec2(dFdx(p.x), dFdy(p.x)));
+    float fine = 1.0 - smoothstep(4.0, 9.0, pxN); // the paint fades only far out
     vec3 WHITE = vec3(0.62, 0.60, 0.55), BLACK = vec3(0.06, 0.06, 0.07), RUST = vec3(0.42, 0.17, 0.10);
     vec3 PAINT = vec3(0.74, 0.74, 0.70);
     vec3 c = vec3(0.5);
@@ -291,9 +294,9 @@ const DECK_FRAG = /* glsl */ `
       // the bike lane: red, dashed down the middle, white at the edges
       c = vec3(0.40, 0.11, 0.08) * (0.9 + 0.2 * vn(p * 0.3)) * (1.0 + 0.15 * (h12(floor(p * 30.0)) - 0.5) * (1.0 - smoothstep(0.01, 0.04, px)));
       float mid = (${f(N.bike)} + ${f(N.oceanRoad - KERB)}) * 0.5;
-      float m = line(p.y, mid, 0.1, px) * dashes(p.x, 2.0, 0.5, px);
-      m = max(m, line(p.y, ${f(N.bike + 0.12)}, 0.08, px));
-      m = max(m, line(p.y, ${f(N.oceanRoad - KERB - 0.12)}, 0.08, px));
+      float m = line(p.y, mid, 0.1, pxN) * dashes(p.x, 2.0, 0.5, pxT);
+      m = max(m, line(p.y, ${f(N.bike + 0.12)}, 0.08, pxN));
+      m = max(m, line(p.y, ${f(N.oceanRoad - KERB - 0.12)}, 0.08, pxN));
       c = mix(c, PAINT, m * fine);
     } else if (kind < 3.5) {
       c = asphalt(p, px);
@@ -301,8 +304,8 @@ const DECK_FRAG = /* glsl */ `
         // two lanes: solid edge lines, a dashed line between
         float r0 = p.y < ${f((N.median + N.cityRoad) / 2)} ? ${f(N.oceanRoad)} : ${f(N.cityRoad)};
         float lv = p.y - r0;
-        float m = max(line(lv, 0.35, 0.12, px), line(lv, ${f(LANE * 2 + GUTTER * 2 - 0.35)}, 0.12, px));
-        m = max(m, line(lv, ${f(GUTTER + LANE)}, 0.12, px) * dashes(p.x, 8.0, 0.38, px));
+        float m = max(line(lv, 0.35, 0.12, pxN), line(lv, ${f(LANE * 2 + GUTTER * 2 - 0.35)}, 0.12, pxN));
+        m = max(m, line(lv, ${f(GUTTER + LANE)}, 0.12, pxN) * dashes(p.x, 8.0, 0.38, pxT));
         c = mix(c, PAINT * (0.8 + 0.2 * h12(floor(p * 4.0))), m * fine);
         // the gutters, in the kerbs' shadow
         c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.25, min(lv, ${f(LANE * 2 + GUTTER * 2)} - lv)));
