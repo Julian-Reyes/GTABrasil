@@ -9,7 +9,8 @@ const OPEN_MS = 6000
 
 export default function RadioDisplay({ touch, onTurn }) {
   const info = radio.info()
-  const open = performance.now() - radio.changedAt < OPEN_MS || info.status === 'Sem sinal'
+  const volume = performance.now() - radio.volumeAt < 1600
+  const open = performance.now() - radio.changedAt < OPEN_MS || info.status === 'Sem sinal' || volume
   const playing = radio.audible && (info.type === 'gen' || info.status === 'Ao vivo')
   return (
     <div className={`radio ${info.type}${open ? ' open' : ''}${playing ? ' playing' : ''}`} style={{ '--radio': info.colour || '#ff5a4a' }}>
@@ -22,7 +23,10 @@ export default function RadioDisplay({ touch, onTurn }) {
           ? <button className="radio-turn" aria-label="Next station" onClick={() => onTurn(1)}>›</button>
           : <span className="radio-keys"><kbd>Q</kbd><kbd>E</kbd></span>}
       </div>
-      {open && <div className="radio-more">
+      {volume && <div className="radio-more radio-volume-row">
+        <span>Volume</span><div className="radio-vol"><div style={{ width: `${radio.volume * 100}%` }} /></div><b>{Math.round(radio.volume * 100)}</b>
+      </div>}
+      {open && !volume && <div className="radio-more">
         {info.type === 'gen' && <><b>{info.title}</b><span>{info.artist}</span></>}
         {info.type === 'live' && <><b>{info.pending ? 'Real stations, live' : info.name}</b>
           <span>{info.genre} · {info.status || 'Sintonizando…'}{info.status === 'Sem sinal' && (touch ? ' · › next station' : ' · E next station')}</span></>}

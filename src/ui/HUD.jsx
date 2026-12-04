@@ -17,8 +17,8 @@ import { formatMoney } from '../delivery/pay.js'
 import { guideBearing } from '../delivery/route.js'
 import { HOLD_TIME, RUSH } from '../delivery/tuning.js'
 import { currentTraffic } from '../traffic/trafficWorld.js'
-import { Flame, CARGO_LABEL, clockText, distanceText, percent } from './deliveryText.jsx'
-import Phone from './Phone.jsx'
+import { Flame, CARGO_LABEL, clockText, distanceText, percent, Trophy, AchievementList } from './deliveryText.jsx'
+import Phone, { APPS } from './Phone.jsx'
 import RadioDisplay from './RadioDisplay.jsx'
 import { radio } from '../radio/radio.js'
 import { levelOf, xpToNext, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
@@ -169,12 +169,6 @@ function Minimap() {
 // ---------- level and achievements ----------------------------------------------
 
 /** A small trophy, for achievements. */
-export function Trophy({ size = 18 }) {
-  return <svg className="trophy" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M7 3h10v3h3.2c0 3.4-1.7 5.6-4.4 6.1A5.2 5.2 0 0 1 13 15v2.2h3.2V21H7.8v-3.8H11V15a5.2 5.2 0 0 1-2.8-2.9C5.5 11.6 3.8 9.4 3.8 6H7V3Zm-1.2 4.8c.3 1.4 1 2.3 1.6 2.6-.2-.8-.4-1.7-.4-2.6H5.8Zm11 0c0 .9-.2 1.8-.4 2.6.6-.3 1.3-1.2 1.6-2.6h-1.2Z" fill="#f7c600" />
-    <path d="M9 4.6h1.6v6.2c-.9-.6-1.6-2.4-1.6-4.2v-2Z" fill="#fff3b0" opacity=".8" />
-  </svg>
-}
 
 /** Top of the screen: the courier's level and a yellow bar to the next, with what was just earned. */
 function LevelBar({ xp }) {
@@ -221,13 +215,6 @@ function Rewards() {
 }
 
 /** The title screen's list of achievements, earned ones lit. */
-function AchievementList({ earned }) {
-  return <div className="achievement-list">
-    {ACHIEVEMENTS.map((a) => <div key={a.id} className={earned.includes(a.id) ? 'got' : ''}>
-      <Trophy size={20} /><span><b>{a.title}</b><small>{a.text}</small></span><em>+{a.xp} XP</em>
-    </div>)}
-  </div>
-}
 
 // ---------- bike selection ---------------------------------------------------
 
@@ -314,6 +301,10 @@ export default function HUD({ quality, level, onQuality }) {
   const [phoneChoice, setPhoneChoice] = useState(null) // { group, up }
   const phoneNow = useRef({ group: '', up: false })
   const buzz = useRef({ board: -1, at: -1e9, banner: null })
+  // which app is open: motoca in a shift, Sintonia in free ride, a new board of orders opens motoca
+  const phoneApp = useRef({ app: 'music', mode: null })
+  const rideStart = useRef(performance.now())
+  const setApp = (app) => { phoneApp.current.app = app; setTick((t) => t + 1) }
   const [showAchievements, setShowAchievements] = useState(false)
   // Ride on the selection screen: starting to ride is the user gesture browsers require for sound
   function rideNow() {
@@ -366,7 +357,7 @@ export default function HUD({ quality, level, onQuality }) {
           if (e.code === 'KeyX' && cancelOrder(game.shift)) saveShiftResult()
           if (e.code === 'Enter' || e.code === 'Space') dismissResult(game.shift)
         }
-        if (e.code === 'Tab' && game.mode === 'shift' && game.shift) {
+        if (e.code === 'Tab') {
           e.preventDefault()
           const { group, up } = phoneNow.current
           setPhoneChoice({ group, up: !up })
@@ -374,6 +365,16 @@ export default function HUD({ quality, level, onQuality }) {
         if (e.code === 'KeyR') game.respawn = true
         if (e.code === 'KeyV') cycleView()
         if (e.code === 'KeyQ' || e.code === 'KeyE') { radio.turn(e.code === 'KeyE' ? 1 : -1); setTick((t) => t + 1) }
+        if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.code === 'Equal' || e.code === 'NumpadAdd') {
+          radio.setVolume(radio.volume + (e.code === 'Minus' || e.code === 'NumpadSubtract' ? -0.1 : 0.1))
+          setTick((t) => t + 1)
+        }
+        if (e.code === 'KeyT') {
+          // the next app, with the phone up
+          const p = phoneApp.current
+          p.app = APPS[(APPS.indexOf(p.app) + 1) % APPS.length]
+          setPhoneChoice({ group: phoneNow.current.group, up: true })
+        }
         if (e.code === 'Escape') { game.phase = 'title'; resetTouchInput(); keys.clear() }
       } else if (game.phase === 'select') {
         if (e.code === 'ArrowRight' || e.code === 'KeyD') { stepBike(1); setTick((t) => t + 1) }
@@ -405,13 +406,18 @@ export default function HUD({ quality, level, onQuality }) {
   const elapsed = active && shift.order.pickedAt != null ? shift.clock - shift.order.pickedAt + (shift.order.timePenalty || 0) : 0
   const rating = courierRating(shift ? shift.ratings : g.progress?.ratings || [])
   const scoreColor = (x) => x > 0.65 ? '#33e07a' : x > 0.3 ? '#f2c230' : '#ff5a4a'
-  const phoneGroup = !shift ? '' : shift.phase === 'offers' ? 'offers' : shift.phase === 'result' ? 'result' : 'order'
+  if (riding && phoneApp.current.mode !== g.mode) {
+    phoneApp.current = { app: shift ? 'motoca' : 'music', mode: g.mode }
+    rideStart.current = performance.now()
+  }
+  const phoneGroup = !shift ? 'free' : shift.phase === 'offers' ? 'offers' : shift.phase === 'result' ? 'result' : 'order'
   const phoneUp = phoneChoice && phoneChoice.group === phoneGroup ? phoneChoice.up : phoneGroup === 'offers'
   phoneNow.current = { group: phoneGroup, up: phoneUp }
   if (shift && shift.boardId !== buzz.current.board) {
     // a new board of orders came in (the sound is the shift event's): shake, and a banner on the screen
     const first = buzz.current.board < 0 || shift.boardId <= 1
     buzz.current = { board: shift.boardId, at: performance.now(), banner: { key: shift.boardId, text: first ? 'Você está online · pedidos chegando' : `${shift.offers.length} novos pedidos perto de você` } }
+    phoneApp.current.app = 'motoca'
   }
   const sinceBuzz = performance.now() - buzz.current.at
   const spec = g.engineSpec || ENGINE
@@ -484,7 +490,7 @@ export default function HUD({ quality, level, onQuality }) {
               <div>Hold brake when stopped to back up</div>
               <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> steer (hold for a tighter turn)</div>
               <div><kbd>V</kbd> camera · <kbd>C</kbd> look back (hold) · <kbd>R</kbd> respawn · <kbd>M</kbd> mute · <kbd>Esc</kbd> menu</div>
-              <div><kbd>Q</kbd><kbd>E</kbd> radio station</div>
+              <div><kbd>Q</kbd><kbd>E</kbd> radio station · <kbd>−</kbd><kbd>=</kbd> volume · <kbd>T</kbd> phone apps</div>
               <div><kbd>Tab</kbd> phone · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> accept · <kbd>X</kbd> cancel · <kbd>Enter</kbd> continue</div>
             </div>}
           </div>
@@ -530,7 +536,8 @@ export default function HUD({ quality, level, onQuality }) {
               <span>{picked ? 'No baú' : 'A coletar'}</span>
             </div>
           })()}
-          {shift && <Phone shift={shift} up={phoneUp} buzzing={sinceBuzz < 900} banner={sinceBuzz < 2600 ? buzz.current.banner : null}
+          {<Phone app={phoneApp.current.app} onApp={setApp} shift={shift} progress={g.progress}
+            clock={shift ? shift.clock : (performance.now() - rideStart.current) / 1000} up={phoneUp} buzzing={sinceBuzz < 900} banner={sinceBuzz < 2600 ? buzz.current.banner : null}
             rating={rating} touch={touch} targetDistance={targetDistance}
             onToggle={() => setPhoneChoice({ group: phoneGroup, up: !phoneUp })} />}
           {target && shift.phase !== 'result' && targetDistance >= 12 && <div className="guide">
