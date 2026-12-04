@@ -18,3 +18,13 @@ test('late or damaged cargo loses tips and stars', () => {
 test('BRL formatting preserves cents', () => {
   assert.equal(formatMoney(12.4).replace(/\u00a0/g, ' '), 'R$ 12,40')
 })
+test('a rush order pays its bonus only on time', () => {
+  const onTime = computePay({ distance: 1000, par: 100, time: 90, rush: true })
+  const late = computePay({ distance: 1000, par: 100, time: 110, rush: true })
+  const plain = computePay({ distance: 1000, par: 100, time: 90 })
+  assert.ok(onTime.bonus > 0 && onTime.total > plain.total)
+  assert.equal(late.bonus, 0)
+  assert.equal(plain.bonus, 0)
+  assert.equal(computePay({ distance: 1000, par: 100, time: 90, rush: true, condition: 0 }).total, 0)
+  assert.ok(computePay({ distance: 1000, par: 100, time: 90, rush: true, factor: 1.1 }).bonus > onTime.bonus)
+})

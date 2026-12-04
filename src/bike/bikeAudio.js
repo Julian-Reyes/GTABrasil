@@ -302,17 +302,17 @@ export class BikeAudio {
   playChime(kind) {
     const g = this.graph
     if (!g || g.context.state !== 'running' || this.level <= 0) return
-    const notes = kind === 'pickup' ? [523, 784] : kind === 'delivery' ? [523, 659, 988] : [160, 115]
+    const notes = kind === 'pickup' ? [523, 784] : kind === 'delivery' ? [523, 659, 988] : kind === 'rush' ? [988, 988, 988] : [160, 115]
     const now = g.context.currentTime
     for (let i = 0; i < notes.length; i++) {
-      const start = now + i * (kind === 'delivery' ? 0.11 : 0.13)
+      const start = now + i * (kind === 'delivery' ? 0.11 : kind === 'rush' ? 0.09 : 0.13)
       const oscillator = g.context.createOscillator()
-      oscillator.type = kind === 'fail' || kind === 'hit' ? 'triangle' : 'sine'
+      oscillator.type = kind === 'fail' || kind === 'hit' || kind === 'late' ? 'triangle' : kind === 'rush' ? 'square' : 'sine'
       oscillator.frequency.value = notes[i]
       const gain = g.context.createGain()
       gain.gain.setValueAtTime(0.001, start)
-      gain.gain.linearRampToValueAtTime(kind === 'hit' ? 0.07 : 0.13, start + 0.018)
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22)
+      gain.gain.linearRampToValueAtTime(kind === 'hit' ? 0.07 : kind === 'rush' ? 0.05 : 0.13, start + 0.018)
+      gain.gain.exponentialRampToValueAtTime(0.001, start + (kind === 'rush' ? 0.07 : 0.22))
       oscillator.connect(gain).connect(g.master)
       oscillator.start(start)
       oscillator.stop(start + 0.23)

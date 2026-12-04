@@ -302,3 +302,13 @@ kbd {
   }
 }
 @media (prefers-reduced-motion: reduce) { .landmark, .warn { animation: none; } button { transition: none; } }
+/* rush orders: a flame, an orange edge and a countdown */
+.flame { display: inline-block; vertical-align: -2px; margin-right: 4px; flex: none; filter: drop-shadow(0 0 4px rgba(255, 122, 26, .6)); }
+.offer.rush { background: rgba(255, 122, 26, .16); box-shadow: inset 0 0 0 1px rgba(255, 140, 50, .7); }
+.rush-tag { display: flex !important; align-items: center; color: #ffb36b; font-weight: 800; }
+.order-card.rush { border-color: rgba(255, 140, 50, .8); box-shadow: 0 0 16px rgba(255, 122, 26, .3); }
+.rush-clock { color: #ffb36b; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rush-clock.hurry { color: #ffd23a; animation: rush-pulse .5s ease-in-out infinite alternate; }
+@keyframes rush-pulse { to { color: #ff6a3a; } }
+.rush-result { font-size: 14px; font-weight: 800; color: #ffb36b; }
+.rush-result.late { color: #ff9d8f; font-weight: 600; font-size: 12px; }

@@ -11,10 +11,18 @@ import { resetTouchInput } from '../input.js'
 import { QUALITY_LEVELS, QUALITY_CHOICES } from '../quality.js'
 import { acceptOffer, cancelOrder, dismissResult, currentTarget } from '../delivery/delivery.js'
 import { courierRating, payFactor, formatRating } from '../delivery/rating.js'
-import { formatMoney } from '../delivery/pay.js'
+import { formatMoney, rushBonus } from '../delivery/pay.js'
 import { guideBearing } from '../delivery/route.js'
-import { HOLD_TIME, OFFER_REFRESH } from '../delivery/tuning.js'
+import { HOLD_TIME, OFFER_REFRESH, RUSH } from '../delivery/tuning.js'
 import { currentTraffic } from '../traffic/trafficWorld.js'
+
+/** The rush orders' flame. */
+function Flame({ size = 14 }) {
+  return <svg className="flame" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 1.5c.6 4-3.2 5.6-4.9 9-1.9 3.8-.4 9.7 4.9 11.9 5.4-1 8.2-5.6 7-10.7-.6-2.6-2.2-4.1-3.2-5.6-.2 2.2-1 3.4-2.2 4-.3-3.6-.5-6.2-1.6-8.6z" fill="#ff7a1a" />
+    <path d="M12.2 10.5c-.9 2.3-3.4 3.6-3 6.9.3 2.3 1.6 3.9 3 4.5 2.3-.5 3.8-2.6 3.4-5-.3-1.6-1.3-2.4-2-3.4-.3 1.1-.7 1.6-1.3 1.9-.1-1.7.3-3.3-.1-4.9z" fill="#ffd23a" />
+  </svg>
+}
 
 const CARGO_LABEL = { fragile: 'Marmita', drinks: 'Bebidas', pizza: 'Pizza', frozen: 'Açaí', parcel: 'Remédios', groceries: 'Compras' }
 
@@ -248,7 +256,7 @@ export default function HUD({ quality, level, onQuality }) {
               <p>{g.summary.deliveries} deliveries · {g.summary.failed} failed</p>
               <p>{formatMoney(g.summary.earnings)} earned · {g.summary.averageStars.toFixed(1)} ★ average</p>
               <p>Courier rating ★ {formatRating(g.summary.rating)} · {percent(payFactor(g.summary.rating))}</p>
-              <p>Best delivery {formatMoney(g.summary.bestDelivery)}</p>
+              <p>Best delivery {formatMoney(g.summary.bestDelivery)}{g.summary.rushes > 0 && ` · ${g.summary.rushes} urgent on time`}</p>
               <button className="primary" onClick={() => { g.summary = null }}>OK</button>
             </div> : <div className="buttons">
               {g.shift ? <>
@@ -288,10 +296,17 @@ export default function HUD({ quality, level, onQuality }) {
         <>
           <div className="topleft">
             <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas · ★ ${formatRating(rating)}` : 'Free ride'}{!touch && ' · V camera · Esc for menu'}</div>
-            {active && <div className="order-card">
-              <strong>{shift.order.target === 'pickup' ? 'Coletar em' : 'Entregar em'} {target.name}</strong>
+            {active && <div className={`order-card${shift.order.offer.rush ? ' rush' : ''}`}>
+              <strong>{shift.order.offer.rush && <Flame />}{shift.order.target === 'pickup' ? 'Coletar em' : 'Entregar em'} {target.name}</strong>
               <div className="order-meta"><span className={`cargo-chip ${shift.order.offer.cargo}`}>{CARGO_LABEL[shift.order.offer.cargo]}</span>
-                <span className={elapsed > shift.order.offer.par ? 'late' : ''}>{clockText(elapsed)} / {clockText(shift.order.offer.par)}</span></div>
+                {shift.order.offer.rush ? (() => {
+                  // urgent: a countdown from pickup instead of the time taken
+                  const left = shift.order.offer.par - elapsed
+                  if (shift.order.pickedAt == null) return <span className="rush-clock">Urgente · {clockText(shift.order.offer.par)} após coleta</span>
+                  return left >= 0
+                    ? <span className={`rush-clock ${left <= RUSH.warn ? 'hurry' : ''}`}>Urgente · {clockText(Math.ceil(left))} restantes</span>
+                    : <span className="late">Bônus perdido · +{clockText(-left)}</span>
+                })() : <span className={elapsed > shift.order.offer.par ? 'late' : ''}>{clockText(elapsed)} / {clockText(shift.order.offer.par)}</span>}</div>
               <div key={shift.order.cargo.events.length} className={`condition ${shift.order.cargo.events.length ? 'hit' : ''}`}>
                 <div style={{ width: `${shift.order.cargo.condition * 100}%`, background: shift.order.cargo.condition > 0.65 ? '#33e07a' : shift.order.cargo.condition > 0.3 ? '#f2c230' : '#ff5a4a' }} /></div>
               <div className="order-foot"><span>{Math.round(shift.order.cargo.condition * 100)}% condition</span>
@@ -313,10 +328,11 @@ export default function HUD({ quality, level, onQuality }) {
           })()}
           {shift?.phase === 'offers' && <div className="order-board">
             <div className="board-title"><span>Orders nearby</span><span className={`board-rating ${payFactor(rating) > 1 ? 'up' : payFactor(rating) < 1 ? 'down' : ''}`}>★ {formatRating(rating)} · {percent(payFactor(rating))}</span></div>
-            {shift.offers.map((offer, i) => <button key={offer.id} className="offer" onClick={() => acceptOffer(shift, i)}>
+            {shift.offers.map((offer, i) => <button key={offer.id} className={`offer${offer.rush ? ' rush' : ''}`} onClick={() => acceptOffer(shift, i)}>
               <span className="offer-head"><span className="offer-icon"><CargoIcon kind={cargoIconKind(offer)} size={26} /></span><b>[{i + 1}] {offer.pickup.name}</b><span className={`cargo-chip ${offer.cargo}`}>{CARGO_LABEL[offer.cargo]}</span></span>
               <span>→ {offer.dropoff.name} · {offer.dropoff.street}</span>
               <span>{distanceText(offer.route)} · até {formatMoney(offer.estPay)}</span>
+              {offer.rush && <span className="rush-tag"><Flame size={13} />Urgente · {clockText(offer.par)} para entregar · bônus {formatMoney(rushBonus(offer.route) * (offer.factor ?? 1))}</span>}
             </button>)}
             <div className="refresh"><div style={{ width: `${Math.max(0, 100 * (1 - shift.offersAge / OFFER_REFRESH))}%` }} /></div>
           </div>}
@@ -342,7 +358,7 @@ export default function HUD({ quality, level, onQuality }) {
           </div>}
           {shift?.phase === 'result' && <div className="delivery-result">
             <div className="result-card">
-              <h2>{shift.result.ok ? 'Entregue!' : 'Pedido perdido'}</h2>
+              <h2>{shift.result.rush && <Flame size={22} />}{shift.result.ok ? 'Entregue!' : 'Pedido perdido'}</h2>
               <div className="stars">{'★'.repeat(shift.result.stars)}{'☆'.repeat(5 - shift.result.stars)}</div>
               <p>{shift.result.offer.pickup.name} → {shift.result.offer.dropoff.name}</p>
               <div className="scores">
@@ -355,6 +371,9 @@ export default function HUD({ quality, level, onQuality }) {
                 <div key={i} className="damage-event">{event.what} −{Math.round(event.amount * 100)}%</div>)}
               <p>Base {formatMoney(shift.result.base)} · Approach {formatMoney(shift.result.approach)} · Tip {formatMoney(shift.result.tip)}
                 {shift.result.deductions > 0 && ` · Guincho −${formatMoney(shift.result.deductions)}`}</p>
+              {shift.result.rush && shift.result.ok && (shift.result.bonus > 0
+                ? <div className="rush-result"><Flame />Bônus urgente {formatMoney(shift.result.bonus)}</div>
+                : <div className="rush-result late">Urgente, mas atrasado · sem bônus</div>)}
               <strong>Total {formatMoney(shift.result.total)}</strong>
               {(() => {
                 const { ratingBefore: before, rating: after } = shift.result
