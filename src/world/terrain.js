@@ -93,7 +93,9 @@ function mountains(x, z) {
   // Cantagalo / Pavão-Pavãozinho: a steep hill inland, just south-east of the
   // Lagoa, leaving the Arpoador peninsula below it flat (Ipanema and
   // Copacabana meet there, along Rua Francisco Otaviano)
-  m = Math.max(m, peak(x, z, -140, -430, 175, 175, 2.2))
+  // (lower than the real hill, whose slope the 2x squeeze would double: its
+  // favela has streets, which need a hillside they can climb)
+  m = Math.max(m, soften(peak(x, z, -140, -430, 175, 175, 2.2), CANTAGALO.from, CANTAGALO.k))
   m = Math.max(m, peak(x, z, -150, 115, 30, 42, 2)) // Pedra do Arpoador, on the peninsula's south-western point
   m = Math.max(m, peak(x, z, 340, -1480, 710, 330, 1.35)) // Corcovado (needle)
   m = Math.max(m, peak(x, z, 250, -1080, 150, 330, 2)) // Santa Marta slopes
@@ -111,7 +113,9 @@ function mountains(x, z) {
   m = Math.max(m, peak(x, z, -700, 1420, 42, 60, 2.5))
   m = Math.max(m, peak(x, z, -1080, 1400, 30, 50, 2.5))
   if (m > 1) {
-    m += fbm(x * 0.004, z * 0.004) * m * 0.1 + fbm(x * 0.02, z * 0.02) * Math.min(m, 60) * 0.15
+    // the fine crags are smoothed out where a favela's streets climb
+    const crag = 1 - 0.85 * favelaCalm(x, z)
+    m += fbm(x * 0.004, z * 0.004) * m * 0.1 + fbm(x * 0.02, z * 0.02) * Math.min(m, 60) * 0.15 * crag
   }
   return m
 }
@@ -148,12 +152,32 @@ export function slopeAt(x, z) {
   return Math.sqrt(gx * gx + gz * gz)
 }
 
+// The hill keeps its foot (and the Arpoador seafront below it) but above
+// `from` metres rises at only `k` of its slope.
+const CANTAGALO = { from: 35, k: 0.5 }
+/** Heights above `from` squeezed to `k` of their rise, eased in over 20 m. */
+function soften(h, from, k) {
+  if (h <= from) return h
+  const u = h - from
+  return u < 20 ? from + u - (1 - k) * u * u / 40 : from + 20 - (1 - k) * 10 + (u - 20) * k
+}
+
+/** 1 inside a favela that has streets (FAVELAS[].streets), easing to 0 within 120 m outside it. */
+export function favelaCalm(x, z) {
+  let k = 0
+  for (const f of FAVELAS) {
+    if (!f.streets) continue
+    k = Math.max(k, 1 - sstep(f.r, f.r + 120, Math.hypot(x - f.x, z - f.z)))
+  }
+  return k
+}
+
 // Hillside communities. hMin/hMax: elevation band houses cling to. Houses fill
 // the whole zone (see buildFavelas in City.jsx), so r sets how many there are.
 export const FAVELAS = [
-  { name: 'Vidigal', x: -1960, z: 10, r: 260, hMin: 6, hMax: 210 },
+  { name: 'Vidigal', x: -1960, z: 10, r: 260, hMin: 6, hMax: 210, streets: true },
   { name: 'Rocinha', x: -2260, z: -560, r: 400, hMin: 25, hMax: 330 },
-  { name: 'Cantagalo', x: -140, z: -430, r: 230, hMin: 7, hMax: 160 },
+  { name: 'Cantagalo', x: -140, z: -430, r: 230, hMin: 7, hMax: 160, streets: true },
   { name: 'Babilônia', x: 1420, z: -190, r: 220, hMin: 12, hMax: 160 },
   { name: 'Santa Marta', x: 230, z: -1060, r: 200, hMin: 15, hMax: 150 },
 ]

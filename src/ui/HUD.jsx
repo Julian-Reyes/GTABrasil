@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { game, startRide, startShift, resumeShift, endShift, saveShiftResult, cycleView, keys } from '../game.js'
 import { coastZ, favelaAt } from '../world/terrain.js'
 import { terrainAt, allSolids } from '../world/collide.js'
+import { favelaWorld } from '../world/favelas/favelaWorld.js'
 import { coastKindAt } from '../world/coast.js'
 import { bikeAudio } from '../bike/bikeAudio.js'
 import { ENGINE } from '../bike/tuning.js'
@@ -68,6 +69,20 @@ function bakeMinimap() {
     ctx.setTransform(s.c / BAKE.mpp, -s.s / BAKE.mpp, s.s / BAKE.mpp, s.c / BAKE.mpp, (s.x - BAKE.x0) / BAKE.mpp, (s.z - BAKE.z0) / BAKE.mpp)
     ctx.fillRect(-s.hx, -s.hz, s.hx * 2, s.hz * 2)
   }
+  // the favelas' streets, over their houses' colour
+  const fw = favelaWorld()
+  if (fw) {
+    ctx.setTransform(1 / BAKE.mpp, 0, 0, 1 / BAKE.mpp, -BAKE.x0 / BAKE.mpp, -BAKE.z0 / BAKE.mpp)
+    ctx.lineCap = ctx.lineJoin = 'round'
+    for (const r of [...fw.plan.roads].sort((a, b) => a.rank - b.rank)) {
+      ctx.strokeStyle = r.kind === 'avenue' ? 'rgb(150,148,144)' : 'rgb(206,198,184)'
+      ctx.lineWidth = Math.max(r.half * 2, 1.6 * BAKE.mpp)
+      ctx.beginPath()
+      r.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z)))
+      ctx.stroke()
+    }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
   return c
 }
 

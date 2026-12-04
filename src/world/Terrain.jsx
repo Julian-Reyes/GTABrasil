@@ -1,6 +1,6 @@
 import { useMemo, useLayoutEffect } from 'react'
 import * as THREE from 'three'
-import { coastZ, favelaAt, lagoaE, fbm, sstep, MAP_SIZE, CITY as CITY_GRID, cityCols, cityRows, cityTop, cityFoot, cityPlaza, lagoaShoreDist, LAGOA, JOCKEY } from './terrain.js'
+import { coastZ, MAP_SIZE, CITY as CITY_GRID, cityCols, cityRows, cityTop, cityFoot, cityPlaza, lagoaShoreDist, LAGOA, JOCKEY } from './terrain.js'
 import { terrainGrid, TERRAIN_SEG as SEG } from './collide.js'
 import { planStreets, pavingAt, KERB_RADIUS, CROSSWALK, CELL } from './streets.js'
 import { GROUND_INSET } from './buildings.js'
@@ -8,12 +8,9 @@ import { SIDEWALK, ROAD, PARKING } from './streetGrid.js'
 import { SPANS, N } from './coast.js'
 import { PARK, parkType } from './parks.js'
 import { toCoast } from './coastFrame.js'
+import { terrainColor } from './terrainColor.js'
+import { favelaWorld } from './favelas/favelaWorld.js'
 
-const C = (hex) => new THREE.Color(hex)
-const SAND = C('#ecd6a2'), WET = C('#b9a47a'), SEABED = C('#6f7f6a')
-const CITY = C('#9a9387'), DIRT = C('#9b5f3c')
-const ROCK = C('#6f675f'), GRANITE = C('#a09486')
-const FOREST1 = C('#2f5d2a'), FOREST2 = C('#4f7f36'), FOREST3 = C('#244a24')
 
 // Ground detail is drawn in the fragment shader on top of the vertex colours:
 //  - the streets, along block edges with buildings on one side (see streets.js):
@@ -341,7 +338,6 @@ export default function Terrain() {
     const sc = {}
     const lake = new Float32Array(pos.count * 2)
     const col = new THREE.Color()
-    const tmp = new THREE.Color()
     // the same heights the rider and camera collide with (see collide.js)
     const heights = terrainGrid()
     for (let i = 0; i < pos.count; i++) pos.setY(i, heights[i])
@@ -355,31 +351,7 @@ export default function Terrain() {
       const yu = pos.getY(Math.max(0, r - 1) * W + c), yd = pos.getY(Math.min(W - 1, r + 1) * W + c)
       const slope = Math.hypot(yr - yl, yd - yu) / (2 * cell)
       const d = coastZ(x) - z
-      const n = fbm(x * 0.01, z * 0.01, 2)
-
-      if (y < -1) {
-        col.copy(WET).lerp(SEABED, Math.min(1, -y / 20))
-      } else if (d < 75 && y < 5 && lagoaE(x, z) > 1.1) {
-        col.copy(SAND).lerp(WET, y < 0 ? 0.6 : 0)
-      } else if (slope > 1.2) {
-        col.copy(GRANITE).lerp(ROCK, 0.5 + 0.5 * n)
-      } else if (slope > 0.75) {
-        col.copy(ROCK).lerp(FOREST3, 0.35 + 0.3 * n)
-      } else if (favelaAt(x, z) && y > 5) {
-        col.copy(DIRT).lerp(FOREST2, 0.25 + 0.25 * n)
-      } else if (y < 22 && d > 60) {
-        col.copy(CITY).offsetHSL(0, 0, n * 0.04)
-        // too steep to build on: the scrub and trees at a hill's foot
-        col.lerp(tmp.copy(FOREST2).lerp(FOREST1, 0.5 + 0.5 * n), sstep(0.12, 0.3, slope))
-        ground[i * 2] = 1
-        // parkland around the lagoon, thinning out into the city
-        const park = 1 - sstep(70, 150, lagoaShoreDist(x, z))
-        if (park > 0) col.lerp(tmp.copy(FOREST2).lerp(FOREST1, 0.5 + 0.5 * n), park * 0.85)
-      } else {
-        col.copy(FOREST1).lerp(FOREST2, 0.5 + 0.5 * n)
-        tmp.copy(FOREST3)
-        col.lerp(tmp, Math.min(0.6, y / 900))
-      }
+      if (terrainColor(x, z, y, slope, col)) ground[i * 2] = 1
       ground[i * 2 + 1] = d
       const ld = lagoaShoreDist(x, z)
       lake[i * 2] = Math.max(-40, Math.min(120, ld))
@@ -458,6 +430,27 @@ export default function Terrain() {
 
   // City.jsx fills cityTop / cityFoot while it renders, so read them afterwards.
   useLayoutEffect(() => {
+    // the favelas with streets lay their own finer ground (favelaGround.js): leave out the faces under it
+    const fw = favelaWorld()
+    if (fw && !geometry.userData.favelaCut) {
+      geometry.userData.favelaCut = true
+      const index = geometry.index.array, pos = geometry.attributes.position
+      const cell = MAP_SIZE / SEG
+      const keep = (k) => {
+        const x = (pos.getX(index[k]) + pos.getX(index[k + 1]) + pos.getX(index[k + 2])) / 3
+        const z = (pos.getZ(index[k]) + pos.getZ(index[k + 1]) + pos.getZ(index[k + 2])) / 3
+        return !fw.ground.cut.has(Math.floor((z + MAP_SIZE / 2) / cell) * SEG + Math.floor((x + MAP_SIZE / 2) / cell))
+      }
+      const groups = geometry.groups.map((gr) => {
+        const tris = []
+        for (let k = gr.start; k < gr.start + gr.count; k += 3) if (keep(k)) tris.push(index[k], index[k + 1], index[k + 2])
+        return tris
+      })
+      geometry.setIndex(groups.flat())
+      geometry.clearGroups()
+      let start = 0
+      groups.forEach((tris, m) => { geometry.addGroup(start, tris.length, m); start += tris.length })
+    }
     const data = cityMap.image.data
     for (let i = 0; i < cityCols * cityRows; i++) {
       const x = CITY_GRID.x0 + ((i % cityCols) + 0.5) * CITY_GRID.cell
@@ -486,7 +479,7 @@ export default function Terrain() {
     streetMap.needsUpdate = true
     junctionMap.image.data.set(streets.arms.map((v) => v * 127))
     junctionMap.needsUpdate = true
-  }, [cityMap, streetMap, junctionMap])
+  }, [cityMap, streetMap, junctionMap, geometry])
 
   // drawn after the buildings, so the depth test skips the ground hidden behind them
   return <mesh geometry={geometry} material={material} receiveShadow renderOrder={1} />
