@@ -99,6 +99,7 @@ export default function TouchControls() {
         <span className="stick-hint">← → steer</span>
       </div>
       <div className="touch-actions">
+        <HoldButton action="lookBack" label="Hold to look behind you">Look back</HoldButton>
         <HoldButton action="throttle" label="Hold to accelerate">Gas</HoldButton>
         <HoldButton action="brake" label="Hold to brake; hold when stopped to back up">Brake</HoldButton>
       </div>

@@ -7,7 +7,9 @@ import { BIKE_SCALE as S } from './tuning.js'
 // with a little lag, and a ray from the rider to the camera shortens the arm
 // before it can pass through a building or dip under a hill. In first person
 // it sits at the rider's eyes, turning and pitching with the bike but kept
-// level through corners. It drives the R3F default camera.
+// level through corners. Held, look back swings it round in front of the rider
+// (from any view), looking back past them at the road behind, and back again
+// when let go. It drives the R3F default camera.
 
 /** The three points of view: far behind, close behind, and through the rider's eyes. */
 export const CAMERA_VIEWS = ['far', 'near', 'first']
@@ -20,6 +22,8 @@ const CHASE = {
  * First person sits close to the bars, so it needs a nearer near plane. The
  * far plane stays where App.jsx put it, beyond the sky dome.
  */
+/** How far down the road behind the look back is aimed. */
+const LOOK_BACK_AIM = 14
 const NEAR_PLANE = 0.25
 const FIRST_PERSON_NEAR_PLANE = 0.08
 /** A wider view from the saddle, so the mirrors and bars show at the bottom. */
@@ -40,6 +44,7 @@ export class ChaseCamera {
     this.arm = CHASE.far.distance
     this.initialized = false
     this.view = 'far'
+    this.back = false
     this.eyePosition = new THREE.Vector3()
     this.eyeRotation = new THREE.Quaternion()
     this.eyeScale = new THREE.Vector3()
@@ -48,7 +53,7 @@ export class ChaseCamera {
 
   /** Put the camera's lens back to this view's settings (the title screen changes them). */
   applyLens() {
-    const first = this.view === 'first'
+    const first = this.view === 'first' && !this.back
     this.camera.near = first ? FIRST_PERSON_NEAR_PLANE : NEAR_PLANE
     this.camera.fov = first ? FIRST_PERSON_FIELD_OF_VIEW : FIELD_OF_VIEW
     this.camera.updateProjectionMatrix()
@@ -67,10 +72,16 @@ export class ChaseCamera {
   }
 
   /** Follow the rider. `eye` is the rider's eye anchor, used in first person. */
-  update(dt, pose, eye) {
+  update(dt, pose, eye, back = false) {
     const camera = this.camera
     camera.up.set(0, 1, 0)
-    if (this.view === 'first') {
+    if (back !== this.back) {
+      // turn round at once (no swing past the rider) and start the arm afresh
+      this.back = back
+      this.applyLens()
+      this.initialized = false
+    }
+    if (this.view === 'first' && !back) {
       // From the rider's eyes, but with the head held level the way riders do:
       // follow where the bike points and its pitch, not its lean into the corner.
       eye.updateWorldMatrix(true, false)
@@ -80,7 +91,12 @@ export class ChaseCamera {
       camera.lookAt(this.lookTarget)
       return
     }
-    const { distance, height, focusHeight, lookAhead } = CHASE[this.view]
+    // looking back from first person uses the close chase arm, turned round
+    const arm0 = CHASE[this.view === 'first' ? 'near' : this.view]
+    const { distance, focusHeight } = arm0
+    // looking back: a little higher, and aimed well down the road behind, so it shows over the rider's shoulder
+    const height = back ? arm0.height * 1.3 : arm0.height
+    const lookAhead = back ? LOOK_BACK_AIM : arm0.lookAhead
     if (!this.initialized) {
       this.heading = pose.heading
       this.y = pose.y
@@ -97,10 +113,12 @@ export class ChaseCamera {
     const focusY = this.y + focusHeight
     const focusZ = pose.z
 
-    // Unit vector from the focus point back to where the camera wants to be.
-    const backX = -Math.sin(this.heading) * distance
+    // Unit vector from the focus point back to where the camera wants to be
+    // (in front of the rider when looking back).
+    const flip = back ? -1 : 1
+    const backX = -Math.sin(this.heading) * distance * flip
     const backY = height - focusHeight
-    const backZ = -Math.cos(this.heading) * distance
+    const backZ = -Math.cos(this.heading) * distance * flip
     const length = Math.hypot(backX, backY, backZ)
     const dirX = backX / length
     const dirY = backY / length
@@ -121,9 +139,9 @@ export class ChaseCamera {
 
     camera.position.set(cameraX, cameraY, cameraZ)
     camera.lookAt(
-      pose.x + Math.sin(pose.heading) * lookAhead,
+      pose.x + Math.sin(pose.heading) * lookAhead * flip,
       this.y + focusHeight - 0.1,
-      pose.z + Math.cos(pose.heading) * lookAhead,
+      pose.z + Math.cos(pose.heading) * lookAhead * flip,
     )
   }
 }
