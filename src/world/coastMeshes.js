@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { makeInstanced } from './instancing.js'
-import { SPANS, N, LEVEL, KERB, SEA_EDGE, GRASS, LANE, GUTTER, DECAL, KIOSK, KIOSK_NAMES, coastPoint, coastAxes, roadLevel, deckHeight, beachHeight } from './coast.js'
+import { SPANS, N, LEVEL, KERB, SEA_EDGE, GRASS, LANE, GUTTER, DECAL, KIOSK, KIOSK_NAMES, STAIRS, STAIRS_FOOT, treadHeight, coastPoint, coastAxes, roadLevel, deckHeight, beachHeight } from './coast.js'
 import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from './propParts.js'
 
 // surface kinds, read by the deck shader
@@ -145,7 +145,26 @@ function buildDeck(plan) {
 
     // calçadão: a granite band along the sea edge, the wave mosaic, a kerb down to the bike lane
     topBand(B.kerbs, si, t0, t1, N.calcadao, N.calcadao + SEA_EDGE, S.kerb, flat(LEVEL.calcadao))
-    sideFace(B.kerbs, si, t0, t1, N.calcadao, at(LEVEL.calcadao), sand, -1)
+    // granite steps down to the sand all along, except at the ramps and under the kiosks' decks
+    const steps = split(t0, t1, s.noStairs)
+    const sandAt = (n) => (t) => {
+      coastPoint(t, n, P)
+      return Math.min(y0(t) + LEVEL.calcadao, beachHeight(si, t, n, P.x, P.z, plan)) - 0.05
+    }
+    const tread = (j) => (t) => treadHeight(si, t, j, plan)
+    const W = STAIRS.width / STAIRS.treads
+    for (const [a, b] of steps.present) {
+      for (let j = 0; j < STAIRS.treads; j++) {
+        const n0 = STAIRS_FOOT + j * W, n1 = n0 + W
+        topBand(B.kerbs, si, a, b, n0, n1, S.kerb, tread(j))
+        sideFace(B.kerbs, si, a, b, n0, tread(j), j ? tread(j - 1) : sandAt(n0), -1)
+        // the ends of the flight, where a ramp or a deck takes over, or the avenue ends
+        capFace(B.kerbs, si, a, n0, n1, () => tread(j)(a), (n) => sandAt(n)(a), -1)
+        capFace(B.kerbs, si, b, n0, n1, () => tread(j)(b), (n) => sandAt(n)(b), 1)
+      }
+      sideFace(B.kerbs, si, a, b, N.calcadao, at(LEVEL.calcadao), tread(STAIRS.treads - 1), -1)
+    }
+    for (const [a, b] of steps.gaps) sideFace(B.kerbs, si, a, b, N.calcadao, at(LEVEL.calcadao), sand, -1)
     topBand(B.calcadao, si, t0, t1, N.calcadao + SEA_EDGE, N.bike - KERB, S.calcadao, flat(LEVEL.calcadao))
     topBand(B.kerbs, si, t0, t1, N.bike - KERB, N.bike, S.kerb, flat(LEVEL.calcadao))
     sideFace(B.kerbs, si, t0, t1, N.bike, at(LEVEL.calcadao), at(LEVEL.bike), 1)

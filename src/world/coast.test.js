@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { planCity } from './buildings.js'
 import { planStreets, CELL } from './streets.js'
-import { planCoast, SPANS, N, LEVEL, coastPoint, coastAxes, toCoast, deckHeight, beachHeight, roadLevel, onSeafront, coastGround } from './coast.js'
+import { planCoast, SPANS, N, LEVEL, coastPoint, coastAxes, toCoast, deckHeight, beachHeight, roadLevel, onSeafront, coastGround, hasStairs, treadHeight, STAIRS, STAIRS_FOOT } from './coast.js'
 import { heightAt, cityCols, cityRows } from './terrain.js'
 import { slideRider } from './collide.js'
 
@@ -58,7 +58,7 @@ test('the calçadão stands clear above the sand, except at the ramps', () => {
   })
 })
 
-test('you can ride up a ramp from the sand, but not up the calçadão wall', () => {
+test('you can ride up from the sand by a ramp or up the steps, every riser low enough to ride over', () => {
   const out = {}
   const climb = (si, t) => {
     const A = coastAxes(t)
@@ -81,8 +81,19 @@ test('you can ride up a ramp from the sand, but not up the calçadão wall', () 
     const r = plan.spans[si].ramps[1]
     assert.ok(climb(si, r.t), 'up the ramp')
     let t = r.t + 12
-    while (near(plan.spans[si].ramps, t, 1)) t += 3
-    assert.ok(!climb(si, t), 'not up the wall')
+    while (near(plan.spans[si].noStairs, t, 1)) t += 3
+    assert.ok(climb(si, t), `up the steps at t=${t.toFixed(0)}`)
+    // and nowhere is a riser more than the bike can ride over
+    for (let tt = SPANS[si].t0 + 2; tt < SPANS[si].t1 - 2; tt += 7) {
+      if (!hasStairs(si, tt, plan)) continue
+      let last = sandAt(si, tt, STAIRS_FOOT - 0.05)
+      for (let j = 0; j < STAIRS.treads; j++) {
+        const y = treadHeight(si, tt, j, plan)
+        assert.ok(y - last < 0.3 && y > last, `riser ${j} at t=${tt.toFixed(0)}: ${(y - last).toFixed(2)} m`)
+        last = y
+      }
+      assert.ok(deckHeight(si, tt, N.calcadao + 0.1, plan) - last < 0.3, 'the last riser')
+    }
   }
 })
 
