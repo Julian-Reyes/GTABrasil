@@ -47,3 +47,20 @@ test('guide points to the rider’s left and right at cardinal headings', () => 
   assert.ok(Math.abs(guideBearing(pos, { x: 0, z: -100 }, Math.PI / 2) + Math.PI / 2) < 1e-9, 'eastbound, north is left')
   assert.ok(Math.abs(guideBearing(pos, { x: 0, z: 100 }, Math.PI / 2) - Math.PI / 2) < 1e-9, 'eastbound, south is right')
 })
+
+test('now and then one offer is a rush, never a parcel or a long ride', async () => {
+  const { RUSH } = await import('./tuning.js')
+  let boards = 0, rushed = 0
+  for (let seed = 1; seed <= 200; seed++) {
+    const offers = makeOffers(world, { x: 0, z: 0 }, mulberry32(seed))
+    boards++
+    const rush = offers.filter((o) => o.rush)
+    assert.ok(rush.length <= 1)
+    if (!rush.length) continue
+    rushed++
+    const o = rush[0]
+    assert.notEqual(o.cargo, 'parcel')
+    assert.ok(o.route <= RUSH.maxRoute)
+  }
+  assert.ok(rushed > boards * 0.25 && rushed < boards * 0.65, `${rushed} of ${boards} boards had a rush`)
+})

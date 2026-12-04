@@ -373,6 +373,38 @@ export function buildTrafficNet(streets, coast = null) {
     return out
   }
 
+  /** The cross street up from the westbound lanes at opening j of span si, if there is one there. */
+  function mouthUp(si, j, lane) {
+    if (j < 0) return null
+    const c = spans[si].openings[j].c
+    const mouth = mouths.get(c)
+    if (!mouth || mouth.si !== si || mouth.j !== j) return null
+    return edge(`gm:${c}:${Math.min(lane, ns[c].lanes - 1)}`)
+  }
+  /** At the end of the westbound lanes, a U-turn into the eastbound stretch that starts nearest. */
+  function uTurn(e) {
+    const { si } = e.avenue
+    const ex = e.pts[e.pts.length - 2], ez = e.pts[e.pts.length - 1]
+    let best = null, bd = 60
+    for (let j = 0; ; j++) {
+      const to = edge(`ae:${si}:${j}:${e.lane}`)
+      if (!to) break
+      const d = Math.hypot(to.pts[0] - ex, to.pts[1] - ez)
+      if (d < bd) { bd = d; best = to }
+    }
+    return best ? [turn(e, best, false)] : []
+  }
+  /** The westernmost opening of a span with a way off the avenue: the westbound lanes end there. */
+  const lastExits = new Map()
+  function lastExit(si) {
+    if (!lastExits.has(si)) {
+      let j = 0
+      while (j < spans[si].openings.length && !mouthUp(si, j, 0)) j++
+      lastExits.set(si, j)
+    }
+    return lastExits.get(si)
+  }
+
   function computeNext(e) {
     const p = e.key.split(':')
     const kind = p[0]
@@ -387,16 +419,12 @@ export function buildTrafficNet(streets, coast = null) {
     }
     if (kind === 'aw') {
       const { si, j } = e.avenue
-      if (j < 0) return [] // the end of the avenue
+      if (j < lastExit(si)) return uTurn(e) // the very end: round into the eastbound lanes
       const out = []
       // from the kerb lane, a right turn up the cross street; at the last one, from both lanes, and nothing goes on
-      const c = spans[si].openings[j].c
-      const mouth = mouths.get(c)
-      const last = j === 0
-      if ((e.lane === 0 || last) && mouth && mouth.si === si && mouth.j === j) {
-        const up = edge(`gm:${c}:${Math.min(e.lane, ns[c].lanes - 1)}`)
-        if (up) out.push(turn(e, up, true))
-      }
+      const last = j === lastExit(si)
+      const up = (e.lane === 0 || last) && mouthUp(si, j, e.lane)
+      if (up) out.push(turn(e, up, true))
       if (!(last && out.length)) {
         const across = edge(`awt:${si}:${j}:${e.lane}`)
         if (across) out.push(across)

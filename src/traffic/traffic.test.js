@@ -48,6 +48,18 @@ test('the network has lanes on the streets and the avenue, and every lane goes s
   assert.ok(dead < net.lanes.length * 0.01, `${dead} dead-end lanes`)
 })
 
+test('nothing a vehicle can drive onto leads off the end of the avenue (the westbound lanes turn round)', () => {
+  const seen = new Set(), stack = [...net.lanes]
+  while (stack.length) {
+    const e = stack.pop()
+    if (seen.has(e)) continue
+    seen.add(e)
+    const next = net.next(e)
+    if (e.key.startsWith('a')) assert.ok(next.length, `${e.key} is a dead end`)
+    stack.push(...next)
+  }
+})
+
 test('lanes run along their street, and one-way streets only carry traffic their way', () => {
   for (const e of net.lanes) {
     if (!e.key.startsWith('g:')) continue

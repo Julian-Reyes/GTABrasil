@@ -1,6 +1,6 @@
 // A shift is plain mutable data; the rider advances it at exactly 60 Hz.
 import { mulberry32 } from '../world/terrain.js'
-import { RATING, CARGO, RING_RADIUS, STOP_SPEED, HOLD_TIME, OFFER_REFRESH, RESULT_TIME, CANCEL_PENALTY, RESPAWN_PENALTY, RESPAWN_TIME } from './tuning.js'
+import { RATING, RUSH, CARGO, RING_RADIUS, STOP_SPEED, HOLD_TIME, OFFER_REFRESH, RESULT_TIME, CANCEL_PENALTY, RESPAWN_PENALTY, RESPAWN_TIME } from './tuning.js'
 import { makeOffers } from './orders.js'
 import { freshCargo, stepCargo } from './cargo.js'
 import { computePay } from './pay.js'
@@ -9,8 +9,8 @@ import { cleanRatings, courierRating, payFactor, addRating } from './rating.js'
 /** ratings: the courier's recent stars (progress.ratings); the shift keeps its own copy and adds to it. */
 export function createShift(seed, ratings = []) {
   return { seed: seed >>> 0, phase: 'offers', offers: [], offersAge: 0, order: null, result: null, ratings: cleanRatings(ratings),
-    earnings: 0, deliveries: 0, failed: 0, starsSum: 0, bestDelivery: 0,
-    hold: 0, clock: 0, counter: 0, resultAge: 0, message: '', eventId: 0, eventKind: '' }
+    earnings: 0, deliveries: 0, failed: 0, starsSum: 0, bestDelivery: 0, rushes: 0,
+    hold: 0, clock: 0, counter: 0, boardId: 0, resultAge: 0, message: '', eventId: 0, eventKind: '' }
 }
 
 function announce(shift, message, kind = '') {
@@ -27,15 +27,18 @@ function refresh(shift, pos, world) {
   // A tiny synthetic world can have no alternatives when the board refreshes.
   if (!shift.offers.length) shift.offers = makeOffers(world, pos, mulberry32(seed), 3, [], factor)
   shift.offersAge = 0
+  // a new board: the phone buzzes
+  if (shift.offers.length) { shift.boardId = (shift.boardId || 0) + 1; announce(shift, '', 'offers') }
 }
 
 export function acceptOffer(shift, index) {
   if (shift.phase !== 'offers' || !shift.offers[index]) return false
   const offer = shift.offers[index]
-  shift.order = { offer, cargo: freshCargo(), startedAt: shift.clock, pickedAt: null, target: 'pickup', deductions: [] }
+  shift.order = { offer, cargo: freshCargo(), startedAt: shift.clock, pickedAt: null, target: 'pickup', deductions: [], warned: false, expired: false }
   shift.offers = []
   shift.phase = 'toPickup'
   shift.hold = 0
+  if (offer.rush) announce(shift, 'Pedido urgente! O prazo começa na coleta', 'rush')
   return true
 }
 
@@ -75,12 +78,19 @@ export function currentTarget(shift) {
   return shift.order.target === 'pickup' ? shift.order.offer.pickup : shift.order.offer.dropoff
 }
 
+/** Seconds left on the clock since pickup (negative once late), or null before pickup. */
+export function timeLeft(shift) {
+  const order = shift?.order
+  if (!order || order.pickedAt == null) return null
+  return order.offer.par - (shift.clock - order.pickedAt + (order.timePenalty || 0))
+}
+
 function finish(shift, ok) {
   const order = shift.order
   const time = order.pickedAt == null ? 0 : shift.clock - order.pickedAt + (order.timePenalty || 0)
   const condition = ok ? order.cargo.condition : 0
   const deductions = order.deductions.reduce((sum, d) => sum + d.amount, 0)
-  const pay = computePay({ distance: order.offer.route, approach: order.offer.routeToPickup, condition, time, par: order.offer.par, deductions, factor: order.offer.factor ?? 1 })
+  const pay = computePay({ distance: order.offer.route, approach: order.offer.routeToPickup, condition, time, par: order.offer.par, deductions, factor: order.offer.factor ?? 1, rush: !!order.offer.rush })
   const ratingBefore = courierRating(shift.ratings)
   addRating(shift.ratings, ok ? pay.stars : RATING.failed)
   shift.result = { offer: order.offer, ok, time, par: order.offer.par, condition, ...pay, events: [...order.cargo.events], deductions,
@@ -93,6 +103,7 @@ function finish(shift, ok) {
     shift.deliveries++
     shift.starsSum += pay.stars
     shift.bestDelivery = Math.max(shift.bestDelivery, pay.total)
+    if (pay.bonus > 0) shift.rushes++
     announce(shift, 'Entregue!', 'delivery')
   } else {
     shift.failed++
@@ -123,6 +134,11 @@ export function stepShift(shift, { dt, pos, sample }, world) {
     stepCargo(order.cargo, sample, CARGO[order.offer.cargo], { par: order.offer.par })
     if (order.cargo.events.length > previousEvents && order.cargo.events.at(-1).amount >= 0.1) announce(shift, '', 'hit')
     if (order.cargo.condition <= 0) { finish(shift, false); return }
+    if (order.offer.rush) {
+      const left = timeLeft(shift)
+      if (!order.warned && left <= RUSH.warn) { order.warned = true; if (left > 0) announce(shift, `Faltam ${RUSH.warn} s!`, 'rush') }
+      if (!order.expired && left < 0) { order.expired = true; announce(shift, 'Bônus urgente perdido', 'late') }
+    }
   }
   if (shift.phase === 'toPickup' || shift.phase === 'toDropoff') {
     if (stopped) { shift.phase = order.target === 'pickup' ? 'loading' : 'handover'; shift.hold = 0 }
@@ -136,7 +152,7 @@ export function stepShift(shift, { dt, pos, sample }, world) {
         order.cargo = freshCargo()
         shift.phase = 'toDropoff'
         shift.hold = 0
-        announce(shift, 'Pedido coletado!', 'pickup')
+        announce(shift, order.offer.rush ? 'Pedido coletado! Corre!' : 'Pedido coletado!', 'pickup')
       } else finish(shift, true)
     }
   }
@@ -145,5 +161,5 @@ export function stepShift(shift, { dt, pos, sample }, world) {
 export function summarizeShift(shift) {
   return { earnings: shift.earnings, deliveries: shift.deliveries, failed: shift.failed,
     averageStars: shift.deliveries ? shift.starsSum / shift.deliveries : 0, bestDelivery: shift.bestDelivery,
-    rating: courierRating(shift.ratings) }
+    rating: courierRating(shift.ratings), rushes: shift.rushes || 0 }
 }

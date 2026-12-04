@@ -15,6 +15,8 @@ import { setDeliveryWorld } from '../delivery/deliveryWorld.js'
 import { buildTrafficNet } from '../traffic/trafficNet.js'
 import { Traffic } from '../traffic/traffic.js'
 import { setTraffic } from '../traffic/trafficWorld.js'
+import { buildFavelaWorld } from './favelas/favelaWorld.js'
+import { favelaMeshes, planGuardWalls } from './favelas/favelaMeshes.js'
 import { coastMeshes, coastStreamed } from './coastMeshes.js'
 import { planParks } from './parks.js'
 import { parkMeshes } from './parkMeshes.js'
@@ -166,7 +168,11 @@ function buildCity() {
   // the seafront: its kerbs open where the streets reach it, so it needs them first
   const coast = planCoast(streets)
   for (const s of coast.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // its signal posts too
+  // the favelas with streets (Vidigal, with Avenida Niemeyer, and Cantagalo): their roads, ground and houses
+  const favelas = buildFavelaWorld(cityTop, streets)
+  if (import.meta.env.DEV) window.__favelas = favelas
   const spots = planSpots({ details, streets, districtAt, solids: [...props.solids, ...coast.solids] })
+  spots.dropoffs.push(...favelas.spots) // house doors up Vidigal's and Cantagalo's streets
   setDeliveryWorld({ ...spots, streets })
   if (import.meta.env.DEV) console.info(`Delivery spots: ${spots.pickups.length} pickups, ${spots.dropoffs.length} drop-offs`)
   // the moving traffic, on the same streets and the avenue, stopping at the same lights
@@ -175,7 +181,7 @@ function buildCity() {
   if (import.meta.env.DEV) window.__traffic = traffic
   // the avenue's traffic lights stream and run with the streets'
   for (const k of ['lightPoles', 'arms', 'heads', 'signs']) if (props[k]) props[k].push(...coast.signals[k])
-  return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast)], props, beach: coastStreamed(coast), coast }
+  return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast), ...favelaMeshes(favelas)], props, beach: coastStreamed(coast), coast, favelas }
 }
 
 // Every tree, as data for TreeField (trees/: drawn by level of detail round
@@ -211,16 +217,18 @@ function buildTrees(coast, props) {
 // the favelas (umbrellas, palms, clouds, boats) exactly where it was.
 const LEGACY_FAVELA_RAND_CALLS = 58764
 
-function buildFavelas() {
+function buildFavelas(favelas) {
   for (let i = 0; i < LEGACY_FAVELA_RAND_CALLS; i++) rand()
-  const fr = mulberry32(101)
   const houses = []
   const tanks = []
   // Houses sit on a jittered grid a little tighter than a house is wide, so
   // they touch and overlap wall to wall, and each one is turned to face
-  // downhill so rows follow the contours like terraces.
+  // downhill so rows follow the contours like terraces. Each favela draws
+  // from its own stream; the ones with streets are planned in favelaHouses.js.
   const STEP = 6.6
-  for (const f of FAVELAS) {
+  for (const [k, f] of FAVELAS.entries()) {
+    if (f.streets) continue
+    const fr = mulberry32(101 + k * 7919)
     for (let gz = -f.r; gz <= f.r; gz += STEP) {
       for (let gx = -f.r; gx <= f.r; gx += STEP) {
         const x = f.x + gx + (fr() - 0.5) * STEP * 0.5
@@ -261,8 +269,19 @@ function buildFavelas() {
       }
     }
   }
+  // Vidigal's and Cantagalo's, along their streets
+  const own = favelas.houses
+  houses.push(...own.houses)
+  tanks.push(...own.tanks)
+  for (const s of own.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'house')
+  const walls = planGuardWalls(favelas.plan.roads, favelas.ground)
+  for (const w of walls) addSolid(w.x, w.z, w.sx, w.sz, w.ry, w.y + w.sy, 'wall')
   const tankGeo = new THREE.CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0)
-  return [makeInstanced(boxGeo, facadeMat('favela-facade', FAVELA_FACADE), houses), makeInstanced(tankGeo, flatMat(), tanks, { cast: false })]
+  return [
+    makeInstanced(boxGeo, facadeMat('favela-facade', FAVELA_FACADE), houses),
+    makeInstanced(tankGeo, flatMat(), tanks, { cast: false }),
+    makeInstanced(boxGeo, flatMat(), [...own.foundations, ...walls]),
+  ]
 }
 
 // The beach, its avenue and everything on them are planned in coast.js and drawn
@@ -455,7 +474,7 @@ export default function City() {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
     const city = buildCity()
-    const objects = [...city.meshes, ...buildFavelas(), ...(burnLegacyBeachRand(), []), buildClouds(), ...buildBoats()]
+    const objects = [...city.meshes, ...buildFavelas(city.favelas), ...(burnLegacyBeachRand(), []), buildClouds(), ...buildBoats()]
     const greenery = buildTrees(city.coast, city.props)
     objects.push(...greenery.meshes)
     return { objects, props: city.props, beach: city.beach, trees: greenery.trees }

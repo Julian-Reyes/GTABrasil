@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createShift, stepShift, acceptOffer, cancelOrder, dismissResult, penalizeRespawn } from './delivery.js'
+import { createShift, stepShift, acceptOffer, cancelOrder, dismissResult, penalizeRespawn, timeLeft } from './delivery.js'
 
 const pickup = { id: 'p:1', name: 'PADARIA', cargo: 'fragile', stop: { x: 200, z: 0 }, street: 'R. das Acácias' }
 const dropoff = { id: 'd:1', name: 'EDIFÍCIO CORAL', stop: { x: 700, z: 0 }, street: 'R. das Gaivotas' }
@@ -89,4 +89,36 @@ test('a shift starts from the saved ratings', () => {
   const shift = createShift(1, [2, 2, 2, 2, 2])
   step(shift, { x: 0, z: 0 })
   assert.equal(shift.offers[0].factor, 0.75)
+})
+
+test('a rush order counts down from pickup, warns, and pays its bonus on time', () => {
+  const shift = start()
+  shift.order.offer = { ...shift.order.offer, rush: true }
+  step(shift, pickup.stop)
+  hold(shift, pickup.stop)
+  assert.ok(Math.abs(timeLeft(shift) - shift.order.offer.par) < 0.1, 'the clock started at pickup')
+  // ride most of the clock away, then deliver
+  const par = shift.order.offer.par
+  let warned = false
+  for (let t = 0; t < par - 10; t += 1) { step(shift, { x: 400, z: 0 }, sample(), 1); if (shift.message.startsWith('Faltam')) warned = true }
+  assert.ok(warned, 'warned near the deadline')
+  step(shift, dropoff.stop)
+  hold(shift, dropoff.stop)
+  assert.equal(shift.phase, 'result')
+  assert.ok(shift.result.bonus > 0)
+  assert.equal(shift.rushes, 1)
+})
+
+test('a late rush order loses its bonus', () => {
+  const shift = start()
+  shift.order.offer = { ...shift.order.offer, rush: true }
+  step(shift, pickup.stop)
+  hold(shift, pickup.stop)
+  for (let t = 0; t < shift.order.offer.par + 5; t += 1) step(shift, { x: 400, z: 0 }, sample(), 1)
+  assert.ok(timeLeft(shift) < 0)
+  assert.equal(shift.message, 'Bônus urgente perdido')
+  step(shift, dropoff.stop)
+  hold(shift, dropoff.stop)
+  assert.equal(shift.result.ok, true)
+  assert.equal(shift.result.bonus, 0)
 })

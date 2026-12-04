@@ -19,3 +19,10 @@ export const RESPAWN_TIME = 5
 // cancelled orders count as 1). Pay for base and approach is multiplied by
 // 1 + slope × (rating − par), held between min and max: 5.0 pays +10%, 4.0 −15%.
 export const RATING = { window: 20, prior: 5, par: 4.6, slope: 0.25, min: 0.75, max: 1.1, failed: 1 }
+// Rush orders: now and then one offer on the board is urgent (never a parcel).
+// Its par is cut to `par` of a normal one, counted from pickup like any other,
+// and on time it pays a bonus of bonus + perKm × km (scaled by the courier
+// rating like base pay); late, the bonus is gone and the tip and stars are
+// scored against the tighter par. `warn` seconds before the deadline the HUD
+// and a chime say so.
+export const RUSH = { chance: 0.45, par: 0.7, bonus: 4, perKm: 3, maxRoute: 1300, warn: 15 }

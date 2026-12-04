@@ -298,21 +298,65 @@ export class BikeAudio {
     }
   }
 
+  /** The phone on vibrate: two rattling pulses, then the app's soft ping. */
+  buzz() {
+    const g = this.graph
+    if (!g || g.context.state !== 'running' || this.level <= 0) return
+    const ctx = g.context, now = ctx.currentTime
+    for (const t of [0, 0.42]) {
+      const start = now + t
+      const motor = ctx.createOscillator()
+      motor.type = 'sawtooth'
+      motor.frequency.value = 148
+      // the phone rattling on whatever it lies on: the motor chopped at 28 Hz
+      const rattle = ctx.createOscillator()
+      rattle.type = 'square'
+      rattle.frequency.value = 28
+      const depth = ctx.createGain()
+      depth.gain.value = 0.025
+      const amp = ctx.createGain()
+      amp.gain.setValueAtTime(0, start)
+      amp.gain.linearRampToValueAtTime(0.045, start + 0.03)
+      amp.gain.setValueAtTime(0.045, start + 0.27)
+      amp.gain.linearRampToValueAtTime(0, start + 0.32)
+      rattle.connect(depth).connect(amp.gain)
+      const tone = ctx.createBiquadFilter()
+      tone.type = 'lowpass'
+      tone.frequency.value = 520
+      motor.connect(tone).connect(amp).connect(g.master)
+      for (const o of [motor, rattle]) { o.start(start); o.stop(start + 0.34) }
+    }
+    ;[1175, 1568].forEach((f, i) => {
+      const start = now + 0.86 + i * 0.1
+      const o = ctx.createOscillator()
+      o.type = 'sine'
+      o.frequency.value = f
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(0.001, start)
+      gain.gain.linearRampToValueAtTime(0.06, start + 0.015)
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.25)
+      o.connect(gain).connect(g.master)
+      o.start(start)
+      o.stop(start + 0.27)
+    })
+  }
+
   /** Short order cues through the existing master gain, including its mute. */
   playChime(kind) {
     const g = this.graph
     if (!g || g.context.state !== 'running' || this.level <= 0) return
-    const notes = kind === 'pickup' ? [523, 784] : kind === 'delivery' ? [523, 659, 988] : [160, 115]
+    if (kind === 'offers') { this.buzz(); return }
+    const notes = kind === 'pickup' ? [523, 784] : kind === 'delivery' ? [523, 659, 988] : kind === 'rush' ? [988, 988, 988] : [160, 115]
     const now = g.context.currentTime
     for (let i = 0; i < notes.length; i++) {
-      const start = now + i * (kind === 'delivery' ? 0.11 : 0.13)
+      const start = now + i * (kind === 'delivery' ? 0.11 : kind === 'rush' ? 0.09 : 0.13)
       const oscillator = g.context.createOscillator()
-      oscillator.type = kind === 'fail' || kind === 'hit' ? 'triangle' : 'sine'
+      oscillator.type = kind === 'fail' || kind === 'hit' || kind === 'late' ? 'triangle' : kind === 'rush' ? 'square' : 'sine'
       oscillator.frequency.value = notes[i]
       const gain = g.context.createGain()
       gain.gain.setValueAtTime(0.001, start)
-      gain.gain.linearRampToValueAtTime(kind === 'hit' ? 0.07 : 0.13, start + 0.018)
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22)
+      gain.gain.linearRampToValueAtTime(kind === 'hit' ? 0.07 : kind === 'rush' ? 0.05 : 0.13, start + 0.018)
+      gain.gain.exponentialRampToValueAtTime(0.001, start + (kind === 'rush' ? 0.07 : 0.22))
       oscillator.connect(gain).connect(g.master)
       oscillator.start(start)
       oscillator.stop(start + 0.23)

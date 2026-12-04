@@ -10,69 +10,21 @@
 // trunks...), registered by City.jsx while it builds the scenery. They reach
 // down into the ground, so each is a column from below the terrain up to its
 // roof. A roof can be ridden on; a wall pushes the rider's circle back out.
-import { heightAt, coastZ, MAP_SIZE, HALF } from './terrain.js'
+import { coastZ, HALF } from './terrain.js'
+import { TERRAIN_SEG, terrainGrid, terrainAt } from './terrainGrid.js'
+import { favelaWorld } from './favelas/favelaWorld.js'
 import { coastGround } from './coast.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
 
-export const TERRAIN_SEG = 420
-const W = TERRAIN_SEG + 1
-const CELL = MAP_SIZE / TERRAIN_SEG
-
-let grid = null
-/** Terrain heights at the mesh vertices, row by row from the north-west corner. */
-export function terrainGrid() {
-  if (!grid) {
-    grid = new Float32Array(W * W)
-    for (let iz = 0; iz < W; iz++) {
-      const z = iz * CELL - HALF
-      for (let ix = 0; ix < W; ix++) grid[iz * W + ix] = heightAt(ix * CELL - HALF, z)
-    }
-  }
-  return grid
-}
-
-/**
- * Height of the terrain mesh at (x, z). Writes the face's unit normal into
- * `out` (nx, ny, nz) when given. PlaneGeometry splits each grid cell along the
- * diagonal from its south-west to its north-east corner, so this does too.
- */
-export function terrainAt(x, z, out) {
-  const H = terrainGrid()
-  const gx = (x + HALF) / CELL
-  const gz = (z + HALF) / CELL
-  const ix = Math.min(TERRAIN_SEG - 1, Math.max(0, Math.floor(gx)))
-  const iz = Math.min(TERRAIN_SEG - 1, Math.max(0, Math.floor(gz)))
-  const u = gx - ix
-  const v = gz - iz
-  const a = H[iz * W + ix] // (u, v) = (0, 0)
-  const d = H[iz * W + ix + 1] // (1, 0)
-  const b = H[(iz + 1) * W + ix] // (0, 1)
-  const c = H[(iz + 1) * W + ix + 1] // (1, 1)
-  let h, sx, sz
-  if (u + v <= 1) {
-    sx = d - a
-    sz = b - a
-    h = a + u * sx + v * sz
-  } else {
-    sx = c - b
-    sz = c - d
-    h = c - (1 - u) * sx - (1 - v) * sz
-  }
-  if (out) {
-    const nx = -sx / CELL, nz = -sz / CELL
-    const l = Math.hypot(nx, 1, nz)
-    out.nx = nx / l
-    out.ny = 1 / l
-    out.nz = nz / l
-  }
-  return h
-}
+export { TERRAIN_SEG, terrainGrid, terrainAt }
 
 // The seafront (coast.js) is its own set of surfaces: sand, then the avenue's
 // bands, each at its own height. Inside its footprint they replace the terrain.
 const cg = { nx: 0, ny: 1, nz: 0, sand: false }
 let onCoast = false // whether the last groundAt() landed on the seafront
 let onSand = false
+const fg = { nx: 0, ny: 1, nz: 0, road: null }
+let onFavela = false, onFavelaRoad = false
 
 /** Height of the ground the rider rides on at (x, z): the seafront where it is, else the terrain mesh. */
 export function groundAt(x, z, out) {
@@ -89,6 +41,18 @@ export function groundAt(x, z, out) {
   }
   onCoast = false
   onSand = false
+  // the favelas with streets have their own roads and finer ground
+  const fw = favelaWorld()
+  if (fw) {
+    const f = fw.ground.groundAt(x, z, fg)
+    if (f === f) {
+      onFavelaRoad = fg.road !== null
+      onFavela = true
+      if (out) { out.nx = fg.nx; out.ny = fg.ny; out.nz = fg.nz }
+      return f
+    }
+  }
+  onFavela = false
   return terrainAt(x, z, out)
 }
 
@@ -215,6 +179,7 @@ export function isPaved(x, z, onRoof) {
   if (onRoof) return true
   const h = groundAt(x, z)
   if (onCoast) return !onSand
+  if (onFavela) return onFavelaRoad
   return coastZ(x) - z > 60.5 && h < 22
 }
 

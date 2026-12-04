@@ -1,6 +1,7 @@
 // Seeded order offers, independent from every city-planning random stream.
 import { routeDistance } from './route.js'
 import { computePay, parTime } from './pay.js'
+import { RUSH } from './tuning.js'
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const point = (p) => p.stop || p
@@ -28,7 +29,15 @@ export function makeOffers(world, riderPos, rnd, count = 3, excludeIds = [], fac
     const route = routeDistance(pickup, dropoff)
     const par = parTime(route, pickup.cargo)
     const estPay = computePay({ distance: route, approach: routeToPickup, condition: 1, time: 0, par, factor }).total
-    offers.push({ id: `${pickup.id}:${dropoff.id}`, pickup, dropoff, cargo: pickup.cargo, routeToPickup, route, par, estPay, factor })
+    offers.push({ id: `${pickup.id}:${dropoff.id}`, pickup, dropoff, cargo: pickup.cargo, routeToPickup, route, par, estPay, factor, rush: false })
+  }
+  // now and then one of them is urgent: a tighter par for a bonus
+  const candidates = offers.filter((o) => o.cargo !== 'parcel' && o.route <= RUSH.maxRoute)
+  if (candidates.length && rnd() < RUSH.chance) {
+    const o = candidates[Math.floor(rnd() * candidates.length)]
+    o.rush = true
+    o.par *= RUSH.par
+    o.estPay = computePay({ distance: o.route, approach: o.routeToPickup, condition: 1, time: 0, par: o.par, factor, rush: true }).total
   }
   return offers
 }

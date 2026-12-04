@@ -162,7 +162,7 @@ export class Traffic {
 
   /** Keep a few edges of route ahead, choosing turns as they come. */
   extend(v) {
-    while (v.route.length < 4) {
+    while (v.route.length && v.route.length < 4) {
       const options = this.net.next(v.route[v.route.length - 1])
       if (!options.length) return
       let total = 0
@@ -287,6 +287,7 @@ export class Traffic {
 
   drive(v, dt, player) {
     const e0 = v.route[0]
+    if (!e0) { v.gone = true; return } // drove off the end of a dead end
     const bike = v.kind === 'bike'
     let want = e0.limit * v.aggression
     // the roads ahead: slow in time for a slower one (a turn), stop for a red
