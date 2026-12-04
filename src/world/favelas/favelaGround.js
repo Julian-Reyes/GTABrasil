@@ -237,7 +237,10 @@ function carve(p, roads, pads) {
   }
   const bound = (at, target, dd) => {
     if (dd > REACH) return
-    const up = target + BANK * dd, down = target - BANK * dd
+    // the bank steepens away from the road, so even on a hillside steeper than BANK it meets the
+    // natural ground before REACH instead of ending in a cliff
+    const rise = BANK * dd + 0.4 * Math.max(0, dd - 6) ** 2
+    const up = target + rise, down = target - rise
     if (up < hi[at]) hi[at] = up
     if (down > lo[at]) lo[at] = down
   }

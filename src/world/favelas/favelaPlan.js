@@ -240,11 +240,105 @@ function reach(net, field, p, maxGrade, radius, mask) {
   return path && path.length > 1 ? path : null
 }
 
+/**
+ * A terrace lane along a contour, joined to the network wherever along it a
+ * short climb (a ladeira) reaches another road: one every 110 m or so, not
+ * only at its ends, so long terraces round a hillside are reached. Where it
+ * can't be ridden it is broken into the pieces that can; a piece that can't be
+ * joined at all is taken away again.
+ */
+function terraceJoined(net, f, field, mask, terrace, name, reachR) {
+  const cum = lengths(terrace)
+  const saved = { near: field.near.slice(), id: field.id.slice() }
+  const road = net.add('lane', name, terrace, { area: f.name })
+  if (!road) {
+    // halves that can be ridden, if it is long enough to split
+    if (cum.at(-1) < 120) return false
+    const mid = cum.findIndex((c) => c >= cum.at(-1) / 2)
+    const a = terraceJoined(net, f, field, mask, terrace.slice(0, mid - 3), name, reachR)
+    const b = terraceJoined(net, f, field, mask, terrace.slice(mid + 3), a ? name + "'" : name, reachR)
+    return a || b
+  }
+  const before = net.roads.length - 1, pads = net.pads.length
+  let joins = 0, last = -Infinity
+  for (let s = 6; s < road.length - 4; s += 12) {
+    if (s - last < 110) continue
+    const i = road.cum.findIndex((c) => c >= s)
+    const p = road.pts[i]
+    const path = searchPath(field, p, p, {
+      maxGrade: 0.2, mask, near: { x: p.x, z: p.z, r: reachR }, maxNodes: 60000,
+      goal: (c) => field.near[c] < 0.5 && field.id[c] >= 0 && field.id[c] !== road.id && field.id[c] < before + 1,
+    })
+    if (!path || path.length < 3 || lengths(path).at(-1) > reachR * 1.6) continue
+    const to = net.meet(path)
+    if (!to || to.road === road) continue
+    if (net.add('ladeira', `Subida ${net.roads.length}`, path, { from: { road, i, p }, to, area: f.name })) { joins++; last = s }
+  }
+  if (!joins) {
+    // an island: take it away again
+    net.roads.length = before
+    net.pads.length = pads
+    field.near.set(saved.near)
+    field.id.set(saved.id)
+    return false
+  }
+  for (const k of [0, road.pts.length - 1]) {
+    const e = road.pts[k]
+    if (field.idAt(e.x, e.z) === road.id) net.pad(e.x, e.y, e.z)
+  }
+  return true
+}
+
+/**
+ * Becos into whatever is still far from a street: from the buildable point
+ * farthest from every road, a lane out to the nearest one and, if it can, on
+ * the other way to a second, so it runs through; else a dead end with a
+ * turning pad. Again and again until nowhere buildable is more than `gap`
+ * metres from a street.
+ */
+function fillGaps(net, f, field, mask, inside, { gap = 22, max = 80, maxSlope = 0.95 } = {}) {
+  const { cols, rows, cell, h } = field
+  const ok = new Uint8Array(cols * rows)
+  for (let j = 1; j < rows - 1; j++) for (let i = 1; i < cols - 1; i++) {
+    const c = j * cols + i
+    if (!mask[c] || !inside(field.x(i), field.z(j))) continue
+    const slope = Math.hypot(h[c + 1] - h[c - 1], h[c + cols] - h[c - cols]) / (2 * cell)
+    if (slope <= maxSlope) ok[c] = 1
+  }
+  let n = net.roads.filter((r) => r.area === f.name && r.kind === 'lane').length
+  const goalOf = (not) => (c) => field.near[c] < 0.5 && field.id[c] >= 0 && field.id[c] !== not
+  for (let tries = 0; tries < max; tries++) {
+    let best = -1, bd = gap
+    for (let c = 0; c < ok.length; c++) if (ok[c] && field.near[c] > bd) { bd = field.near[c]; best = c }
+    if (best < 0) break
+    const p = { x: field.x(best % cols), z: field.z(Math.floor(best / cols)) }
+    // whatever happens, don't start here again
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) ok[best + j * cols + i] = 0
+    const opt = { maxGrade: 0.19, mask, near: { x: p.x, z: p.z, r: 110 }, maxNodes: 40000, clear: 9, free: 6 }
+    const a = searchPath(field, p, p, { ...opt, goal: goalOf(-1) })
+    if (!a || a.length < 3) continue
+    const ma = net.meet(a)
+    if (!ma) continue
+    // on the other way, setting off away from the first
+    const d0 = { x: p.x - a[Math.min(2, a.length - 1)].x, z: p.z - a[Math.min(2, a.length - 1)].z }
+    const dl = Math.hypot(d0.x, d0.z) || 1
+    const b = searchPath(field, p, p, { ...opt, startDir: { x: d0.x / dl, z: d0.z / dl }, goal: goalOf(ma.road.id) })
+    const mb = b && b.length > 2 ? net.meet(b) : null
+    let road = null
+    if (mb && mb.road !== ma.road) road = net.add('lane', `Beco ${n + 1}`, [...[...b].reverse(), ...a.slice(1)], { from: mb, to: ma, area: f.name })
+    if (!road && lengths(a).at(-1) > 14) {
+      road = net.add('lane', `Beco ${n + 1}`, a, { to: ma, area: f.name })
+      if (road) net.pad(road.pts[0].x, road.pts[0].y, road.pts[0].z)
+    }
+    if (road) n++
+  }
+}
+
 /** Terrace lanes along the contours, then ladeiras up between them. */
-function growStreets(net, f, field, mask, { from, to, step, rnd }) {
+function growStreets(net, f, field, mask, { from, to, step, rnd, within = null, reachR = 45, ladeiraEvery = 40, anywhere = false, fillMask = mask }) {
   const inside = (x, z) => {
     const a = field.at(x, z)
-    return a >= 0 && mask[a] && Math.hypot(x - f.x, z - f.z) < f.r * 0.97
+    return a >= 0 && mask[a] && (within ? within(x, z) : Math.hypot(x - f.x, z - f.z) < f.r * 0.97)
   }
   const insideMask = makeMask(field, inside)
   let n = net.roads.filter((r) => r.area === f.name && r.kind === 'lane').length // carry on the numbering
@@ -262,9 +356,10 @@ function growStreets(net, f, field, mask, { from, to, step, rnd }) {
       for (const r of runs) {
         if (lengths(r).at(-1) < 45) continue
         const terrace = r.filter((_, i) => i % 2 === 0 || i === r.length - 1)
+        if (anywhere) { terraceJoined(net, f, field, mask, terrace, `Beco ${n + 1}`, reachR) && n++; continue }
         // join each end to the network by a short climb, if it can
-        const a = reach(net, field, terrace[0], 0.18, 45, mask)
-        const b = reach(net, field, terrace[terrace.length - 1], 0.18, 45, mask)
+        const a = reach(net, field, terrace[0], 0.18, reachR, mask)
+        const b = reach(net, field, terrace[terrace.length - 1], 0.18, reachR, mask)
         if (!a && !b) continue
         if (!(a && b) && lengths(terrace).at(-1) < 90) continue // a short stub only adds a dead end
         const path = [...(a ? [...a].reverse() : []), ...terrace, ...(b || [])]
@@ -284,10 +379,10 @@ function growStreets(net, f, field, mask, { from, to, step, rnd }) {
   let k = net.roads.filter((r) => r.area === f.name && r.kind === 'ladeira').length
   for (const road of [...net.roads]) {
     if (road.area !== f.name || road.kind === 'avenue') continue
-    for (let s = 20 + rnd() * 20; s < road.length - 15; s += 40) {
+    for (let s = 20 + rnd() * 20; s < road.length - 15; s += ladeiraEvery) {
       const i = road.cum.findIndex((c) => c >= s)
       const p = road.pts[i]
-      if (!inside(p.x, p.z) || starts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 45)) continue
+      if (!inside(p.x, p.z) || starts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < ladeiraEvery + 5)) continue
       const path = searchPath(field, p, p, {
         maxGrade: 0.2, clear: 9, free: 8, maxNodes: 25000, mask: insideMask, near: { x: p.x, z: p.z, r: 90 },
         goal: (c) => field.near[c] < 0.5 && field.id[c] >= 0 && field.id[c] !== road.id && field.h[c] > p.y + 7,
@@ -299,6 +394,7 @@ function growStreets(net, f, field, mask, { from, to, step, rnd }) {
       if (lad) starts.push(p)
     }
   }
+  fillGaps(net, f, field, fillMask, (x, z) => fillMask[field.at(x, z)] && (within ? within(x, z) : Math.hypot(x - f.x, z - f.z) < f.r * 0.97))
 }
 
 /** The highest buildable point of a favela, for the square at the top of its main road. */
@@ -353,7 +449,7 @@ function planCantagalo(net, f, field, city, entries, rnd) {
       net.pad(last.x, last.y, last.z, 9) // the square at the top
     }
   })
-  growStreets(net, f, field, mask, { from: 24, to: f.top - 6, step: 9, rnd })
+  growStreets(net, f, field, mask, { from: 24, to: f.top - 6, step: 8, rnd, reachR: 90, ladeiraEvery: 32, anywhere: true })
 }
 
 function planVidigal(net, f, field, city, rnd) {
@@ -389,7 +485,9 @@ function planVidigal(net, f, field, city, rnd) {
   const mask2 = makeMask(field, (x, z) => mask[field.at(x, z)] || (landMask[field.at(x, z)] && Math.hypot(x - p2.x, z - p2.z) < 25))
   const path2 = searchPath(field, p2, p2, { maxGrade: MAIN_SEARCH, mask: mask2, clear: 16, free: 14, goal: (c) => field.near[c] < 0.5 && field.id[c] === main.id })
   if (path2) net.add('main', MAIN_NAMES.Vidigal[1], path2, { from: { road: niemeyer, i: along, p: p2 }, to: net.meet(path2), area: f.name, check: false })
-  growStreets(net, f, field, mask, { from: 30, to: f.top - 6, step: 9, rnd })
+  // down by Niemeyer too, where the main roads keep off
+  const fillMask = makeMask(field, (x, z) => landMask[field.at(x, z)] && Math.hypot(x - f.x, z - f.z) < f.r && naturalGround(x, z) > 5)
+  growStreets(net, f, field, mask, { from: 30, to: f.top - 6, step: 8, rnd, reachR: 90, ladeiraEvery: 32, anywhere: true, fillMask })
 }
 
 /**
@@ -442,7 +540,9 @@ function planVidigalLeblon(net, f, vidigal, field, city, entries, rnd) {
   const path = [...up, ...along.slice(1)]
   const road = net.add('steep', 'Ladeira dos Dois Irmãos', path, { from: { p: { ...entry, y: y0 }, level: 3 }, to: net.meet(path), area: f.name, check: false })
   if (!road) return
-  growStreets(net, f, field, makeMask(field, (x, z) => mask[field.at(x, z)] && band(x, z)), { from: f.hMin, to: f.top, step: 9, rnd })
+  // the band's own terraces, round the shoulder and on into Vidigal's upper streets, so the two are one favela
+  const upper = (x, z) => (near(x, z, f, 10) && band(x, z)) || (near(x, z, vidigal, -10) && field.heightAt(x, z) > f.hMin - 14)
+  growStreets(net, f, field, makeMask(field, (x, z) => mask[field.at(x, z)] && upper(x, z)), { from: f.hMin + 3, to: f.top, step: 8, rnd, within: upper, reachR: 90, ladeiraEvery: 32, anywhere: true })
 }
 
 /** Where the Ladeira dos Dois Irmãos reaches the band of houses on the face, before turning along it. */
@@ -493,7 +593,7 @@ export function planFavelas(built, streets) {
     net.field = field
     for (const road of net.roads) field.mark(road.pts, road.half, road.id)
     const rnd = mulberry32(f.name.length * 7919)
-    const area = { ...f, top: f.lobe ? f.hMax - 25 : TOPS[f.name] ?? f.hMax - 20 }
+    const area = { ...f, top: f.lobe ? f.hMax - 6 : TOPS[f.name] ?? f.hMax - 20 }
     if (f.lobe === 'leblon') planVidigalLeblon(net, area, areas.find((a) => a.name === f.name), field, city, streetEntries(f, built, streets), rnd)
     else if (f.name === 'Vidigal') planVidigal(net, area, field, city, rnd)
     else planCantagalo(net, area, field, city, streetEntries(f, built, streets), rnd)

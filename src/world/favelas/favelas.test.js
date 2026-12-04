@@ -89,3 +89,39 @@ test('favela addresses are reached up the streets from the city, and paid for th
   const below = { stop: { x: up.via.x, z: up.via.z + 40 } }
   assert.ok(routeDistance(below, up) >= up.climb)
 })
+
+test('every street is joined to the rest of its favela, so each is one network you can ride all of', () => {
+  const parent = plan.roads.map((r) => r.id)
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])))
+  for (const r of plan.roads) for (const end of [r.from, r.to]) if (end) parent[find(r.id)] = find(end.road)
+  for (const area of ['Vidigal', 'Cantagalo']) {
+    const roots = new Set(plan.roads.filter((r) => r.area === area).map((r) => find(r.id)))
+    assert.equal(roots.size, 1, `${area} is in ${roots.size} pieces`)
+  }
+})
+
+test('the band of houses facing Leblon has streets of its own, up through the houses', () => {
+  const face = plan.areas.find((a) => a.lobe === 'leblon'), main = plan.areas.find((a) => a.name === 'Vidigal' && !a.lobe)
+  const onFace = (p) => Math.hypot(p.x - face.x, p.z - face.z) < face.r && Math.hypot(p.x - main.x, p.z - main.z) >= main.r && p.y >= face.hMin - 3
+  const metres = plan.roads.reduce((m, r) => m + 2 * r.pts.filter(onFace).length, 0)
+  assert.ok(metres > 1200, `${metres} m of street in the band`)
+  const levels = new Set(plan.roads.filter((r) => r.kind === 'lane' && r.pts.some(onFace)).map((r) => Math.round(r.pts[0].y / 8)))
+  assert.ok(levels.size >= 3, 'terraces at several heights')
+  // and nearly every house there is on or close to one
+  const near = houses.solids.filter((s) => onFace({ ...s, y: ground.patchAt(s.x, s.z) }))
+  assert.ok(near.filter((s) => ground.clearance(s.x, s.z) < 20).length / near.length > 0.9)
+})
+
+test('poles, cables and parked bikes line the favela streets, off the road itself', () => {
+  const { life } = world
+  assert.ok(life.poles.length + life.lampPoles.length > 400, 'poles down the streets')
+  assert.ok(life.wires.length / 6 > 20000, 'the tangle of cables')
+  assert.ok(life.motos.length > 150 && life.awnings.length > 100 && life.signs.length > 150)
+  for (const p of [...life.poles, ...life.lampPoles]) {
+    const c = ground.clearance(p.x, p.z)
+    assert.ok(c > 0.1 && c < 0.45, `a pole ${c.toFixed(2)} m from the road edge`)
+  }
+  // bikes at the edge of the road, on it
+  for (const m of life.motos) assert.ok(ground.clearance(m.x, m.z) < 0 && ground.clearance(m.x, m.z) > -0.8)
+  for (let i = 0; i < life.wires.length; i++) assert.ok(Number.isFinite(life.wires[i]))
+})

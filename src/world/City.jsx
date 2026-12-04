@@ -17,6 +17,7 @@ import { Traffic } from '../traffic/traffic.js'
 import { setTraffic } from '../traffic/trafficWorld.js'
 import { buildFavelaWorld } from './favelas/favelaWorld.js'
 import { favelaMeshes, planGuardWalls } from './favelas/favelaMeshes.js'
+import { favelaLifeMeshes, favelaStreamed } from './favelas/favelaLifeMeshes.js'
 import { coastMeshes, coastStreamed } from './coastMeshes.js'
 import { planParks } from './parks.js'
 import { parkMeshes } from './parkMeshes.js'
@@ -37,63 +38,172 @@ const flatMat = () => new THREE.MeshStandardMaterial({ flatShading: true, roughn
 const FAVELA_SINK = 4
 const FAVELA_MAX_SLOPE = 1.05
 
-// Favela houses: stacked storeys in paint, bare brick or render, slab edges,
-// small windows with the odd light on, and concrete or corrugated roofs.
+// Favela houses: each storey built when the money came, so the ground floor is
+// painted and the ones above often still bare brick between grey concrete
+// columns and beams, or rough render; framed windows with grilles, shutters or
+// a curtain, now and then blue glass; streaks under the sills and damp at the
+// foot. The front (local +z: the street, or downhill) has the door at street
+// level, or a roller shutter (a shop, vHouse.x 1) or an open bar with its
+// counter and shelves (2). Roofs are bare slabs or corrugated sheet (vHouse.y).
 const FAVELA_FACADE = /* glsl */ `
         float winMask = 0.0;
         float winGlint = 0.0;
         float h = vBoxPos.y - ${FAVELA_SINK.toFixed(1)}; // houses are sunk into the slope
         float floorH = 3.0;
+        float s7 = fract(vSeed * 7.0), s13 = fract(vSeed * 13.0), s31 = fract(vSeed * 31.0);
         if (abs(vBoxNormal.y) > 0.5) {
-          // roof: mostly bare concrete slabs with a low wall-coloured rim,
-          // the rest corrugated sheet in grey-blue or rust
           vec2 edge = 0.5 * vBoxSize.xz - abs(vBoxPos.xz);
           float rim = 1.0 - smoothstep(0.3, 0.45, min(edge.x, edge.y));
-          float kind = fract(vSeed * 5.0);
-          vec3 slab = vec3(0.60, 0.58, 0.55) * (0.88 + 0.24 * fract(vSeed * 17.0));
-          float ridge = vBoxPos.x * 2.2;
-          float ridges = mix(0.9 + 0.1 * step(0.5, fract(ridge)), 0.95, smoothstep(0.3, 0.8, fwidth(ridge)));
-          vec3 sheet = mix(vec3(0.52, 0.56, 0.60), vec3(0.50, 0.33, 0.24), step(0.5, fract(vSeed * 29.0))) * ridges;
-          diffuseColor.rgb = kind < 0.62 ? mix(slab, diffuseColor.rgb * 0.9, rim) : sheet;
+          vec3 slab = vec3(0.60, 0.58, 0.55) * (0.88 + 0.24 * s13);
+          // water stains and patches on the slab
+          float stain = towerHash(floor(vBoxPos.xz * 0.9) + vSeed * 9.0);
+          slab *= 0.9 + 0.1 * stain;
+          float ridge = vBoxPos.x * 2.6;
+          float ridges = mix(0.86 + 0.14 * smoothstep(0.3, 0.5, abs(fract(ridge) - 0.5) * 2.0), 0.93, smoothstep(0.3, 0.8, fwidth(ridge)));
+          vec3 sheet = mix(vec3(0.58, 0.60, 0.60), vec3(0.50, 0.33, 0.24), step(0.6, s31)) * ridges;
+          // rust and moss creep across the sheets
+          sheet *= 0.85 + 0.15 * towerHash(floor(vBoxPos.xz * vec2(0.6, 1.2)) + vSeed * 3.0);
+          diffuseColor.rgb = vHouse.y > 0.5 ? sheet : mix(slab, diffuseColor.rgb * 0.9, rim);
         } else {
           bool xFace = abs(vBoxNormal.x) > 0.5;
-          float along = xFace ? vBoxPos.z : vBoxPos.x;
+          bool front = !xFace && vBoxNormal.z > 0.5;
+          float along = xFace ? vBoxPos.z * sign(vBoxNormal.x) * -1.0 : vBoxPos.x * sign(vBoxNormal.z);
           float wallW = xFace ? vBoxSize.z : vBoxSize.x;
           float storey = floor(max(h, 0.0) / floorH);
           float floors = floor((vBoxSize.y - ${FAVELA_SINK.toFixed(1)}) / floorH + 0.01);
+          float fy = h / floorH;
+          float sy = fract(fy);
 
-          // every storey was built at a different time: upper ones are often
-          // still bare brick or grey render instead of the ground floor's paint
+          // what each storey is finished in: 0 paint, 1 bare brick in a concrete frame, 2 grey render
           float fr = towerHash(vec2(storey, vSeed * 53.0));
+          float finish = 0.0;
+          if (storey > 0.5) finish = fr < 0.42 ? 1.0 : (fr < 0.57 ? 2.0 : 0.0);
+          else if (s7 < 0.12) finish = 1.0; // never painted at all
           vec3 wall = diffuseColor.rgb;
-          if (storey > 0.5) {
-            vec3 brick = vec3(0.62, 0.34, 0.22) * (0.85 + 0.3 * fract(fr * 7.0));
-            wall = fr < 0.4 ? brick : (fr < 0.55 ? vec3(0.60, 0.58, 0.54) : wall);
+          if (finish > 1.5) wall = vec3(0.60, 0.58, 0.54) * (0.92 + 0.12 * fr);
+          if (finish > 0.5 && finish < 1.5) {
+            // ceramic blocks in courses, the mortar oozing between
+            vec2 bp = vec2(along / 0.39, h / 0.2);
+            bp.x += 0.5 * mod(floor(bp.y), 2.0);
+            vec2 bf = fract(bp), bw = fwidth(bp);
+            float bx = smoothstep(0.03, 0.03 + bw.x * 1.5, bf.x) * smoothstep(0.03, 0.03 + bw.x * 1.5, 1.0 - bf.x);
+            float by = smoothstep(0.06, 0.06 + bw.y * 1.5, bf.y) * smoothstep(0.06, 0.06 + bw.y * 1.5, 1.0 - bf.y);
+            float far = smoothstep(0.2, 0.6, max(bw.x, bw.y));
+            vec3 brick = vec3(0.66, 0.36, 0.22) * (0.82 + 0.3 * towerHash(floor(bp) + vSeed * 17.0));
+            wall = mix(mix(vec3(0.62, 0.57, 0.50), brick, bx * by), vec3(0.62, 0.38, 0.26), far);
+            // the reinforced-concrete frame the bricks fill: corner columns, a beam under each slab
+            float colW = 0.24;
+            float col = step(wallW * 0.5 - colW, abs(along)) + (wallW > 6.0 ? step(abs(along), colW * 0.5) : 0.0);
+            float beam = step(0.88, sy);
+            wall = mix(wall, vec3(0.62, 0.60, 0.56) * (0.9 + 0.1 * fr), clamp(col + beam, 0.0, 1.0));
           }
           // concrete slab edge between storeys
-          float fy = h / floorH;
           float fwy = fwidth(fy);
-          float slabEdge = (1.0 - smoothstep(0.08, 0.08 + fwy, fy - storey)) * step(0.5, storey) * (1.0 - smoothstep(0.25, 0.6, fwy));
+          float slabEdge = (1.0 - smoothstep(0.08, 0.08 + fwy, sy)) * step(0.5, storey) * (1.0 - smoothstep(0.25, 0.6, fwy));
           wall = mix(wall, vec3(0.66, 0.64, 0.60), slabEdge * 0.8);
-          // exposed foundation on the downhill side
+          // rain streaks down from the top, dirt splashed up the bottom metre
+          float streak = towerHash(vec2(floor(along * 2.5), vSeed * 41.0));
+          wall *= 1.0 - 0.13 * streak * smoothstep(0.4, 1.0, streak) * (0.4 + 0.6 * smoothstep(0.0, floors * floorH, h));
+          // pichação: a tag scrawled along the ground floor, not on every house
+          float tu = along - (s31 - 0.5) * max(wallW - 2.2, 0.0) + 0.9;
+          float tv = h - 1.3 - s7 * 0.35;
+          float tyy = 0.15 * sin(tu * 22.0 + s13 * 40.0) * (0.7 + 0.3 * sin(tu * 3.7 + s7 * 9.0)) + 0.04 * sin(tu * 2.3 + s31 * 9.0);
+          float tagW = fwidth(tv);
+          float tagNear = 1.0 - smoothstep(0.02, 0.05, tagW);
+          float tag = (1.0 - smoothstep(0.028, 0.028 + tagW * 1.5, abs(tv - tyy))) * step(0.0, tu) * step(tu, 1.8) * step(abs(tv), 0.35) * tagNear;
+          vec3 tagC = s13 < 0.6 ? vec3(0.06, 0.06, 0.07) : (s13 < 0.8 ? vec3(0.12, 0.2, 0.55) : vec3(0.55, 0.1, 0.12));
+          wall = mix(wall, tagC, tag * step(towerHash(vec2(vSeed * 3.0, xFace ? 1.0 : 2.0)), 0.3) * step(storey, 0.5) * 0.85);
           if (h < 0.0) wall = vec3(0.42, 0.36, 0.32);
-          wall *= mix(0.72, 1.0, smoothstep(0.0, 3.0, h));
+          wall *= mix(0.74, 1.0, smoothstep(0.0, 1.6, h));
 
-          // small windows, not in every bay
+          // windows, one per bay where there is one
           float bays = max(1.0, floor(wallW / 2.6));
           vec2 cell = vec2((along / wallW + 0.5) * bays, fy);
           vec2 id = floor(cell);
           vec2 f = cell - id;
           vec2 fw = fwidth(cell);
-          float has = step(towerHash(id + vSeed * 71.0 + (xFace ? 3.0 : 0.0)), 0.72) * step(0.0, h) * step(id.y, floors - 1.0);
-          float wx = smoothstep(0.28 - fw.x, 0.28 + fw.x, f.x) * (1.0 - smoothstep(0.72 - fw.x, 0.72 + fw.x, f.x));
-          float wy = smoothstep(0.38 - fw.y, 0.38 + fw.y, f.y) * (1.0 - smoothstep(0.78 - fw.y, 0.78 + fw.y, f.y));
           float distFade = smoothstep(0.3, 0.8, max(fw.x, fw.y));
-          winMask = has * mix(wx * wy, 0.18, distFade);
-          diffuseColor.rgb = mix(wall, vec3(0.07, 0.08, 0.11), winMask);
+          float bayW = wallW / bays;
+          // in metres within the bay
+          float bx = (f.x - 0.5) * bayW, by = f.y * floorH;
+          float has = step(towerHash(id + vSeed * 71.0 + (xFace ? 3.0 : 0.0)), front ? 0.8 : 0.62) * step(0.0, h) * step(id.y, floors - 1.0);
+          float doorBay = floor(s13 * bays);
+          bool street = front && storey < 0.5 && h >= 0.0;
+          vec3 metal = s31 < 0.3 ? vec3(0.12, 0.13, 0.13) : (s31 < 0.55 ? vec3(0.85, 0.85, 0.82) : (s31 < 0.78 ? vec3(0.12, 0.32, 0.2) : vec3(0.36, 0.22, 0.14)));
+          vec3 color = wall;
 
-          // a few lights already on at dusk
-          winGlint = winMask * mix(step(0.92, towerHash(id.yx + vSeed * 19.0)), 0.08, distFade) * 0.6;
+          if (street && vHouse.x > 0.5) {
+            // the shop front, across the whole ground floor but the pillars at its ends
+            float inFront = step(abs(along), wallW * 0.5 - 0.3) * step(by, 2.45);
+            if (vHouse.x < 1.5) {
+              // a roller shutter, ribbed, scuffed, tagged with pichação
+              float rib = fract(by / 0.09);
+              vec3 shutter = vec3(0.56, 0.58, 0.58) * (0.86 + 0.14 * smoothstep(0.2, 0.5, abs(rib - 0.5) * 2.0));
+              shutter = mix(shutter, tagC, tag * 0.85);
+              float tag2u = along + (s31 - 0.5) * 1.2 + 0.7, tag2v = by - 0.75;
+              float tag2y = 0.12 * sin(tag2u * 17.0 + s7 * 30.0) * (0.6 + 0.4 * sin(tag2u * 5.1)) + 0.03 * sin(tag2u * 2.0);
+              shutter = mix(shutter, vec3(0.6, 0.12, 0.1), (1.0 - smoothstep(0.03, 0.03 + tagW * 1.5, abs(tag2v - tag2y))) * step(0.0, tag2u) * step(tag2u, 1.4) * step(abs(tag2v), 0.3) * tagNear * step(0.4, s13));
+              color = mix(color, shutter, inFront);
+              color = mix(color, vec3(0.3, 0.3, 0.3), inFront * (1.0 - smoothstep(0.0, 0.12, abs(by - 2.4))));
+            } else {
+              // open: the dark room, a tiled counter, shelves of bottles behind, a light on
+              vec3 room = vec3(0.10, 0.09, 0.08);
+              float shelf = step(1.3, by) * step(by, 2.2) * step(0.5, fract(by / 0.3));
+              vec3 bottles = mix(vec3(0.5, 0.25, 0.1), vec3(0.2, 0.45, 0.25), step(0.5, towerHash(floor(vec2(along * 6.0, by / 0.3)))));
+              room = mix(room, bottles * 0.8, shelf * (1.0 - distFade));
+              float counter = step(by, 1.05);
+              vec3 tile = mix(vec3(0.85, 0.86, 0.84), vec3(0.2, 0.4, 0.7), step(0.5, s7)) * (0.9 + 0.1 * step(0.08, fract(along * 5.0)) * step(0.08, fract(by * 5.0)));
+              room = mix(room, tile, counter);
+              color = mix(color, room, inFront);
+              winMask = inFront * (1.0 - counter) * 0.3;
+              winGlint = inFront * (1.0 - counter) * step(1.2, by) * 0.04;
+            }
+          } else if (street && id.x == doorBay) {
+            // the front door: a painted steel door, a step, a light over it
+            float dx = abs(bx), inDoor = step(dx, 0.48) * step(by, 2.12);
+            float panel = step(0.5, fract(by / 0.35)) * 0.08;
+            vec3 door = metal * (0.9 + panel);
+            float frame = inDoor * (1.0 - step(dx, 0.42) * step(by, 2.06));
+            color = mix(color, door, inDoor);
+            color = mix(color, vec3(0.5, 0.5, 0.48), frame);
+            color = mix(color, vec3(0.55, 0.53, 0.5), step(dx, 0.7) * step(by, 0.12));
+          } else if (has > 0.5) {
+            // a window: its frame, a sill, then grille, shutters, curtain or blue glass
+            float k = towerHash(id.yx + vSeed * 23.0);
+            float ww = street ? 0.55 : 0.6, y0 = 1.05, y1 = 2.25;
+            float inWin = step(abs(bx), ww) * step(y0, by) * step(by, y1);
+            float frameW = 0.07;
+            float glass = step(abs(bx), ww - frameW) * step(y0 + frameW, by) * step(by, y1 - frameW);
+            float sill = step(abs(bx), ww + 0.1) * step(y0 - 0.1, by) * step(by, y0);
+            vec3 pane = vec3(0.07, 0.08, 0.11);
+            float isGlass = 1.0;
+            if (k < 0.32 || street) {
+              // iron bars over the window
+              float bar = step(0.78, fract(bx / 0.14 + 0.5)) + step(0.9, fract((by - y0) / 0.6));
+              pane = mix(pane, metal, clamp(bar, 0.0, 1.0) * (1.0 - distFade));
+            } else if (k < 0.55) {
+              // shutters closed, their slats
+              pane = (s7 < 0.5 ? vec3(0.78, 0.76, 0.7) : metal * 1.4) * (0.85 + 0.15 * step(0.5, fract(by / 0.08)));
+              isGlass = 0.0;
+            } else if (k < 0.82) {
+              // a curtain drawn half across
+              vec3 curtain = towerHash(id + vSeed) < 0.5 ? vec3(0.75, 0.55, 0.45) : vec3(0.55, 0.62, 0.75);
+              pane = mix(pane, curtain * 0.6, step(bx, (k - 0.55) * 3.0 - 0.4));
+            } else {
+              pane = vec3(0.2, 0.32, 0.38);
+            }
+            vec3 frameC = s13 < 0.5 ? vec3(0.82, 0.82, 0.8) : metal;
+            color = mix(color, frameC, inWin * (1.0 - glass) * (1.0 - distFade));
+            color = mix(color, vec3(0.7, 0.68, 0.64), sill * (1.0 - inWin) * (1.0 - distFade));
+            float g = mix(glass, 0.18, distFade);
+            color = mix(color, distFade > 0.99 ? vec3(0.07, 0.08, 0.11) : pane, g);
+            // a dirty streak under the sill
+            color *= 1.0 - 0.12 * step(abs(bx), ww * 0.8) * step(by, y0 - 0.1) * step(y0 - 0.9, by) * (1.0 - distFade);
+            winMask = g * isGlass;
+            // a few lights already on at dusk
+            winGlint = winMask * mix(step(0.92, towerHash(id.yx + vSeed * 19.0)), 0.08, distFade) * 0.6;
+          }
+          diffuseColor.rgb = color;
         }
 `
 
@@ -102,7 +212,7 @@ const FAVELA_FACADE = /* glsl */ `
 // sets winMask (glass, 0-1) and winGlint (glowing glass, 0-1). It can use
 // vBoxPos (metres from the box's base centre), vBoxSize, vBoxNormal (object
 // space) and vSeed (0-1, one value per building).
-function facadeMat(key, facade) {
+function facadeMat(key, facade, house = false) {
   const mat = flatMat()
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDir = { value: SUN_DIR }
@@ -112,8 +222,10 @@ function facadeMat(key, facade) {
         varying vec3 vBoxPos;
         varying vec3 vBoxSize;
         varying vec3 vBoxNormal;
-        varying float vSeed;`)
+        varying float vSeed;
+        ${house ? 'attribute vec2 aHouse;\n        varying vec2 vHouse;' : ''}`)
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        ${house ? 'vHouse = aHouse;' : ''}
         vBoxSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
         vBoxPos = position * vBoxSize;
         vBoxNormal = normal;
@@ -126,6 +238,7 @@ function facadeMat(key, facade) {
         varying vec3 vBoxSize;
         varying vec3 vBoxNormal;
         varying float vSeed;
+        ${house ? 'varying vec2 vHouse;' : ''}
         float towerHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + facade)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
@@ -276,9 +389,15 @@ function buildFavelas(favelas) {
   for (const s of own.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'house')
   const walls = planGuardWalls(favelas.plan.roads, favelas.ground)
   for (const w of walls) addSolid(w.x, w.z, w.sx, w.sz, w.ry, w.y + w.sy, 'wall')
+  // the street life: poles, parked bikes, bar tables, trees in the gaps (favelaLife.js)
+  for (const s of favelas.life.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop')
   const tankGeo = new THREE.CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0)
+  // which front each house has (favelaLife.js marks the shops and bars) and whether its roof is corrugated sheet
+  const sheetOf = (it) => (Math.sin(it.x * 12.9898 + it.z * 78.233) * 43758.5453 % 1 + 1) % 1 > 0.62 ? 1 : 0
+  const houseAttr = { aHouse: [2, (it) => [it.front || 0, it.sheet ?? sheetOf(it)]] }
   return [
-    makeInstanced(boxGeo, facadeMat('favela-facade', FAVELA_FACADE), houses),
+    makeInstanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), facadeMat('favela-facade', FAVELA_FACADE, true), houses, { attributes: houseAttr }),
+    ...favelaLifeMeshes(favelas.life),
     makeInstanced(tankGeo, flatMat(), tanks, { cast: false }),
     makeInstanced(boxGeo, flatMat(), [...own.foundations, ...walls]),
   ]
@@ -470,14 +589,14 @@ function JockeyStands() {
 }
 
 export default function City() {
-  const { objects, props, beach, trees } = useMemo(() => {
+  const { objects, props, beach, favelaProps, trees } = useMemo(() => {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
     const city = buildCity()
     const objects = [...city.meshes, ...buildFavelas(city.favelas), ...(burnLegacyBeachRand(), []), buildClouds(), ...buildBoats()]
     const greenery = buildTrees(city.coast, city.props)
     objects.push(...greenery.meshes)
-    return { objects, props: city.props, beach: city.beach, trees: greenery.trees }
+    return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees] }
   }, [])
   return (
     <group>
@@ -486,6 +605,7 @@ export default function City() {
       ))}
       <StreetProps props={props} />
       <StreamedProps kinds={beach} />
+      <StreamedProps kinds={favelaProps} />
       <TreeField trees={trees} />
       <CableCar />
       <HangGliders />
