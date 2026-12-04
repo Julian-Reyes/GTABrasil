@@ -32,8 +32,12 @@ export function buildFavelaGround(plan, blocked) {
   const { roads, pads, areas } = plan
   const patches = []
   const cut = new Set() // terrain cells the patches replace: iz * TERRAIN_SEG + ix
-  for (const area of areas) {
-    const mine = roads.filter((r) => r.area === area.name)
+  // one patch per favela, over all its parts (Vidigal reaches round onto the face looking at Leblon)
+  const names = [...new Set(areas.map((a) => a.name))]
+  for (const name of names) {
+    const parts = areas.filter((a) => a.name === name)
+    const area = { name }
+    const mine = roads.filter((r) => r.area === name)
     // the cells: the favela and a margin round it, and a corridor along its roads
     const cells = new Set()
     const take = (ix, iz) => {
@@ -44,11 +48,13 @@ export function buildFavelaGround(plan, blocked) {
       for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]]) if (blocked(x0 + u * TERRAIN_CELL, z0 + v * TERRAIN_CELL)) return
       cells.add(key)
     }
-    const R = area.r + 75
-    const [ax0, az0] = cellOf(area.x - R, area.z - R), [ax1, az1] = cellOf(area.x + R, area.z + R)
-    for (let iz = az0; iz <= az1; iz++) for (let ix = ax0; ix <= ax1; ix++) {
-      const cx = (ix + 0.5) * TERRAIN_CELL - HALF, cz = (iz + 0.5) * TERRAIN_CELL - HALF
-      if (Math.hypot(cx - area.x, cz - area.z) < R) take(ix, iz)
+    for (const part of parts) {
+      const R = part.r + 75
+      const [ax0, az0] = cellOf(part.x - R, part.z - R), [ax1, az1] = cellOf(part.x + R, part.z + R)
+      for (let iz = az0; iz <= az1; iz++) for (let ix = ax0; ix <= ax1; ix++) {
+        const cx = (ix + 0.5) * TERRAIN_CELL - HALF, cz = (iz + 0.5) * TERRAIN_CELL - HALF
+        if (Math.hypot(cx - part.x, cz - part.z) < R) take(ix, iz)
+      }
     }
     for (const road of mine) for (const p of road.pts) {
       const reach = road.half + 12

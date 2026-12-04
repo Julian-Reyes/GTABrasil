@@ -30,8 +30,8 @@ export function roadDistances(plan) {
   const entry = new Array(nodes.length).fill(null)
   const queue = []
   roads.forEach((r, k) => {
-    const a = areas.find((a) => a.name === r.area)
-    if (!r.from && a && Math.hypot(r.pts[0].x - a.x, r.pts[0].z - a.z) > a.r) {
+    const parts = areas.filter((a) => a.name === r.area)
+    if (!r.from && parts.length && parts.every((a) => Math.hypot(r.pts[0].x - a.x, r.pts[0].z - a.z) > a.r)) {
       dist[base[k]] = 0
       entry[base[k]] = { x: r.pts[0].x, z: r.pts[0].z }
       queue.push(base[k])

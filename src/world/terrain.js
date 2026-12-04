@@ -176,16 +176,20 @@ export function favelaCalm(x, z) {
 // the whole zone (see buildFavelas in City.jsx), so r sets how many there are.
 export const FAVELAS = [
   { name: 'Vidigal', x: -1960, z: 10, r: 260, hMin: 6, hMax: 210, streets: true },
+  // and round the hill's shoulder by the sea onto its east face, a band high up looking at Leblon
+  // (houses only between hMin and hMax: the slope below stays green down to the city)
+  { name: 'Vidigal', lobe: 'leblon', x: -1565, z: -125, r: 180, hMin: 85, hMax: 140, streets: true },
   { name: 'Rocinha', x: -2260, z: -560, r: 400, hMin: 25, hMax: 330 },
   { name: 'Cantagalo', x: -140, z: -430, r: 230, hMin: 7, hMax: 160, streets: true },
   { name: 'Babilônia', x: 1420, z: -190, r: 220, hMin: 12, hMax: 160 },
   { name: 'Santa Marta', x: 230, z: -1060, r: 200, hMin: 15, hMax: 150 },
 ]
 
-export function favelaAt(x, z, pad = 0) {
+export function favelaAt(x, z, pad = 0, y = null) {
   for (const f of FAVELAS) {
     const d = Math.hypot(x - f.x, z - f.z)
-    if (d < f.r + pad) return f
+    // a band on a hillside (Vidigal's side facing Leblon) only between its heights, when the height is given
+    if (d < f.r + pad && !(f.lobe && y !== null && (y < f.hMin || y > f.hMax))) return f
   }
   return null
 }
@@ -211,6 +215,7 @@ export const LANDMARKS = [
   { name: 'Lagoa Rodrigo de Freitas', x: -450, z: -780, r: 450 },
   { name: 'Morro Dois Irmãos', x: -1800, z: -230, r: 230 },
   { name: 'Vidigal', x: -1960, z: 10, r: 230 },
+  { name: 'Vidigal', x: -1580, z: -150, r: 140 },
   { name: 'Rocinha', x: -2260, z: -560, r: 380 },
   { name: 'Pedra da Gávea', x: -2950, z: -760, r: 450 },
   { name: 'São Conrado', x: -2750, z: -80, r: 400 },

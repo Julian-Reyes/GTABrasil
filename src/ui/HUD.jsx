@@ -47,7 +47,7 @@ function bakeMinimap() {
       if (coast && y > -0.2) [r, g, b] = COAST_COLORS[coast]
       else if (y < 0) { const k = Math.min(1, -y / 30); r = 40 - 20 * k; g = 150 - 60 * k; b = 170 - 30 * k }
       else if (coastZ(x) - z < 60.5 && y < 5) { r = 236; g = 214; b = 162 }
-      else if (favelaAt(x, z)) { r = 176; g = 120; b = 88 }
+      else if (favelaAt(x, z, 0, y)) { r = 176; g = 120; b = 88 }
       else if (y < 22) { r = 196; g = 190; b = 178 } // streets: everything not built on
       else { const k = Math.min(1, y / 800); r = 60 + 120 * k; g = 105 + 90 * k; b = 55 + 110 * k }
       const o = (j * w + i) * 4
