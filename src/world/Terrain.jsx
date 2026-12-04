@@ -128,6 +128,9 @@ const GROUND_FRAG = /* glsl */ `
   float px = max(fwidth(vXZ.x), fwidth(vXZ.y)); // metres per pixel
   float fine = 1.0 - smoothstep(0.4, 1.2, px);  // fades small details (cracks, manholes) with distance
   float paintFade = 1.0 - smoothstep(4.0, 9.0, px); // and, much further out, the paint
+  // metres per pixel along each axis: looking down a street a pixel spans metres along it
+  // but centimetres across, so lines along it are sized by the one and dashes by the other
+  vec2 pxAxis = vec2(length(vec2(dFdx(vXZ.x), dFdy(vXZ.x))), length(vec2(dFdx(vXZ.y), dFdy(vXZ.y))));
   vec3 ASPHALT = vec3(0.085, 0.085, 0.095);
   vec3 PAVING = vec3(0.46, 0.43, 0.38);
   vec3 GRASS = vec3(0.09, 0.22, 0.05);
@@ -220,6 +223,7 @@ const GROUND_FRAG = /* glsl */ `
         float along = inV ? o.y : o.x;
         float aa = abs(along);
         float ak = aa - (inV ? hw.y : hw.x); // metres past the kerb line of the street this one meets
+        float pxL = inV ? pxAxis.x : pxAxis.y, pxA = inV ? pxAxis.y : pxAxis.x; // across and along the street
         vec4 st = texture2D(uStreets, vec2(((inV ? J.x : J.y) + 0.5) / ${LINES}, inV ? 0.125 : 0.375));
         vec4 sg = inV ? gV : gH;
         float sh = inV ? hw.x : hw.y;
@@ -249,37 +253,37 @@ const GROUND_FRAG = /* glsl */ `
 
         // zebra crossing and stop line, where this arm of the junction has one
         float zebra = step(0.75, inV ? (along < 0.0 ? jn.r : jn.b) : (along < 0.0 ? jn.a : jn.g));
-        float bars = stripes(lat + 0.25, 1.0, 0.5, px) * (1.0 - smoothstep(sh - 0.4, sh - 0.4 + px, abs(lat)));
-        paint = max(paint, zebra * band(ak, ${f(CROSSWALK.from)}, ${f(CROSSWALK.to)}, px) * bars);
-        paint = max(paint, zebra * approach * band(ak, ${f(CROSSWALK.stop)}, ${f(CROSSWALK.stop + 0.4)}, px) * (1.0 - smoothstep(sh - 0.25, sh - 0.25 + px, abs(lat))));
+        float bars = stripes(lat + 0.25, 1.0, 0.5, pxL) * (1.0 - smoothstep(sh - 0.4, sh - 0.4 + pxL, abs(lat)));
+        paint = max(paint, zebra * band(ak, ${f(CROSSWALK.from)}, ${f(CROSSWALK.to)}, pxA) * bars);
+        paint = max(paint, zebra * approach * band(ak, ${f(CROSSWALK.stop)}, ${f(CROSSWALK.stop + 0.4)}, pxA) * (1.0 - smoothstep(sh - 0.25, sh - 0.25 + pxL, abs(lat))));
 
         // lane markings, stopping short of the junction
-        float lanes = step(${f(CROSSWALK.stop + 1.2)}, ak) * paintFade;
+        float lanes = step(${f(CROSSWALK.stop + 1.2)}, ak) * (1.0 - smoothstep(4.0, 9.0, pxL));
         // a thin white line along the parking strip
-        if (park != 0.0) paint = max(paint, 0.75 * lanes * paintLine(abs(lat - (park > 0.0 ? hi : lo)), 0.1, px));
+        if (park != 0.0) paint = max(paint, 0.75 * lanes * paintLine(abs(lat - (park > 0.0 ? hi : lo)), 0.1, pxL));
         if (oneWay > 0.5) {
           // dashed white lines between the lanes, and an arrow in each before the junction
           float lw = (hi - lo) / nLanes;
           for (int k = 1; k < 3; k++) {
-            if (float(k) < nLanes) paint = max(paint, lanes * paintLine(abs(lat - lo - float(k) * lw), 0.12, px) * dashes(along, 6.0, 0.45, px));
+            if (float(k) < nLanes) paint = max(paint, lanes * paintLine(abs(lat - lo - float(k) * lw), 0.12, pxL) * dashes(along, 6.0, 0.45, pxA));
           }
           float li = clamp(floor((lat - lo) / lw), 0.0, nLanes - 1.0);
           float s = 10.9 - ak, w = abs(lat - lo - (li + 0.5) * lw);
-          float arrow = band(s, 0.0, 2.3, px) * (1.0 - smoothstep(0.09, 0.09 + px, w));
-          arrow = max(arrow, band(s, 2.2, 3.4, px) * (1.0 - smoothstep(0.42 * (3.4 - s) / 1.2, 0.42 * (3.4 - s) / 1.2 + px, w)));
+          float arrow = band(s, 0.0, 2.3, pxA) * (1.0 - smoothstep(0.09, 0.09 + pxL, w));
+          arrow = max(arrow, band(s, 2.2, 3.4, pxA) * (1.0 - smoothstep(0.42 * (3.4 - s) / 1.2, 0.42 * (3.4 - s) / 1.2 + pxL, w)));
           paint = max(paint, arrow * approach * step(lo, lat) * step(lat, hi) * (1.0 - smoothstep(0.6, 2.0, px)));
         } else {
           float c = abs(lat - mid);
           if (major > 0.5) {
             // two solid yellow lines down the middle of a main street
-            yellow = lanes * max(paintLine(abs(c - 0.13), 0.12, px), paintLine(c, 0.38, px) * smoothstep(0.3, 0.6, px) * 0.6);
+            yellow = lanes * max(paintLine(abs(c - 0.13), 0.12, pxL), paintLine(c, 0.38, pxL) * smoothstep(0.3, 0.6, pxL) * 0.6);
           } else {
-            yellow = lanes * paintLine(c, 0.12, px) * dashes(along, 7.0, 0.5, px);
+            yellow = lanes * paintLine(c, 0.12, pxL) * dashes(along, 7.0, 0.5, pxA);
           }
           // dashed white lines between the lanes going the same way
           float side = lat > mid ? hi - mid : mid - lo;
           for (int k = 1; k < 3; k++) {
-            if (float(k) < nLanes) paint = max(paint, lanes * paintLine(abs(c - float(k) * side / nLanes), 0.12, px) * dashes(along, 6.0, 0.45, px));
+            if (float(k) < nLanes) paint = max(paint, lanes * paintLine(abs(c - float(k) * side / nLanes), 0.12, pxL) * dashes(along, 6.0, 0.45, pxA));
           }
         }
       }
