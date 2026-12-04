@@ -309,7 +309,7 @@ export default function HUD({ quality, level, onQuality }) {
               <div><kbd>W</kbd> / <kbd>↑</kbd> throttle · <kbd>S</kbd> / <kbd>↓</kbd> brake</div>
               <div>Hold brake when stopped to back up</div>
               <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> steer (hold for a tighter turn)</div>
-              <div><kbd>V</kbd> camera · <kbd>R</kbd> respawn · <kbd>M</kbd> mute · <kbd>Esc</kbd> menu</div>
+              <div><kbd>V</kbd> camera · <kbd>C</kbd> look back (hold) · <kbd>R</kbd> respawn · <kbd>M</kbd> mute · <kbd>Esc</kbd> menu</div>
               <div><kbd>Tab</kbd> phone · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> accept · <kbd>X</kbd> cancel · <kbd>Enter</kbd> continue</div>
             </div>}
           </div>
@@ -319,7 +319,7 @@ export default function HUD({ quality, level, onQuality }) {
       {riding && (
         <>
           <div className="topleft">
-            <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas · ★ ${formatRating(rating)}` : 'Free ride'}{!touch && ' · V camera · Esc for menu'}</div>
+            <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas · ★ ${formatRating(rating)}` : 'Free ride'}{!touch && ' · V camera · C look back · Esc for menu'}</div>
             {active && <div className={`order-card${shift.order.offer.rush ? ' rush' : ''}`}>
               <strong>{shift.order.offer.rush && <Flame />}{shift.order.target === 'pickup' ? 'Coletar em' : 'Entregar em'} {target.name}</strong>
               <div className="order-meta"><span className={`cargo-chip ${shift.order.offer.cargo}`}>{CARGO_LABEL[shift.order.offer.cargo]}</span>

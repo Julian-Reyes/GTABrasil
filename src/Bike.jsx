@@ -35,7 +35,7 @@ export default function Bike() {
   const { camera } = useThree()
   const rider = useMemo(() => new Rider(SPAWN), [])
   const chase = useMemo(() => new ChaseCamera(camera), [camera])
-  const sim = useRef({ acc: 0, input: { throttle: 0, brake: 0, steer: 0 }, wasTitle: true, view: null })
+  const sim = useRef({ acc: 0, input: { throttle: 0, brake: 0, steer: 0 }, wasTitle: true, view: null, back: false })
   const syncShiftEvent = () => {
     if (!game.shift || game.shift.eventId === game.lastShiftEventId) return
     game.lastShiftEventId = game.shift.eventId
@@ -104,7 +104,7 @@ export default function Bike() {
       s.view = game.view
       chase.setView(game.view)
       chase.applyLens()
-      rider.setFirstPerson(game.view === 'first')
+      rider.setFirstPerson(game.view === 'first' && !s.back)
     }
     if (game.respawn) {
       game.respawn = false
@@ -136,7 +136,13 @@ export default function Bike() {
     game.simAlpha = s.acc / STEP // how far between fixed steps this frame is drawn, for TrafficView
     rider.render(s.acc / STEP)
     const pose = rider.pose
-    chase.update(dt, pose, rider.eye)
+    // looking back (held C, or the touch button): just the camera, so it lives here and not in the fixed step
+    const back = any('KeyC') || touchInput.lookBack
+    if (back !== s.back) {
+      s.back = back
+      rider.setFirstPerson(game.view === 'first' && !back) // the camera is in front of the rider: show their head
+    }
+    chase.update(dt, pose, rider.eye, back)
 
     game.pos.set(pose.x, pose.y, pose.z)
     game.heading = pose.heading

@@ -140,6 +140,7 @@ kbd {
 .touch-action { width: 70px; min-height: 58px; padding: 10px 6px; text-align: center; touch-action: none; -webkit-touch-callout: none; background: rgba(12,22,40,0.5); }
 .touch-action.throttle { color: #fff27a; border-color: #f2c230; }
 .touch-action.held { background: #f2c230; color: #10321f; transform: none; }
+.touch-action.lookBack { min-height: 44px; padding: 6px; font-size: 11px; }
 .touch-ui button:hover { transform: none; }
 .touch-ui .gauges { bottom: max(12px, env(safe-area-inset-bottom)); gap: 6px; }
 .touch-ui .g { min-width: 72px; padding: 6px 8px; }

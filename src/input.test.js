@@ -22,10 +22,10 @@ test('dragging beyond the stick caps steering while the knob stops at the edge',
 })
 
 test('steering and hold buttons remain independent and reset together', () => {
-  Object.assign(touchInput, { steer: 0.4, throttle: true, brake: true })
+  Object.assign(touchInput, { steer: 0.4, throttle: true, brake: true, lookBack: true })
   touchInput.throttle = false
   assert.equal(touchInput.steer, 0.4)
   assert.equal(touchInput.brake, true)
   resetTouchInput()
-  assert.deepEqual(touchInput, { steer: 0, throttle: false, brake: false })
+  assert.deepEqual(touchInput, { steer: 0, throttle: false, brake: false, lookBack: false })
 })
