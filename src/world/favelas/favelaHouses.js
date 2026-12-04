@@ -55,7 +55,9 @@ export function planFavelaHouses(plan, ground) {
       for (let i = Math.floor((h.x - r) / BUCKET); i <= Math.floor((h.x + r) / BUCKET); i++) list.push(...(buckets.get(key(i, j)) || []))
     return list
   }
-  const areaOf = (x, z) => plan.areas.find((a) => Math.hypot(x - a.x, z - a.z) < a.r)
+  // a band on a hillside (Vidigal's side facing Leblon) counts only between its heights
+  const areaOf = (x, z) => plan.areas.find((a) => Math.hypot(x - a.x, z - a.z) < a.r &&
+    !(a.lobe && !(ground.patchAt(x, z) >= a.hMin && ground.patchAt(x, z) <= a.hMax)))
   /** Whether a house fits: in its favela, on the patch, off every road, clear of every house. */
   const fits = (h, roadMargin = 0.4) => {
     const pts = [...corners(h), { x: h.x, z: h.z }, ...corners(h).map((p, k, a) => ({ x: (p.x + a[(k + 1) % 4].x) / 2, z: (p.z + a[(k + 1) % 4].z) / 2 }))]

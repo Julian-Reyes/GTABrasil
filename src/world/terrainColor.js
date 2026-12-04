@@ -24,7 +24,7 @@ export function terrainColor(x, z, y, slope, col) {
     col.copy(GRANITE).lerp(ROCK, 0.5 + 0.5 * n)
   } else if (slope > 0.75) {
     col.copy(ROCK).lerp(FOREST3, 0.35 + 0.3 * n)
-  } else if (favelaAt(x, z) && y > 5) {
+  } else if (favelaAt(x, z, 0, y) && y > 5) {
     col.copy(DIRT).lerp(FOREST2, 0.25 + 0.25 * n)
   } else if (y < 22 && d > 60) {
     col.copy(CITY).offsetHSL(0, 0, n * 0.04)

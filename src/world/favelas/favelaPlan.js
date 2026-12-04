@@ -24,6 +24,7 @@ import { Field, makeMask, reachable, searchPath, smoothPath, resample, fitProfil
 export const KINDS = {
   avenue: { half: 4.4, grade: 0.075, surface: 0, rank: 3 }, // Avenida Niemeyer
   main: { half: 3.2, grade: 0.14, surface: 0, rank: 2 }, // the favela's main road
+  steep: { half: 3, grade: 0.24, surface: 0, rank: 2 }, // a steeper, more direct way up from the city
   ladeira: { half: 2.2, grade: 0.22, surface: 2, rank: 1 }, // climbing streets
   lane: { half: 1.8, grade: 0.2, surface: 1, rank: 0 }, // terrace lanes along the contours
 }
@@ -176,12 +177,29 @@ class Network {
       for (let i = 1; i < pts.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] - g * (cum[i] - cum[i - 1]))
       for (let i = pts.length - 2; i >= 0; i--) ys[i] = Math.max(ys[i], ys[i + 1] - g * (cum[i + 1] - cum[i]))
     }
+    // wherever its edge lies over the road it leaves or joins, it lies at that road's height (else one shows
+    // through the other), and eases back to its own grade either side
+    const hosts = [from?.road, to?.road].filter(Boolean)
+    if (hosts.length) {
+      const fixed = new Uint8Array(pts.length)
+      for (let i = 0; i < pts.length; i++) for (const host of hosts) {
+        const on = project(host, pts[i].x, pts[i].z)
+        if (on.d < spec.half + host.half - 0.1) { ys[i] = on.y; fixed[i] = 1; break }
+      }
+      const cum = lengths(pts), g = spec.grade * 0.97
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 1; i < pts.length; i++) if (!fixed[i]) ys[i] = Math.min(ys[i - 1] + g * (cum[i] - cum[i - 1]), Math.max(ys[i - 1] - g * (cum[i] - cum[i - 1]), ys[i]))
+        for (let i = pts.length - 2; i >= 0; i--) if (!fixed[i]) ys[i] = Math.min(ys[i + 1] + g * (cum[i + 1] - cum[i]), Math.max(ys[i + 1] - g * (cum[i + 1] - cum[i]), ys[i]))
+      }
+    }
     if (check) {
       if (steepest(pts, ys) > spec.grade * 1.1 || tightestRadius(pts) < 4.5) return null
       for (let i = a; i <= b; i++) if (Math.abs(ys[i] - ground(pts[i].x, pts[i].z)) > maxCut) return null
       // and nowhere else over another road (a bridge, or a road through a wall)
+      const cum = lengths(pts)
       for (let i = a; i <= b; i++) {
         const at = field.at(pts[i].x, pts[i].z)
+        // its edge over another road's: only where it joins that road, at that road's height (else one shows through the other)
         if (at >= 0 && field.near[at] < spec.half - 0.5 && field.id[at] >= 0) {
           const other = this.roads[field.id[at]]
           if (other !== from?.road && other !== to?.road) return null
@@ -229,7 +247,7 @@ function growStreets(net, f, field, mask, { from, to, step, rnd }) {
     return a >= 0 && mask[a] && Math.hypot(x - f.x, z - f.z) < f.r * 0.97
   }
   const insideMask = makeMask(field, inside)
-  let n = 0
+  let n = net.roads.filter((r) => r.area === f.name && r.kind === 'lane').length // carry on the numbering
   for (let level = from; level <= to; level += step) {
     for (const line of traceContours(field, level)) {
       const pts = resample(line, 3)
@@ -263,7 +281,7 @@ function growStreets(net, f, field, mask, { from, to, step, rnd }) {
   }
   // ladeiras: from points along each road, a steep street up to a higher one
   const starts = []
-  let k = 0
+  let k = net.roads.filter((r) => r.area === f.name && r.kind === 'ladeira').length
   for (const road of [...net.roads]) {
     if (road.area !== f.name || road.kind === 'avenue') continue
     for (let s = 20 + rnd() * 20; s < road.length - 15; s += 40) {
@@ -374,6 +392,62 @@ function planVidigal(net, f, field, city, rnd) {
   growStreets(net, f, field, mask, { from: 30, to: f.top - 6, step: 9, rnd })
 }
 
+/**
+ * Vidigal's side facing Leblon: the Ladeira dos Dois Irmãos, steeper and
+ * straighter than Niemeyer, up from Leblon's westernmost street across the
+ * hill's east face and over its shoulder by the sea into Vidigal's lanes; then
+ * the face's own lanes and ladeiras off it.
+ */
+function planVidigalLeblon(net, f, vidigal, field, city, entries, rnd) {
+  const landMask = makeMask(field, (x, z) => !city(x, z) && !onCoast(x, z) && naturalGround(x, z) > 2.2)
+  const land = (x, z) => landMask[field.at(x, z)] === 1
+  const near = (x, z, a, pad) => Math.hypot(x - a.x, z - a.z) < a.r + pad
+  // the face (its green lower slope too, which the ladeira climbs), the band round the shoulder, Vidigal's own hillside
+  const band = (x, z) => near(x, z, f, 10) && field.heightAt(x, z) > f.hMin - 14
+  const mask = makeMask(field, (x, z) => land(x, z) && (near(x, z, f, 10) || near(x, z, vidigal, 10) || (x > -1640 && x < -1200 && z > -330 && z < 60)))
+  const entry = entries.filter((e) => e.dir.x < -0.5).sort((a, b) => Math.hypot(a.x + 1250, a.z + 190) - Math.hypot(b.x + 1250, b.z + 190))[0]
+  if (!entry) return
+  const strip = makeMask(field, (x, z) => mask[field.at(x, z)] || (land(x, z) && Math.hypot(x - entry.x, z - entry.z) < 70))
+  const y0 = terrainAt(entry.x, entry.z)
+  const grade = KINDS.steep.grade
+  // it joins a Vidigal street (not Niemeyer) where that runs at the hill's height, high enough to be worth the climb
+  const ok = new Map()
+  const goal = (c) => {
+    if (!(field.near[c] < 0.5 && field.id[c] >= 0)) return false
+    if (!ok.has(c)) {
+      const road = net.roads[field.id[c]]
+      const i = c % field.cols, j = (c - i) / field.cols
+      const x = field.x(i), z = field.z(j), y = project(road, x, z).y
+      ok.set(c, road.kind !== 'avenue' && road.area === vidigal.name && y > 50 &&
+        Math.abs(y - field.h[c]) < 1.5 && Math.abs(y - y0) < grade * 0.8 * Math.hypot(x - entry.x, z - entry.z))
+    }
+    return ok.get(c)
+  }
+  // two legs: up the green lower slope to the band, then along the band round the shoulder into Vidigal
+  const bandMask = makeMask(field, (x, z) => mask[field.at(x, z)] && (band(x, z) || near(x, z, vidigal, 10)))
+  let via = null
+  for (let j = 0; j < field.rows; j++) for (let i = 0; i < field.cols; i++) {
+    const c = j * field.cols + i, x = field.x(i), z = field.z(j)
+    if (!bandMask[c] || !near(x, z, f, -20) || field.h[c] < f.hMin - 6 || field.h[c] > f.hMin + 6) continue
+    const d = Math.hypot(x - BAND_ENTRY.x, z - BAND_ENTRY.z)
+    if (!via || d < via.d) via = { x, z, d }
+  }
+  if (!via) return
+  const up = searchPath(field, entry, via, { maxGrade: grade * 0.93, startDir: entry.dir, mask: strip, clear: 14, free: 14, maxNodes: 600000, greed: 1.3 })
+  if (!up) return
+  const last = up.at(-1), prevPt = up.at(-3) || up[0]
+  const dl = Math.hypot(last.x - prevPt.x, last.z - prevPt.z) || 1
+  const along = searchPath(field, last, last, { maxGrade: grade * 0.93, startDir: { x: (last.x - prevPt.x) / dl, z: (last.z - prevPt.z) / dl }, mask: bandMask, clear: 14, free: 6, goal, maxNodes: 600000, greed: 1.3 })
+  if (!along) return
+  const path = [...up, ...along.slice(1)]
+  const road = net.add('steep', 'Ladeira dos Dois Irmãos', path, { from: { p: { ...entry, y: y0 }, level: 3 }, to: net.meet(path), area: f.name, check: false })
+  if (!road) return
+  growStreets(net, f, field, makeMask(field, (x, z) => mask[field.at(x, z)] && band(x, z)), { from: f.hMin, to: f.top, step: 9, rnd })
+}
+
+/** Where the Ladeira dos Dois Irmãos reaches the band of houses on the face, before turning along it. */
+const BAND_ENTRY = { x: -1525, z: -115 }
+
 /** How high the streets climb (the rest of the hill is too steep, or bare rock). */
 const TOPS = { Vidigal: 125, Cantagalo: 104 }
 
@@ -406,20 +480,24 @@ function pickEntries(entries, f, n) {
 export function planFavelas(built, streets) {
   const city = cityMask(built, streets)
   const areas = []
+  const fields = new Map()
   let net = null
   for (const f of streetFavelas()) {
     const box = f.name === 'Vidigal'
-      ? { x0: -2300, x1: -1130, z0: -260, z1: 330 }
+      ? { x0: -2300, x1: -1130, z0: -400, z1: 330 } // both its sides, and Niemeyer
       : { x0: f.x - f.r - 170, x1: f.x + f.r + 170, z0: f.z - f.r - 170, z1: f.z + f.r + 170 }
-    const field = new Field(box, CELL, naturalGround)
+    // Vidigal's two sides share one field (and its roads)
+    const field = fields.get(JSON.stringify(box)) ?? new Field(box, CELL, naturalGround)
+    fields.set(JSON.stringify(box), field)
     if (!net) net = new Network(field)
     net.field = field
     for (const road of net.roads) field.mark(road.pts, road.half, road.id)
     const rnd = mulberry32(f.name.length * 7919)
-    const area = { ...f, top: TOPS[f.name] ?? f.hMax - 20 }
-    if (f.name === 'Vidigal') planVidigal(net, area, field, city, rnd)
+    const area = { ...f, top: f.lobe ? f.hMax - 25 : TOPS[f.name] ?? f.hMax - 20 }
+    if (f.lobe === 'leblon') planVidigalLeblon(net, area, areas.find((a) => a.name === f.name), field, city, streetEntries(f, built, streets), rnd)
+    else if (f.name === 'Vidigal') planVidigal(net, area, field, city, rnd)
     else planCantagalo(net, area, field, city, streetEntries(f, built, streets), rnd)
-    areas.push({ name: f.name, x: f.x, z: f.z, r: f.r, box })
+    areas.push({ name: f.name, lobe: f.lobe, x: f.x, z: f.z, r: f.r, hMin: f.hMin, hMax: f.hMax, box })
   }
   return { roads: net ? net.roads : [], pads: net ? net.pads : [], areas }
 }

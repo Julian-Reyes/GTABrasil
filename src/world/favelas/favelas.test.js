@@ -26,6 +26,23 @@ test('Vidigal and Cantagalo get a network of every kind of street, and Vidigal A
   assert.equal(plan.roads.filter((r) => r.kind === 'avenue').length, 1)
 })
 
+test('a steeper, more direct street climbs from Leblon into Vidigal, along a band of houses high on the face looking at Leblon', () => {
+  const ladeira = plan.roads.find((r) => r.kind === 'steep')
+  assert.ok(ladeira, 'the Ladeira dos Dois Irmãos')
+  const start = ladeira.pts[0], niemeyer = plan.roads.find((r) => r.kind === 'avenue')
+  assert.ok(start.x > -1300 && start.y < 10, 'it starts down in Leblon')
+  assert.ok(ladeira.to && plan.roads[ladeira.to.road].area === 'Vidigal' && plan.roads[ladeira.to.road].kind !== 'avenue', 'it ends on a Vidigal street')
+  assert.ok(ladeira.length < niemeyer.length * 0.8, `${ladeira.length.toFixed(0)} m against Niemeyer's ${niemeyer.length.toFixed(0)}`)
+  let steepest = 0
+  for (let i = 1; i < ladeira.pts.length; i++) steepest = Math.max(steepest, Math.abs(ladeira.pts[i].y - ladeira.pts[i - 1].y) / (ladeira.cum[i] - ladeira.cum[i - 1]))
+  assert.ok(steepest > KINDS.main.grade, 'steeper than the main roads')
+  // a band, not the whole face: only high up, wrapping round to the main part
+  const face = plan.areas.find((a) => a.lobe === 'leblon'), main = plan.areas.find((a) => a.name === 'Vidigal' && !a.lobe)
+  const onFace = houses.solids.filter((s) => Math.hypot(s.x - face.x, s.z - face.z) < face.r && Math.hypot(s.x - main.x, s.z - main.z) >= main.r)
+  assert.ok(onFace.length > 150 && onFace.length < 400, `${onFace.length} houses on the face looking at Leblon`)
+  for (const s of onFace) assert.ok(ground.patchAt(s.x, s.z) >= face.hMin - 3, 'no house below the band')
+})
+
 test('no street is steeper than its kind allows', () => {
   for (const r of plan.roads) {
     const limit = KINDS[r.kind].grade * 1.1 + 0.01
