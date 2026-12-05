@@ -13,6 +13,7 @@ import { landmarkAt } from './world/terrain.js'
 import { stepShift, currentTarget, acceptOffer, penalizeRespawn } from './delivery/delivery.js'
 import { deliveryWorld } from './delivery/deliveryWorld.js'
 import { currentTraffic, syncMovers } from './traffic/trafficWorld.js'
+import { syncHead } from './world/headlight.js'
 
 // The player's motorcycle: reads input, runs the rider at a fixed 60 Hz step
 // with interpolated rendering (as delivery-game does), drives the chase camera
@@ -21,8 +22,9 @@ import { currentTraffic, syncMovers } from './traffic/trafficWorld.js'
 // shadow: the shadow map only holds static scenery.
 
 const STEP = 1 / 60
-/** The headlight at night: a spot light from the lamp down the road ahead (lit only while riding). */
-const HEADLIGHT = { intensity: 650, distance: 80, angle: 0.46, penumbra: 0.6, decay: 1.4, height: 0.95, ahead: 0.7, aim: 26 }
+/** The headlight at night: a spot light from the lamp down the road ahead (lit only while riding), aimed at the
+ * ground `aim` metres on; shaped as a low beam in headlight.js, so decay 0 (it fades out at `distance`). */
+const HEADLIGHT = { intensity: 20, distance: 90, angle: 1.45, penumbra: 0.6, decay: 0, height: 0.95, ahead: 0.7, aim: 26 }
 /** After a long stall, simulate at most this much time rather than spiralling. */
 const MAX_FRAME_DT = 0.1
 
@@ -94,6 +96,7 @@ export default function Bike() {
 
     if (game.phase !== 'riding') {
       headlight.intensity = 0
+      syncHead(headlight)
       rider.object.visible = false
       bikeAudio.setLevel(0)
       radio.update()
@@ -172,7 +175,8 @@ export default function Bike() {
     const hx = Math.sin(pose.heading), hz = Math.cos(pose.heading)
     headlight.intensity = HEADLIGHT.intensity * NIGHT.value
     headlight.position.set(pose.x + hx * HEADLIGHT.ahead, pose.y + HEADLIGHT.height, pose.z + hz * HEADLIGHT.ahead)
-    headlight.target.position.set(pose.x + hx * HEADLIGHT.aim, pose.y - 0.4 - Math.sin(rider.pitch || 0) * HEADLIGHT.aim, pose.z + hz * HEADLIGHT.aim)
+    headlight.target.position.set(pose.x + hx * HEADLIGHT.aim, pose.y - Math.sin(rider.pitch || 0) * HEADLIGHT.aim, pose.z + hz * HEADLIGHT.aim)
+    syncHead(headlight)
     game.heading = pose.heading
     game.speed = rider.telemetry.speed
     game.rpm = rider.engine.rpm

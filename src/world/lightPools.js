@@ -7,6 +7,7 @@
 // over the beach. Hidden by day.
 import * as THREE from 'three'
 import { NIGHT, onTimeChange } from './env.js'
+import { HEAD, HEAD_GLSL } from './headlight.js'
 
 const LED = [1.0, 0.86, 0.66]
 const SEAFRONT = [0.95, 0.9, 0.8]
@@ -39,30 +40,48 @@ export function lightPoolMesh(pools) {
   const geometry = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
   const material = new THREE.ShaderMaterial({
     // how many times brighter than the night's ambient light the ground under a lamp gets
-    uniforms: { uNight: NIGHT, uGain: { value: 55 } },
+    // (uAmbient: the night's ambient light on open ground, in the units of the headlight's intensity)
+    uniforms: { uNight: NIGHT, uGain: { value: 22 }, uAmbient: { value: 0.15 }, ...HEAD },
     vertexShader: /* glsl */ `
       attribute float aStrength;
       varying vec2 vP;
-      varying vec3 vCol;
+      varying vec3 vCol, vW, vN;
       varying float vFade;
       void main() {
         vP = position.xz;
         vCol = instanceColor * aStrength;
         vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        vN = normalize(mat3(modelMatrix * instanceMatrix) * vec3(0.0, 1.0, 0.0));
         vFade = 1.0 - smoothstep(380.0, 700.0, distance(w.xyz, cameraPosition));
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uNight, uGain;
+      uniform float uNight, uGain, uAmbient, uHeadI, uHeadRange;
+      uniform vec3 uHeadPos, uHeadAxis;
+      uniform vec2 uHeadCone;
       varying vec2 vP;
-      varying vec3 vCol;
+      varying vec3 vCol, vW, vN;
       varying float vFade;
+      ${HEAD_GLSL}
+      // the headlight's light on the ground here, as three's spot light and headShape() give it
+      float headLight() {
+        vec3 v = vW - uHeadPos;
+        float d = length(v);
+        float cone = smoothstep(uHeadCone.x, uHeadCone.y, dot(v / d, uHeadAxis));
+        float range = d / uHeadRange;
+        range = clamp(1.0 - range * range * range * range, 0.0, 1.0);
+        float nl = max(dot(vN, -v / d), 0.0);
+        return uHeadI * cone * range * range * nl * headShape(uHeadPos, uHeadAxis, vec3(0.0, 1.0, 0.0), vW, vN);
+      }
       void main() {
         float d = length(vP);
         if (d > 1.0) discard;
         float f = 1.0 - d;
-        f = f * f * (0.55 + 0.45 * f) + 0.25 * (1.0 - smoothstep(0.0, 0.35, d)); // soft edge, a hot spot under the lamp
-        gl_FragColor = vec4(vCol * f * uGain * vFade * uNight, 1.0);
+        f = f * f * (0.55 + 0.45 * f) + 0.1 * (1.0 - smoothstep(0.0, 0.35, d)); // soft edge, a little brighter under the lamp
+        // the blend multiplies what is there, which is the ground lit by the night's ambient light, and by the
+        // headlight where it falls: the gain is the lamp's light over the ambient alone, so take the headlight out
+        gl_FragColor = vec4(vCol * f * uGain * vFade * uNight / (1.0 + headLight() / uAmbient), 1.0);
       }`,
     transparent: true,
     depthWrite: false,
