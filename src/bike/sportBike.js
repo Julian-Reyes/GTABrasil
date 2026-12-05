@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { v, Parts, box, roundedBox, tube, bent, drum, ball, lathe, arcBand, spring, sprocket, loft } from './bikeGeometry.js'
+import { v, seg, Parts, box, roundedBox, tube, bent, drum, ball, lathe, arcBand, spring, sprocket, loft } from './bikeGeometry.js'
 
 // The sport bike: a 600 cc inline-four supersport, no brand. Full fairing
 // with twin slit headlights, a ram-air intake and a smoked screen, side panels
@@ -93,6 +93,8 @@ function sectionAtZ(st, z) {
  * Returns a Parts-ready list of [material, geometry].
  */
 function hull(st, rules, { rings = 64, around = 48, crease = 0.55 } = {}) {
+  rings = seg(rings, 8)
+  around = seg(around, 10)
   const grid = []
   const mids = []
   for (let k = 0; k < rings; k++) {
@@ -177,6 +179,8 @@ function hull(st, rules, { rings = 64, around = 48, crease = 0.55 } = {}) {
 
 /** A smooth sheet through fn(u, v) for u, v in 0..1, both faces, one colour (the screen). */
 function surface(fn, nu, nv, color, thickness = 0.003) {
+  nu = seg(nu, 3)
+  nv = seg(nv, 3)
   const pos = []
   const P = []
   for (let i = 0; i <= nu; i++) {
@@ -477,7 +481,7 @@ export function sportFrame() {
     const a = -Math.PI / 2 - (i / 12) * Math.PI
     chain.push(v(0.115, rearAxle.y + Math.sin(a) * 0.118, rearAxle.z + Math.cos(a) * 0.118))
   }
-  p.add('satin', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(chain, true), 90, 0.007, 4, true), 0x3a3b3e, 0)
+  p.add('satin', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(chain, true), seg(90, 12), 0.007, seg(4, 3), true), 0x3a3b3e, 0)
   p.add('matte', box(0.03, 0.01, 0.34, 0.118, 0.425, -0.42, -0.2), MATTE, 0)
   // the hugger over the rear tyre
   p.add('matte', arcBand(0.335, 0.16, 0.006, Math.PI * 0.55, Math.PI * 0.9, 18).translate(0, rearAxle.y, rearAxle.z), MATTE)

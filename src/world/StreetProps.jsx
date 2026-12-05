@@ -55,7 +55,7 @@ function boardGeo() {
   }
   return mergeGeometries(parts)
 }
-/** A small commuter motorbike facing +z at full size (the instances scale it to the rider's bike). */
+/** A small commuter motorbike facing +z at full size, for the moving motoboys (the parked bikes are ParkedBikes.jsx). */
 export function motoGeo() {
   const parts = []
   for (const z of [0.66, -0.64]) {
@@ -187,7 +187,6 @@ export default function StreetProps({ props }) {
       [crateGeo(), mat, props.crates],
       [fruitGeo(), mat, props.fruit],
       [boardGeo(), mat, props.boards],
-      [motoGeo(), mat, props.motos],
       [binGeo(), mat, props.bins],
       [kioskGeo(), mat, props.kiosks],
       [streetLightGeo(), mat, props.lights || []],

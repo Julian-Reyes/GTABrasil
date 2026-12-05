@@ -8,6 +8,28 @@ import { skyEnvironment } from '../world/skyEnvironment.js'
 const { Vector3 } = THREE
 export const v = (x, y, z) => new Vector3(x, y, z)
 
+// ---- level of detail ----------------------------------------------------------------------
+// The player's bike is built at full detail. The parked bikes (parkedBikes.js)
+// are built inside withDetail(): every helper's segment counts shrink by
+// `detail`, and parts smaller than `minPart` metres across are left out.
+
+let DETAIL = 1
+let MIN_PART = 0
+export function withDetail(detail, minPart, build) {
+  const d = DETAIL, m = MIN_PART
+  DETAIL = detail
+  MIN_PART = minPart
+  try { return build() } finally { DETAIL = d; MIN_PART = m }
+}
+/** A segment count at the current detail, never under `min`. */
+export const seg = (n, min = 3) => (DETAIL >= 1 ? n : Math.max(min, Math.round(n * DETAIL)))
+const tooSmall = (geometry) => {
+  if (!MIN_PART) return false
+  geometry.computeBoundingBox()
+  const b = geometry.boundingBox
+  return Math.hypot(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) < MIN_PART
+}
+
 // ---- materials ----------------------------------------------------------------------
 
 let materials = null
@@ -53,11 +75,13 @@ export class Parts {
     this.by = {}
   }
   add(material, geometry, color, crease) {
+    if (tooSmall(geometry)) return this
     ;(this.by[material] ||= []).push(paint(geometry, color, crease))
     return this
   }
   /** A geometry that already has its colours and normals (hull(), surface()). */
   raw(material, geometry) {
+    if (tooSmall(geometry)) return this
     ;(this.by[material] ||= []).push(geometry)
     return this
   }
@@ -95,7 +119,7 @@ export function roundedBox(w, h, d, r, x = 0, y = 0, z = 0, rx = 0) {
   s.lineTo(-d / 2, -hh)
   s.quadraticCurveTo(-d / 2, -h / 2, -hw, -h / 2)
   const b = Math.min(r, w / 2) * 0.8
-  const g = new THREE.ExtrudeGeometry(s, { depth: w - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b * 0.6, bevelSegments: 2, curveSegments: 3 })
+  const g = new THREE.ExtrudeGeometry(s, { depth: w - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b * 0.6, bevelSegments: seg(2, 1), curveSegments: seg(3, 1) })
   g.translate(0, 0, -(w - 2 * b) / 2)
   g.rotateY(Math.PI / 2) // extrusion along x; shape's x becomes -z
   g.rotateX(rx)
@@ -106,7 +130,7 @@ export function roundedBox(w, h, d, r, x = 0, y = 0, z = 0, rx = 0) {
 export function profile(points, width, bevel, x = 0) {
   const s = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)))
   const depth = Math.max(0.001, width - 2 * bevel)
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.85, bevelSegments: 4, curveSegments: 8 })
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.85, bevelSegments: seg(4, 1), curveSegments: seg(8, 2) })
   g.translate(0, 0, -depth / 2)
   // shape x is the bike's z; the extrusion becomes the bike's -x
   g.rotateY(-Math.PI / 2)
@@ -116,7 +140,7 @@ export function profile(points, width, bevel, x = 0) {
 /** A round tube between two points. */
 export function tube(from, to, r, sides = 10, r2 = r) {
   const axis = new Vector3().subVectors(to, from)
-  const g = new THREE.CylinderGeometry(r2, r, axis.length(), sides)
+  const g = new THREE.CylinderGeometry(r2, r, axis.length(), seg(sides, 4))
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(v(0, 1, 0), axis.clone().normalize()))
   const mid = new Vector3().addVectors(from, to).multiplyScalar(0.5)
   return g.translate(mid.x, mid.y, mid.z)
@@ -124,30 +148,31 @@ export function tube(from, to, r, sides = 10, r2 = r) {
 
 /** A tube bent along a smooth curve through the points. */
 export function bent(points, r, segments = 32, sides = 10) {
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), segments, r, sides, false)
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), seg(segments, 3), r, seg(sides, 3), false)
 }
 
 /** A cylinder lying along x (a hub, a cover), centred at (x, y, z). */
 export function drum(r, width, x, y, z, segments = 24) {
-  return new THREE.CylinderGeometry(r, r, width, segments).rotateZ(Math.PI / 2).translate(x, y, z)
+  return new THREE.CylinderGeometry(r, r, width, seg(segments, 5)).rotateZ(Math.PI / 2).translate(x, y, z)
 }
 
 /** A cylinder along z (a lamp, a silencer), centred at (x, y, z). */
 export function lamp(r, depth, x, y, z, segments = 20, r2 = r) {
-  return new THREE.CylinderGeometry(r2, r, depth, segments).rotateX(Math.PI / 2).translate(x, y, z)
+  return new THREE.CylinderGeometry(r2, r, depth, seg(segments, 5)).rotateX(Math.PI / 2).translate(x, y, z)
 }
 
 export function ball(r, x, y, z, sx = 1, sy = 1, sz = 1, w = 16, h = 12) {
-  return new THREE.SphereGeometry(r, w, h).scale(sx, sy, sz).translate(x, y, z)
+  return new THREE.SphereGeometry(r, seg(w, 5), seg(h, 3)).scale(sx, sy, sz).translate(x, y, z)
 }
 
 /** A solid of revolution about x: profile [[radius, offset along x], ...]. */
 export function lathe(points, segments = 36) {
-  return new THREE.LatheGeometry(points.map(([r, a]) => new THREE.Vector2(r, a)), segments).rotateZ(-Math.PI / 2)
+  return new THREE.LatheGeometry(points.map(([r, a]) => new THREE.Vector2(r, a)), seg(segments, 6)).rotateZ(-Math.PI / 2)
 }
 
 /** A curved band round the x axis (a mudguard): radius r, width w, from angle a0 to a1 (0 = forward, up positive). */
 export function arcBand(r, w, thick, a0, a1, segments = 18) {
+  segments = seg(segments, 4)
   const pos = []
   const P = (a, rr, x) => [x, Math.sin(a) * rr, Math.cos(a) * rr]
   for (let i = 0; i < segments; i++) {
@@ -181,11 +206,12 @@ export function spring(from, to, radius, wire, turns) {
     const a = (i / 12) * Math.PI * 2
     pts.push(v(Math.cos(a) * radius, (i / N) * len, Math.sin(a) * radius).applyQuaternion(q).add(from))
   }
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), N * 2, wire, 5, false)
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg(N * 2, 8), wire, seg(5, 3), false)
 }
 
 /** A toothed sprocket in the y–z plane, centred at (x, y, z). */
 export function sprocket(r, teeth, thick, x, y, z) {
+  teeth = seg(teeth, 10)
   const s = new THREE.Shape()
   for (let i = 0; i < teeth * 2; i++) {
     const a = (i / (teeth * 2)) * Math.PI * 2
@@ -195,7 +221,7 @@ export function sprocket(r, teeth, thick, x, y, z) {
   const hole = new THREE.Path()
   hole.absarc(0, 0, r * 0.45, 0, Math.PI * 2, true)
   s.holes.push(hole)
-  const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false, curveSegments: 8 })
+  const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false, curveSegments: seg(8, 3) })
   return g.translate(0, 0, -thick / 2).rotateY(Math.PI / 2).translate(x, y, z)
 }
 
@@ -205,6 +231,7 @@ export function sprocket(r, teeth, thick, x, y, z) {
  * body (torso, neck). `sections`: [[point, width, depth], ...].
  */
 export function loft(sections, sides = 14, power = 2) {
+  sides = seg(sides, 6)
   const pos = [], nrm = []
   // superelliptical when power > 2: squarer shoulders and a flatter back
   const e = 2 / power
