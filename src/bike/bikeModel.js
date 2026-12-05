@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { Parts, bikeMaterials, box, roundedBox, profile, tube, bent, drum, lamp, ball, lathe, arcBand, spring, sprocket, loft } from './bikeGeometry.js'
+import { seg, Parts, bikeMaterials, box, roundedBox, profile, tube, bent, drum, lamp, ball, lathe, arcBand, spring, sprocket, loft } from './bikeGeometry.js'
 import { sportFrame, sportFrontEnd, sportWheel, backpack, SPORT } from './sportBike.js'
 
 // The delivery rider and their bike: a Rio motoboy on the kind of 150–160 cc
@@ -159,7 +159,7 @@ function frame() {
     const a = -Math.PI / 2 - (i / 12) * Math.PI
     chain.push(v(0.1, rr.y + Math.sin(a) * 0.1, rr.z + Math.cos(a) * 0.1))
   }
-  p.add('satin', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(chain, true), 80, 0.007, 4, true), 0x3c3d40, 0)
+  p.add('satin', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(chain, true), seg(80, 12), 0.007, seg(4, 3), true), 0x3c3d40, 0)
   p.add('matte', box(0.03, 0.012, 0.42, 0.105, 0.42, -0.37, -0.12), BLACK, 0)
   for (const s of [-1, 1]) {
     p.add('satin', roundedBox(0.03, 0.05, 0.56, 0.015, s * 0.1, (SWINGARM_PIVOT.y + REAR_AXLE.y) / 2, (SWINGARM_PIVOT.z + REAR_AXLE.z) / 2 + 0.02, Math.atan2(SWINGARM_PIVOT.y - REAR_AXLE.y, SWINGARM_PIVOT.z - REAR_AXLE.z)), FRAME)

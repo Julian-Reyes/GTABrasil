@@ -8,7 +8,6 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from '../propParts.js'
 import { makeInstanced } from '../instancing.js'
-import { motoGeo } from '../StreetProps.jsx'
 import { POLE, FAVELA_SIGNS } from './favelaLife.js'
 
 /** A concrete utility pole: tapered, a cross-arm with insulators, the low rack, a phone box and a coil of spare cable; `lamp` adds a street light reaching over the road (local +z). */
@@ -115,7 +114,6 @@ export function favelaStreamed(life) {
     [poleGeo(false), mat, life.poles],
     [poleGeo(true), mat, life.lampPoles],
     [transformerGeo(), mat, life.transformers],
-    [motoGeo(), mat, life.motos],
     [acGeo(), mat, life.acs],
     [dishGeo(), mat, life.dishes],
     [tableGeo(), mat, life.tables],

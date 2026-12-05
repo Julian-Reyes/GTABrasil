@@ -8,6 +8,7 @@ import { planCity, planDetails, BUILD_HALF, districtAt } from './buildings.js'
 import { buildingMeshes } from './buildingMeshes.js'
 import { planStreetProps } from './streetProps.js'
 import StreetProps, { StreamedProps } from './StreetProps.jsx'
+import ParkedBikes from './ParkedBikes.jsx'
 import { planStreets, CELL } from './streets.js'
 import { planCoast } from './coast.js'
 import { planSpots } from '../delivery/spots.js'
@@ -589,14 +590,14 @@ function JockeyStands() {
 }
 
 export default function City() {
-  const { objects, props, beach, favelaProps, trees } = useMemo(() => {
+  const { objects, props, beach, favelaProps, trees, bikes } = useMemo(() => {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
     const city = buildCity()
     const objects = [...city.meshes, ...buildFavelas(city.favelas), ...(burnLegacyBeachRand(), []), buildClouds(), ...buildBoats()]
     const greenery = buildTrees(city.coast, city.props)
     objects.push(...greenery.meshes)
-    return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees] }
+    return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos] }
   }, [])
   return (
     <group>
@@ -606,6 +607,7 @@ export default function City() {
       <StreetProps props={props} />
       <StreamedProps kinds={beach} />
       <StreamedProps kinds={favelaProps} />
+      <ParkedBikes bikes={bikes} />
       <TreeField trees={trees} />
       <CableCar />
       <HangGliders />
