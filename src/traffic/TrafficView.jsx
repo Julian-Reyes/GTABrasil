@@ -21,6 +21,7 @@ import { motoGeo } from '../world/StreetProps.jsx'
 import { part, box, WHITE, propMaterial } from '../world/propParts.js'
 import { signalClock } from '../world/streetSignMeshes.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
+import { NIGHT } from '../world/env.js'
 import { currentTraffic } from './trafficWorld.js'
 import { TRAFFIC } from './traffic.js'
 
@@ -73,6 +74,14 @@ function brakeGeo(m) {
   return mergeGeometries([box(0.26, 0.1, 0.06).translate(-x, y, z), box(0.26, 0.1, 0.06).translate(x, y, z)])
 }
 
+/** Two headlights at the front of a car model (at night). */
+function headGeo(m) {
+  const z = m.length / 2 - 0.03
+  const y = m.belt[m.belt.length - 1][1] - 0.14
+  const x = m.width / 2 - 0.24
+  return mergeGeometries([box(0.3, 0.09, 0.06).translate(-x, y, z), box(0.3, 0.09, 0.06).translate(x, y, z)])
+}
+
 // ---- drawing -----------------------------------------------------------------------
 
 const dummy = new THREE.Object3D()
@@ -98,6 +107,12 @@ class View {
     this.cars = CAR_MODELS.map((_, model) => LODS.map((_, lod) => instanced(buildCar(model, lod).geometry, material, cars)))
     const brake = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.12, 0.06), toneMapped: false })
     this.brakes = CAR_MODELS.map((m) => instanced(brakeGeo(m), brake, cars, false))
+    // at night: tail lights (dimmer than the brakes), headlights, and the motoboys' lamps
+    const tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.03, 0.02), toneMapped: false })
+    this.tails = CAR_MODELS.map((m) => instanced(brakeGeo(m), tail, cars, false))
+    const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.0, 2.6), toneMapped: false })
+    this.heads = CAR_MODELS.map((m) => instanced(headGeo(m), lamp, cars, false))
+    this.motoLamps = instanced(new THREE.BoxGeometry(0.2, 0.17, 0.04).translate(0, 0.95, 0.67), lamp, bikes, false)
     const prop = propMaterial()
     this.motos = instanced(motoGeo(), prop, bikes)
     this.riders = instanced(riderGeo(), prop, bikes)
@@ -106,7 +121,7 @@ class View {
     this.shadows = instanced(sh.geometry, sh.material, cars + bikes, false)
     this.shadows.receiveShadow = false
     this.shadows.renderOrder = 2 // after the ground (1)
-    this.all = [...this.cars.flat(), ...this.brakes, this.motos, this.riders, this.helmets, this.shadows]
+    this.all = [...this.cars.flat(), ...this.brakes, ...this.tails, ...this.heads, this.motoLamps, this.motos, this.riders, this.helmets, this.shadows]
   }
 
   put(mesh, color) {
@@ -119,6 +134,7 @@ class View {
   update(traffic, a, camera) {
     for (const mesh of this.all) mesh.count = 0
     const cx = game.pos.x, cz = game.pos.z
+    const night = NIGHT.value > 0
     for (const v of traffic.vehicles) {
       const x = v.px + (v.x - v.px) * a, z = v.pz + (v.z - v.pz) * a
       const d2 = (x - cx) ** 2 + (z - cz) ** 2
@@ -137,7 +153,12 @@ class View {
         const lod = d2 < CAR_LOD_DISTANCE[0] ** 2 ? 0 : d2 < CAR_LOD_DISTANCE[1] ** 2 ? 1 : 2
         this.put(this.cars[v.model][lod], v.paint)
         // brake lights while it slows or waits
-        if (d2 < BRAKE_DISTANCE ** 2 && (v.speed < 0.3 || v.braking)) this.put(this.brakes[v.model])
+        if (d2 < BRAKE_DISTANCE ** 2) {
+          const braking = v.speed < 0.3 || v.braking
+          if (braking) this.put(this.brakes[v.model])
+          else if (night) this.put(this.tails[v.model])
+        }
+        if (night) this.put(this.heads[v.model])
         const m = CAR_MODELS[v.model]
         dummy.position.y = y + 0.03
         dummy.rotation.set(0, heading, 0)
@@ -151,6 +172,7 @@ class View {
         this.put(this.motos, v.paint)
         this.put(this.riders, v.jacket)
         this.put(this.helmets, v.helmet)
+        if (night) this.put(this.motoLamps)
         dummy.position.y = y + 0.03
         dummy.rotation.set(0, heading, 0)
         dummy.scale.set(0.75, 1, 1.7)

@@ -1,10 +1,68 @@
 import * as THREE from 'three'
 
-// Golden hour: sun setting in the west behind Dois Irmãos (the classic Arpoador view)
-export const SUN_DIR = new THREE.Vector3(-1, 0.2, 0.32).normalize()
-export const SUN_COLOR = new THREE.Color('#ffc58a')
-export const FOG_COLOR = new THREE.Color('#e9b98f')
-export const HORIZON = new THREE.Color('#f2c29a')
-export const ZENITH = new THREE.Color('#3f6fb0')
-export const FOG_NEAR = 1100
-export const FOG_FAR = 6500
+// The light: golden hour (the sun setting in the west behind Dois Irmãos, the
+// classic Arpoador view) or night (a moon over the sea to the south-east, a
+// dark blue sky full of stars, the city's lights on). The exported colours and
+// directions are shared objects: shaders hold them as uniforms, so
+// setTimeOfDay() changes them in place and everything follows. NIGHT is a
+// shader uniform too (0 by day, 1 at night) for the things that light up:
+// windows, lamps, light pools, the floodlit Christ.
+export const SUN_DIR = new THREE.Vector3()
+export const SUN_COLOR = new THREE.Color()
+export const FOG_COLOR = new THREE.Color()
+export const HORIZON = new THREE.Color()
+export const ZENITH = new THREE.Color()
+export const NIGHT = { value: 0 }
+
+export const TIMES = {
+  day: {
+    label: 'Golden hour',
+    sun: [-1, 0.2, 0.32], sunColor: '#ffc58a', sunIntensity: 3.2,
+    fog: '#e9b98f', horizon: '#f2c29a', zenith: '#3f6fb0', fogNear: 1100, fogFar: 6500,
+    hemi: ['#c4d8ff', '#9a7a5a', 1.05], ambient: 0.15,
+  },
+  night: {
+    label: 'Night',
+    sun: [0.42, 0.5, 0.75], sunColor: '#8ea4d6', sunIntensity: 0.4,
+    fog: '#151c30', horizon: '#1b2238', zenith: '#03060f', fogNear: 450, fogFar: 4200,
+    hemi: ['#41527f', '#241e1a', 0.3], ambient: 0.04,
+  },
+}
+export const TIME_CHOICES = ['day', 'night']
+
+/** The fog's range now (Lights.jsx sets the scene's fog from it). */
+export const FOG = { near: 1100, far: 6500 }
+export let timeOfDay = 'day'
+
+const listeners = new Set()
+/** Call fn(time, preset) now and whenever the time of day changes; returns an unsubscribe. */
+export function onTimeChange(fn) {
+  listeners.add(fn)
+  fn(timeOfDay, TIMES[timeOfDay])
+  return () => listeners.delete(fn)
+}
+
+export function setTimeOfDay(time) {
+  const t = TIMES[time] ? time : 'day'
+  const p = TIMES[t]
+  timeOfDay = t
+  SUN_DIR.set(...p.sun).normalize()
+  SUN_COLOR.set(p.sunColor)
+  FOG_COLOR.set(p.fog)
+  HORIZON.set(p.horizon)
+  ZENITH.set(p.zenith)
+  FOG.near = p.fogNear
+  FOG.far = p.fogFar
+  NIGHT.value = t === 'night' ? 1 : 0
+  for (const fn of listeners) fn(t, p)
+}
+
+const STORE = 'groundrunner-time'
+export function loadTimeOfDay() {
+  try { return TIMES[localStorage.getItem(STORE)] ? localStorage.getItem(STORE) : 'day' } catch { return 'day' }
+}
+export function saveTimeOfDay(time) {
+  try { localStorage.setItem(STORE, time) } catch { /* private mode */ }
+}
+
+setTimeOfDay(typeof localStorage !== 'undefined' ? loadTimeOfDay() : 'day')

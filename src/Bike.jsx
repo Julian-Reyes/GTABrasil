@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
+import * as THREE from 'three'
+import { NIGHT } from './world/env.js'
 import { game, keys, SPAWN, saveShiftResult } from './game.js'
 import { touchInput } from './input.js'
 import { Rider } from './bike/rider.js'
@@ -19,6 +21,8 @@ import { currentTraffic, syncMovers } from './traffic/trafficWorld.js'
 // shadow: the shadow map only holds static scenery.
 
 const STEP = 1 / 60
+/** The headlight at night: a spot light from the lamp down the road ahead (lit only while riding). */
+const HEADLIGHT = { intensity: 650, distance: 80, angle: 0.46, penumbra: 0.6, decay: 1.4, height: 0.95, ahead: 0.7, aim: 26 }
 /** After a long stall, simulate at most this much time rather than spiralling. */
 const MAX_FRAME_DT = 0.1
 
@@ -36,6 +40,14 @@ export default function Bike() {
   const { camera } = useThree()
   const rider = useMemo(() => new Rider(SPAWN), [])
   const chase = useMemo(() => new ChaseCamera(camera), [camera])
+  const { scene } = useThree()
+  const headlight = useMemo(() => {
+    const h = HEADLIGHT
+    const light = new THREE.SpotLight('#fff1d8', 0, h.distance, h.angle, h.penumbra, h.decay)
+    scene.add(light.target)
+    return light
+  }, [scene])
+  useEffect(() => () => scene.remove(headlight.target), [scene, headlight])
   const sim = useRef({ acc: 0, input: { throttle: 0, brake: 0, steer: 0 }, wasTitle: true, view: null, back: false })
   const syncShiftEvent = () => {
     if (!game.shift || game.shift.eventId === game.lastShiftEventId) return
@@ -81,6 +93,7 @@ export default function Bike() {
     const s = sim.current
 
     if (game.phase !== 'riding') {
+      headlight.intensity = 0
       rider.object.visible = false
       bikeAudio.setLevel(0)
       radio.update()
@@ -137,6 +150,7 @@ export default function Bike() {
       }
       rider.step(STEP, s.input)
       if (game.mode === 'shift' && game.shift) {
+        game.shift.night = NIGHT.value > 0 // night shift: better tips on the next boards
         stepShift(game.shift, { dt: STEP, pos: rider, sample: rider.sample }, deliveryWorld())
         syncShiftEvent()
       }
@@ -154,6 +168,11 @@ export default function Bike() {
     chase.update(dt, pose, rider.eye, back)
 
     game.pos.set(pose.x, pose.y, pose.z)
+    // the headlight follows the bike, pitched with it a little
+    const hx = Math.sin(pose.heading), hz = Math.cos(pose.heading)
+    headlight.intensity = HEADLIGHT.intensity * NIGHT.value
+    headlight.position.set(pose.x + hx * HEADLIGHT.ahead, pose.y + HEADLIGHT.height, pose.z + hz * HEADLIGHT.ahead)
+    headlight.target.position.set(pose.x + hx * HEADLIGHT.aim, pose.y - 0.4 - Math.sin(rider.pitch || 0) * HEADLIGHT.aim, pose.z + hz * HEADLIGHT.aim)
     game.heading = pose.heading
     game.speed = rider.telemetry.speed
     game.rpm = rider.engine.rpm
@@ -167,5 +186,8 @@ export default function Bike() {
     bikeAudio.update(dt, rider.telemetry, rider.engine, !isPaved(pose.x, pose.z, ground.roof), rider.takeLanding())
   })
 
-  return <primitive object={rider.object} />
+  return <>
+    <primitive object={rider.object} />
+    <primitive object={headlight} />
+  </>
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { skyEnvironment } from '../world/skyEnvironment.js'
+import { onTimeChange } from '../world/env.js'
 
 // Geometry and materials shared by the bike models (bikeModel.js, sportBike.js):
 // one merged mesh per material, coloured by vertex, smooth-shaded with creases.
@@ -50,6 +51,8 @@ export function bikeMaterials() {
     // metallic paint under a clear coat (the sport bike's bodywork)
     clear: new THREE.MeshPhysicalMaterial({ vertexColors: true, envMap: env, roughness: 0.34, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.05 }),
   }
+  // the lamps shine at night
+  onTimeChange((t) => { materials.lamp.emissiveIntensity = t === 'night' ? 1.4 : 0.35 })
   return materials
 }
 

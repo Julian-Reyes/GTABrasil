@@ -1,7 +1,7 @@
 import { useRef, useEffect } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import { SUN_DIR, SUN_COLOR, FOG_COLOR, FOG_NEAR, FOG_FAR } from './world/env.js'
+import { SUN_DIR, SUN_COLOR, FOG_COLOR, FOG, onTimeChange } from './world/env.js'
 import { game } from './game.js'
 
 // The sun never moves and every shadow caster is static, so the shadow map is
@@ -19,21 +19,42 @@ const TITLE_FOCUS = new THREE.Vector3(0, 0, -300)
 
 // Shadow camera axes (same basis lookAt() builds), used to snap the map centre
 // to whole texels so shadow edges don't crawl each time it is re-centred.
-const lightRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize()
-const lightUp = new THREE.Vector3().crossVectors(SUN_DIR, lightRight)
+// Rebuilt when the time of day moves the sun (or the moon).
+const lightRight = new THREE.Vector3()
+const lightUp = new THREE.Vector3()
+function lightBasis() {
+  lightRight.crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize()
+  lightUp.crossVectors(SUN_DIR, lightRight)
+}
 const center = new THREE.Vector3()
 const snapOffset = (v, texel) => Math.round(v / texel) * texel - v
 
 export default function Lights({ shadowMapSize = 2048 }) {
   const sun = useRef()
+  const hemi = useRef()
+  const ambient = useRef()
   const stale = useRef(true)
   const { scene, gl } = useThree()
   useEffect(() => {
-    scene.fog = new THREE.Fog(FOG_COLOR, FOG_NEAR, FOG_FAR)
+    scene.fog = new THREE.Fog(FOG_COLOR, FOG.near, FOG.far)
     scene.add(sun.current.target)
     gl.shadowMap.autoUpdate = false
     gl.shadowMap.needsUpdate = true
-    return () => { gl.shadowMap.autoUpdate = true }
+    // golden hour or night (env.js): the lights, the fog, the exposure, and a fresh shadow map from the new direction
+    const off = onTimeChange((_, p) => {
+      lightBasis()
+      scene.fog.color.copy(FOG_COLOR)
+      scene.fog.near = FOG.near
+      scene.fog.far = FOG.far
+      sun.current.color.copy(SUN_COLOR)
+      sun.current.intensity = p.sunIntensity
+      hemi.current.color.set(p.hemi[0])
+      hemi.current.groundColor.set(p.hemi[1])
+      hemi.current.intensity = p.hemi[2]
+      ambient.current.intensity = p.ambient
+      stale.current = true
+    })
+    return () => { off(); gl.shadowMap.autoUpdate = true }
   }, [scene, gl])
 
   // The map size comes from the quality level; three.js only allocates the map
@@ -76,8 +97,8 @@ export default function Lights({ shadowMapSize = 2048 }) {
 
   return (
     <>
-      <hemisphereLight args={['#c4d8ff', '#9a7a5a', 1.05]} />
-      <ambientLight intensity={0.15} />
+      <hemisphereLight ref={hemi} args={['#c4d8ff', '#9a7a5a', 1.05]} />
+      <ambientLight ref={ambient} intensity={0.15} />
       <directionalLight
         ref={sun}
         color={SUN_COLOR}

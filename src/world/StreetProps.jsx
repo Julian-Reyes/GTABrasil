@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { game } from '../game.js'
-import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from './propParts.js'
+import { part, box, cyl, WHITE, GLOW, tableGeo, chairGeo, propMaterial } from './propParts.js'
 import CarField from './cars/CarField.jsx'
 import { signKinds } from './streetSignMeshes.js'
 
@@ -89,7 +89,7 @@ function streetLightGeo() {
     part(new THREE.CylinderGeometry(0.07, 0.11, 7, 7), WHITE, 1, { y: 3.5 }),
     part(new THREE.CylinderGeometry(0.04, 0.05, 1.9, 6), WHITE, 1, { y: 7.1, z: 0.85, rx: Math.PI / 2 - 0.25 }),
     part(box(0.28, 0.12, 0.6), WHITE, 1, { y: 7.3, z: 1.85 }),
-    part(box(0.22, 0.03, 0.5), 0xf4efd8, 0, { y: 7.23, z: 1.85 }),
+    part(box(0.22, 0.03, 0.5), 0xf4efd8, GLOW, { y: 7.23, z: 1.85 }),
   ])
 }
 /** A banca de jornal: a green kiosk with a roof, magazines across the front. */

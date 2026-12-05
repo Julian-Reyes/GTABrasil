@@ -7,7 +7,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { makeInstanced } from './instancing.js'
 import { SPANS, N, LEVEL, KERB, SEA_EDGE, GRASS, LANE, GUTTER, DECAL, KIOSK, KIOSK_NAMES, STAIRS, STAIRS_FOOT, treadHeight, coastPoint, coastAxes, roadLevel, deckHeight, beachHeight } from './coast.js'
-import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from './propParts.js'
+import { part, box, cyl, WHITE, GLOW, tableGeo, chairGeo, propMaterial } from './propParts.js'
 
 // surface kinds, read by the deck shader
 const S = { calcadao: 0, bike: 1, road: 2, plain: 3, walk: 4, grass: 5, sidewalk: 6, kerb: 7, face: 8 }
@@ -631,7 +631,7 @@ function netGeo() {
 /** A floodlight mast for night games on the sand, its lamps facing +z. */
 function mastGeo() {
   const parts = [part(new THREE.CylinderGeometry(0.1, 0.16, 12.5, 6), 0x9aa0a4, 0, { y: 6.25 }), part(box(2.0, 0.12, 0.12), 0x9aa0a4, 0, { y: 12.4 })]
-  for (const x of [-0.8, -0.27, 0.27, 0.8]) parts.push(part(box(0.42, 0.32, 0.18), 0xe8e8e0, 0, { x, y: 12.6, z: 0.12, rx: 0.4 }))
+  for (const x of [-0.8, -0.27, 0.27, 0.8]) parts.push(part(box(0.42, 0.32, 0.18), 0xe8e8e0, 0, { x, y: 12.6, z: 0.12, rx: 0.4 }), part(box(0.36, 0.26, 0.02), 0xf2f4ff, GLOW, { x, y: 12.56, z: 0.22, rx: 0.4 }))
   return mergeGeometries(parts)
 }
 
@@ -721,7 +721,7 @@ function lampGeo() {
   for (const s of [-1, 1]) {
     parts.push(part(box(0.06, 0.06, 2.4), 0x4a4f54, 0, { y: 8.9, z: s * 1.15, rx: s * -0.12 }))
     parts.push(part(box(0.3, 0.12, 0.55), 0x5a6066, 0, { y: 8.72, z: s * 2.3 }))
-    parts.push(part(box(0.24, 0.03, 0.45), 0xf4efd8, 0, { y: 8.65, z: s * 2.3 }))
+    parts.push(part(box(0.24, 0.03, 0.45), 0xf4efd8, GLOW, { y: 8.65, z: s * 2.3 }))
   }
   return mergeGeometries(parts)
 }
@@ -746,11 +746,11 @@ function orlaLampGeo(sea) {
   }
   parts.push(part(box(0.06, 0.06, 0.5), POLE, 1, { y, z: z + 0.25 }))
   parts.push(part(box(0.32, 0.1, 0.7), HEAD, 0, { y: y - 0.02, z: z + 0.75, rx: -0.06 }))
-  parts.push(part(box(0.26, 0.02, 0.58), LENS, 0, { y: y - 0.08, z: z + 0.76, rx: -0.06 }))
+  parts.push(part(box(0.26, 0.02, 0.58), LENS, GLOW, { y: y - 0.08, z: z + 0.76, rx: -0.06 }))
   if (sea) {
     parts.push(part(box(0.05, 0.05, 0.45), POLE, 1, { y: 6.6, z: -0.22 }))
     parts.push(part(box(0.36, 0.26, 0.14), HEAD, 0, { y: 6.55, z: -0.5, rx: -0.5 }))
-    parts.push(part(box(0.3, 0.2, 0.02), LENS, 0, { y: 6.5, z: -0.58, rx: -0.5 }))
+    parts.push(part(box(0.3, 0.2, 0.02), LENS, GLOW, { y: 6.5, z: -0.58, rx: -0.5 }))
   }
   return mergeGeometries(parts)
 }

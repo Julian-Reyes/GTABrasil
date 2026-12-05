@@ -8,21 +8,22 @@
 // and lowers it, T changes app. It reads the mutable game on the HUD's tick.
 import { radio } from '../radio/radio.js'
 import { levelOf, ACHIEVEMENTS } from '../delivery/levels.js'
-import { AchievementList, Trophy } from './deliveryText.jsx'
+import { AchievementList, Trophy, Reaction } from './deliveryText.jsx'
 import CargoIcon, { cargoIconKind } from './CargoIcon.jsx'
 import { acceptOffer, cancelOrder } from '../delivery/delivery.js'
 import { payFactor, formatRating } from '../delivery/rating.js'
 import { formatMoney, rushBonus } from '../delivery/pay.js'
 import { OFFER_REFRESH } from '../delivery/tuning.js'
 import { saveShiftResult } from '../game.js'
+import { timeOfDay } from '../world/env.js'
 import { Flame, CARGO_LABEL, clockText, distanceText, percent } from './deliveryText.jsx'
 
 const STAGE = {
   toPickup: 'A caminho da coleta', loading: 'Coletando…', toDropoff: 'A caminho da entrega', handover: 'Entregando…',
 }
-/** Golden hour, slowly: a game minute every 30 s of the shift. */
+/** Golden hour (or night), slowly: a game minute every 30 s of the shift. */
 const phoneTime = (clock) => {
-  const m = 17 * 60 + 38 + Math.floor(clock / 30)
+  const m = (timeOfDay === 'night' ? 22 * 60 + 14 : 17 * 60 + 38) + Math.floor(clock / 30)
   return `${Math.floor(m / 60) % 24}:${String(m % 60).padStart(2, '0')}`
 }
 
@@ -40,6 +41,7 @@ function StatusBar({ clock }) {
 function Offers({ shift, touch }) {
   return <>
     <div className="phone-title">Pedidos perto de você</div>
+    {shift.offers.some((o) => (o.tips ?? 1) > 1) && <div className="night-tag">☾ Turno da noite · gorjetas +{Math.round(100 * (Math.max(...shift.offers.map((o) => o.tips ?? 1)) - 1))}%</div>}
     <div className="phone-list">
       {shift.offers.map((offer, i) => <button key={offer.id} className={`offer${offer.rush ? ' rush' : ''}`} onClick={() => acceptOffer(shift, i)}>
         <span className="offer-head"><span className="offer-icon"><CargoIcon kind={cargoIconKind(offer)} size={26} /></span><b>{!touch && `[${i + 1}] `}{offer.pickup.name}</b><span className={`cargo-chip ${offer.cargo}`}>{CARGO_LABEL[offer.cargo]}</span></span>
@@ -85,6 +87,7 @@ function Result({ shift }) {
     <b>{r.ok ? 'Entregue!' : 'Pedido perdido'}</b>
     <div className="stars">{'★'.repeat(r.stars)}{'☆'.repeat(5 - r.stars)}</div>
     <strong>+ {formatMoney(r.total)}</strong>
+    <Reaction result={r} small />
     <span>{r.offer.pickup.name} → {r.offer.dropoff.name}</span>
   </div>
 }

@@ -4,11 +4,14 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { mulberry32 } from './terrain.js'
+import { NIGHT } from './env.js'
 
 // A prop is a few low-poly parts merged into one geometry. Each part has its
 // own vertex colour and a tint flag: tinted parts are multiplied by the
 // instance colour (a table's plastic, a bike's paint), the rest keep their own
-// colour (tyres, a seat, the orange of a bin).
+// colour (tyres, a seat, the orange of a bin). A tint of 2 marks a lamp's
+// glass: its own colour, glowing at night (env.js NIGHT).
+export const GLOW = 2
 
 export function part(geometry, hex, tint, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0 } = {}) {
   const g = geometry.index ? geometry.toNonIndexed() : geometry
@@ -41,12 +44,17 @@ export function chairGeo() {
 export function propMaterial() {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75 })
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = NIGHT
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aTint;')
+      .replace('#include <common>', '#include <common>\nattribute float aTint;\nvarying float vGlow;')
       .replace('#include <color_vertex>', /* glsl */ `
+        vGlow = step(1.5, aTint);
         vColor = vec3(1.0);
         vColor *= color;
-        vColor = mix(vColor, vColor * instanceColor.xyz, aTint);`)
+        vColor = mix(vColor, vColor * instanceColor.xyz, aTint * (1.0 - vGlow));`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor * vGlow * uNight * 5.0;')
   }
   mat.customProgramCacheKey = () => 'street-prop'
   return mat
