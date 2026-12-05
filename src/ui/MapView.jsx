@@ -1,0 +1,232 @@
+// The full map: the baked street map (cityMap.js) north-up, with the
+// neighbourhoods and landmarks named, the order on the go (pickup, drop-off,
+// a line from you to where you're headed) or the board's offers numbered, and
+// you as an arrow. It follows the rider until dragged; drag (or one finger)
+// pans, the wheel or a pinch zooms about the pointer, + / − zoom about the
+// middle and ◎ comes back to the rider. Used by the phone's map app and the
+// menu's map (HUD.jsx). Drawn on its own rAF from the mutable game.
+import { useEffect, useRef, useState } from 'react'
+import { game } from '../game.js'
+import { LANDMARKS } from '../world/terrain.js'
+import { BAKE, cityMapImage } from './cityMap.js'
+
+const LABELS = LANDMARKS.filter((l, i) => LANDMARKS.findIndex((m) => m.name === l.name) === i && l.name !== 'Oceano Atlântico')
+const ZOOM = { min: 0.1, max: 2.5 } // screen pixels per metre
+const PICK = '#33e07a', DROP = '#3aa0ff', INK = '#10243a'
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+
+function pin(ctx, x, y, colour, text, r = 8, alpha = 1) {
+  ctx.globalAlpha = alpha
+  ctx.fillStyle = colour
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  if (text) {
+    ctx.fillStyle = INK
+    ctx.font = `800 ${Math.round(r * 1.25)}px 'DM Sans', system-ui, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(text, x, y + 0.5)
+  }
+  ctx.globalAlpha = 1
+}
+
+export default function MapView({ zoom = 0.5, compact = false }) {
+  const canvasRef = useRef()
+  const view = useRef({ x: game.pos.x, z: game.pos.z, scale: zoom, follow: true, w: 1, h: 1 })
+  const [follow, setFollow] = useState(true)
+
+  const zoomAt = (factor, sx, sy) => {
+    const v = view.current
+    const scale = clamp(v.scale * factor, ZOOM.min, ZOOM.max)
+    // keep the point under (sx, sy) where it is
+    const wx = v.x + (sx - v.w / 2) / v.scale, wz = v.z + (sy - v.h / 2) / v.scale
+    v.scale = scale
+    if (!v.follow) {
+      v.x = wx - (sx - v.w / 2) / scale
+      v.z = wz - (sy - v.h / 2) / scale
+    }
+  }
+  const unfollow = () => { if (view.current.follow) { view.current.follow = false; setFollow(false) } }
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const ctx = canvas.getContext('2d')
+    const v = view.current
+    let raf, dpr = 1
+    const resize = () => {
+      const r = canvas.getBoundingClientRect()
+      dpr = Math.min(2, window.devicePixelRatio || 1)
+      v.w = Math.max(1, r.width)
+      v.h = Math.max(1, r.height)
+      canvas.width = Math.round(v.w * dpr)
+      canvas.height = Math.round(v.h * dpr)
+    }
+    const ro = new ResizeObserver(resize)
+    ro.observe(canvas)
+    resize()
+
+    const draw = () => {
+      raf = requestAnimationFrame(draw)
+      const { w, h } = v
+      if (v.follow) { v.x = game.pos.x; v.z = game.pos.z }
+      v.x = clamp(v.x, BAKE.x0, BAKE.x1)
+      v.z = clamp(v.z, BAKE.z0, BAKE.z1)
+      const X = (x) => w / 2 + (x - v.x) * v.scale
+      const Y = (z) => h / 2 + (z - v.z) * v.scale
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.fillStyle = '#2e6f7a'
+      ctx.fillRect(0, 0, w, h)
+      const img = cityMapImage()
+      if (img) {
+        ctx.imageSmoothingEnabled = v.scale * BAKE.mpp < 2.5 // sharp pixels close up, smooth far out
+        ctx.drawImage(img, X(BAKE.x0), Y(BAKE.z0), (BAKE.x1 - BAKE.x0) * v.scale, (BAKE.z1 - BAKE.z0) * v.scale)
+      }
+
+      // names: the big places always, the small ones once there's room
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.lineJoin = 'round'
+      for (const l of LABELS) {
+        if (l.r * v.scale < (compact ? 34 : 28)) continue
+        const x = X(l.x), y = Y(l.z)
+        if (x < -80 || y < -20 || x > w + 80 || y > h + 20) continue
+        const size = clamp(Math.round(9 + l.r * v.scale * 0.025), compact ? 9 : 10, compact ? 12 : 17)
+        ctx.font = `800 ${size}px 'DM Sans', system-ui, sans-serif`
+        ctx.strokeStyle = 'rgba(12, 22, 40, 0.75)'
+        ctx.lineWidth = 3
+        ctx.strokeText(l.name, x, y)
+        ctx.fillStyle = '#fff6e6'
+        ctx.fillText(l.name, x, y)
+      }
+
+      const shift = game.mode === 'shift' ? game.shift : null
+      const order = shift?.order
+      if (order && shift.phase !== 'result') {
+        const { pickup, dropoff } = order.offer
+        const picked = order.target === 'dropoff'
+        const target = picked ? dropoff : pickup
+        // a dashed line from you to where you're headed
+        ctx.setLineDash([6, 6])
+        ctx.strokeStyle = picked ? DROP : PICK
+        ctx.lineWidth = 2.5
+        ctx.beginPath()
+        ctx.moveTo(X(game.pos.x), Y(game.pos.z))
+        ctx.lineTo(X(target.stop.x), Y(target.stop.z))
+        ctx.stroke()
+        ctx.setLineDash([])
+        pin(ctx, X(pickup.stop.x), Y(pickup.stop.z), PICK, '', compact ? 6 : 8, picked ? 0.4 : 1)
+        pin(ctx, X(dropoff.stop.x), Y(dropoff.stop.z), DROP, '', compact ? 6 : 8)
+        // off the edge: a pin where the line leaves the map
+        const rx = X(game.pos.x), ry = Y(game.pos.z), tx = X(target.stop.x), ty = Y(target.stop.z), m = 14
+        if (tx < m || ty < m || tx > w - m || ty > h - m) {
+          let t = 1
+          const edge = (from, to, lo, hi) => { if (to < lo) t = Math.min(t, (lo - from) / (to - from)); if (to > hi) t = Math.min(t, (hi - from) / (to - from)) }
+          edge(rx, tx, m, w - m)
+          edge(ry, ty, m, h - m)
+          t = Math.max(0, t)
+          pin(ctx, rx + (tx - rx) * t, ry + (ty - ry) * t, picked ? DROP : PICK, '', 6, 0.85)
+        }
+      } else if (shift?.phase === 'offers') {
+        // the board: each offer's pickup and drop-off, numbered, joined
+        shift.offers.forEach((o, i) => {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)'
+          ctx.lineWidth = 1.5
+          ctx.beginPath()
+          ctx.moveTo(X(o.pickup.stop.x), Y(o.pickup.stop.z))
+          ctx.lineTo(X(o.dropoff.stop.x), Y(o.dropoff.stop.z))
+          ctx.stroke()
+          pin(ctx, X(o.pickup.stop.x), Y(o.pickup.stop.z), PICK, String(i + 1), compact ? 7 : 9)
+          pin(ctx, X(o.dropoff.stop.x), Y(o.dropoff.stop.z), DROP, String(i + 1), compact ? 7 : 9)
+        })
+      }
+
+      // you: forward is (sin h, cos h) in world x / z, and z points down the map
+      const s = compact ? 1 : 1.35
+      ctx.translate(X(game.pos.x), Y(game.pos.z))
+      ctx.rotate(Math.atan2(Math.cos(game.heading), Math.sin(game.heading)) + Math.PI / 2)
+      ctx.scale(s, s)
+      ctx.fillStyle = '#ffffff'
+      ctx.strokeStyle = '#0b2540'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.moveTo(0, -8)
+      ctx.lineTo(6, 7)
+      ctx.lineTo(0, 3.5)
+      ctx.lineTo(-6, 7)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+    }
+    draw()
+
+    // drag to pan, pinch or wheel to zoom
+    const pointers = new Map()
+    let pinch = null
+    const local = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
+    const down = (e) => {
+      canvas.setPointerCapture(e.pointerId)
+      pointers.set(e.pointerId, local(e))
+      pinch = null
+    }
+    const move = (e) => {
+      const last = pointers.get(e.pointerId)
+      if (!last) return
+      const now = local(e)
+      pointers.set(e.pointerId, now)
+      if (pointers.size === 1) {
+        if (now[0] === last[0] && now[1] === last[1]) return
+        unfollow()
+        v.x -= (now[0] - last[0]) / v.scale
+        v.z -= (now[1] - last[1]) / v.scale
+      } else if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()]
+        const d = Math.hypot(a[0] - b[0], a[1] - b[1])
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        if (pinch) {
+          unfollow()
+          v.x -= (mid[0] - pinch.mid[0]) / v.scale
+          v.z -= (mid[1] - pinch.mid[1]) / v.scale
+          zoomAt(d / pinch.d, mid[0], mid[1])
+        }
+        pinch = { d: Math.max(1, d), mid }
+      }
+    }
+    const up = (e) => { pointers.delete(e.pointerId); pinch = null }
+    const wheel = (e) => {
+      e.preventDefault()
+      const [sx, sy] = local(e)
+      zoomAt(Math.exp(-e.deltaY * 0.0015), sx, sy)
+    }
+    canvas.addEventListener('pointerdown', down)
+    canvas.addEventListener('pointermove', move)
+    canvas.addEventListener('pointerup', up)
+    canvas.addEventListener('pointercancel', up)
+    canvas.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      cancelAnimationFrame(raf)
+      ro.disconnect()
+      canvas.removeEventListener('pointerdown', down)
+      canvas.removeEventListener('pointermove', move)
+      canvas.removeEventListener('pointerup', up)
+      canvas.removeEventListener('pointercancel', up)
+      canvas.removeEventListener('wheel', wheel)
+    }
+  }, [compact])
+
+  // buttons give the keys back to the ride once clicked
+  const tap = (fn) => (e) => { fn(); e.currentTarget.blur() }
+  return <div className={`map-view${compact ? ' compact' : ''}`}>
+    <canvas ref={canvasRef} />
+    <span className="map-n" aria-hidden="true">N</span>
+    <div className="map-buttons">
+      <button aria-label="Zoom in" onClick={tap(() => zoomAt(1.5, view.current.w / 2, view.current.h / 2))}>+</button>
+      <button aria-label="Zoom out" onClick={tap(() => zoomAt(1 / 1.5, view.current.w / 2, view.current.h / 2))}>−</button>
+      {!follow && <button aria-label="Back to you" onClick={tap(() => { view.current.follow = true; setFollow(true) })}>◎</button>}
+    </div>
+  </div>
+}

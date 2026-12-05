@@ -1,7 +1,9 @@
-// The courier's phone, bottom left, with three apps on its dock (invented
+// The courier's phone, bottom left, with four apps on its dock (invented
 // names): motoca, the delivery app (the order board, the order on the go and
-// the last result; offline outside a shift), Sintonia, the music app (what's
-// on, on / off and skip, the volume, and every live station to pick from), and Perfil (level, totals and achievements). It comes
+// the last result; offline outside a shift), Mapa (the city map, MapView.jsx,
+// following you, with the order or the board's offers on it), Sintonia, the
+// music app (what's on, on / off and skip, the volume, and every live station
+// to pick from), and Perfil (level, totals and achievements). It comes
 // up on its own when there are orders to take, buzzes (shake, vibration, a
 // banner) and opens motoca whenever a new board of orders comes in, and lies
 // down out of the way, peeking, otherwise. Tab (or tapping its top) raises
@@ -17,6 +19,7 @@ import { OFFER_REFRESH } from '../delivery/tuning.js'
 import { saveShiftResult } from '../game.js'
 import { timeOfDay } from '../world/env.js'
 import { Flame, CARGO_LABEL, clockText, distanceText, percent } from './deliveryText.jsx'
+import MapView from './MapView.jsx'
 
 const STAGE = {
   toPickup: 'A caminho da coleta', loading: 'Coletando…', toDropoff: 'A caminho da entrega', handover: 'Entregando…',
@@ -194,22 +197,30 @@ function Profile({ progress, rating }) {
 
 // ---- the phone ------------------------------------------------------------
 
-export const APPS = ['motoca', 'music', 'profile']
-const APP_NAME = { motoca: 'motoca', music: 'Sintonia', profile: 'Perfil' }
+export const APPS = ['motoca', 'map', 'music', 'profile']
+const APP_NAME = { motoca: 'motoca', map: 'Mapa', music: 'Sintonia', profile: 'Perfil' }
+
+/** The map app's line lying down, and its header: where you are, or how far to go. */
+function mapLine(shift, targetDistance, place) {
+  if (shift?.order && STAGE[shift.phase]) return `${shift.order.target === 'pickup' ? 'Coleta' : 'Entrega'} a ${distanceText(targetDistance)}`
+  return place || 'Rio de Janeiro'
+}
 
 function AppIcon({ app }) {
   return <span className={`app-icon ${app}`} aria-hidden="true">
     {app === 'motoca' && <i />}
     {app === 'music' && <svg viewBox="0 0 24 24"><path d="M9 17.5V5.5l10-2v12" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinejoin="round" /><circle cx="6.5" cy="17.5" r="2.7" fill="#fff" /><circle cx="16.5" cy="15.5" r="2.7" fill="#fff" /></svg>}
     {app === 'profile' && <Trophy size={17} />}
+    {app === 'map' && <svg viewBox="0 0 24 24"><path d="M3.5 6.5l5.5-2.5 6 2.5 5.5-2.5v13.5l-5.5 2.5-6-2.5-5.5 2.5z M9 4v13.5 M15 6.5V20" fill="none" stroke="#fff" strokeWidth="2" strokeLinejoin="round" /></svg>}
   </span>
 }
 
-export default function Phone({ app, onApp, shift, clock, progress, up, buzzing, banner, rating, touch, targetDistance, onToggle }) {
+export default function Phone({ app, onApp, shift, clock, progress, up, buzzing, banner, rating, touch, targetDistance, place, onToggle }) {
   const factor = payFactor(rating)
   const info = app === 'music' ? radio.info() : null
   const peek = app === 'motoca' ? peekLine(shift, targetDistance)
     : app === 'music' ? (info.type === 'off' ? 'Rádio desligado' : `♪ ${info.freq ? `${info.freq} · ` : ''}${info.name}`)
+    : app === 'map' ? `⌖ ${mapLine(shift, targetDistance, place)}`
     : `Level ${levelOf(progress.xp).level} · ${progress.achievements.length}/${ACHIEVEMENTS.length} conquistas`
   return <div className={`phone app-${app}${up ? ' up' : ''}${buzzing ? ' buzz' : ''}`}>
     <div className="phone-screen">
@@ -219,16 +230,18 @@ export default function Phone({ app, onApp, shift, clock, progress, up, buzzing,
           {app === 'motoca' && <><span className="phone-logo"><i />motoca</span>
             {shift ? <span className={`board-rating ${factor > 1 ? 'up' : factor < 1 ? 'down' : ''}`}>★ {formatRating(rating)} · {percent(factor)}</span> : <span className="board-rating">offline</span>}</>}
           {app === 'music' && <><span className="phone-logo"><AppIcon app="music" />sintonia</span><span className="board-rating">{info.type === 'live' ? `${info.freq} FM` : info.type === 'off' ? 'off' : 'ao vivo'}</span></>}
+          {app === 'map' && <><span className="phone-logo"><AppIcon app="map" />mapa</span><span className="board-rating">{mapLine(shift, targetDistance, place)}</span></>}
           {app === 'profile' && <><span className="phone-logo"><AppIcon app="profile" />perfil</span><span className="board-rating">LV {levelOf(progress.xp).level}</span></>}
         </div>
         {!up && <div className="phone-peek">{peek}<span>{touch ? '▲' : 'Tab ▲'}</span></div>}
       </button>
       {banner && <div key={banner.key} className="phone-banner"><i />{banner.text}</div>}
-      <div className="phone-body">
+      <div className={`phone-body${app === 'map' ? ' map-body' : ''}`}>
         {app === 'motoca' && !shift && <Offline />}
         {app === 'motoca' && shift?.phase === 'offers' && <Offers shift={shift} touch={touch} />}
         {app === 'motoca' && shift?.order && STAGE[shift.phase] && <Order shift={shift} touch={touch} />}
         {app === 'motoca' && shift?.phase === 'result' && shift.result && <Result shift={shift} />}
+        {app === 'map' && <MapView zoom={0.45} compact />}
         {app === 'music' && <Music touch={touch} />}
         {app === 'profile' && <Profile progress={progress} rating={rating} />}
       </div>

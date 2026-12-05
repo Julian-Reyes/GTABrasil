@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { game, chooseBike, rideSelected, resumeShift, endShift, saveShiftResult, cycleView, keys } from '../game.js'
-import { coastZ, favelaAt } from '../world/terrain.js'
-import { terrainAt, allSolids } from '../world/collide.js'
-import { favelaWorld } from '../world/favelas/favelaWorld.js'
-import { coastKindAt } from '../world/coast.js'
+import { BAKE, cityMapImage } from './cityMap.js'
 import { bikeAudio } from '../bike/bikeAudio.js'
 import { ENGINE } from '../bike/tuning.js'
 import { BIKE_ORDER, bikeById } from '../bike/bikes.js'
@@ -27,68 +24,15 @@ import { currentTraffic } from '../traffic/trafficWorld.js'
 import { Flame, CARGO_LABEL, clockText, distanceText, percent, Trophy, AchievementList, Reaction } from './deliveryText.jsx'
 import Phone, { APPS } from './Phone.jsx'
 import RadioDisplay from './RadioDisplay.jsx'
+import MapView from './MapView.jsx'
 import { radio } from '../radio/radio.js'
 import { levelOf, xpToNext, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
 
 
 // ---------- minimap ----------------------------------------------------------
-// A street map of the whole ridable area, baked once into a canvas the first
-// time the ride starts (City.jsx has registered the buildings by then), then
-// drawn north-up around the rider.
+// The street map baked by cityMap.js, drawn north-up around the rider.
 const MM = 180
 const VIEW = 520 // metres shown across the minimap
-const BAKE = { x0: -3300, x1: 2500, z0: -2300, z1: 1000, mpp: 4 } // metres per pixel
-const SOLID_COLORS = { building: '#6b655c', house: '#9a5a3c', wall: '#55504a' }
-const COAST_COLORS = { sand: [236, 214, 162], calcadao: [222, 220, 212], bike: [190, 90, 70], road: [150, 148, 144], median: [130, 165, 110], sidewalk: [214, 208, 196] }
-function bakeMinimap() {
-  const w = Math.round((BAKE.x1 - BAKE.x0) / BAKE.mpp)
-  const h = Math.round((BAKE.z1 - BAKE.z0) / BAKE.mpp)
-  const c = document.createElement('canvas')
-  c.width = w
-  c.height = h
-  const ctx = c.getContext('2d')
-  const img = ctx.createImageData(w, h)
-  for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) {
-      const x = BAKE.x0 + (i + 0.5) * BAKE.mpp
-      const z = BAKE.z0 + (j + 0.5) * BAKE.mpp
-      const y = terrainAt(x, z)
-      const coast = Math.abs(coastZ(x) - z) < 130 ? coastKindAt(x, z) : ''
-      let r, g, b
-      if (coast && y > -0.2) [r, g, b] = COAST_COLORS[coast]
-      else if (y < 0) { const k = Math.min(1, -y / 30); r = 40 - 20 * k; g = 150 - 60 * k; b = 170 - 30 * k }
-      else if (coastZ(x) - z < 60.5 && y < 5) { r = 236; g = 214; b = 162 }
-      else if (favelaAt(x, z, 0, y)) { r = 176; g = 120; b = 88 }
-      else if (y < 22) { r = 196; g = 190; b = 178 } // streets: everything not built on
-      else { const k = Math.min(1, y / 800); r = 60 + 120 * k; g = 105 + 90 * k; b = 55 + 110 * k }
-      const o = (j * w + i) * 4
-      img.data[o] = r; img.data[o + 1] = g; img.data[o + 2] = b; img.data[o + 3] = 235
-    }
-  ctx.putImageData(img, 0, 0)
-  for (const s of allSolids()) {
-    const fill = SOLID_COLORS[s.kind]
-    if (!fill) continue // trees and poles are too small to show
-    ctx.fillStyle = fill
-    // world (lx, lz) -> (x, z) is [c s; -s c], which is a canvas transform of the same form
-    ctx.setTransform(s.c / BAKE.mpp, -s.s / BAKE.mpp, s.s / BAKE.mpp, s.c / BAKE.mpp, (s.x - BAKE.x0) / BAKE.mpp, (s.z - BAKE.z0) / BAKE.mpp)
-    ctx.fillRect(-s.hx, -s.hz, s.hx * 2, s.hz * 2)
-  }
-  // the favelas' streets, over their houses' colour
-  const fw = favelaWorld()
-  if (fw) {
-    ctx.setTransform(1 / BAKE.mpp, 0, 0, 1 / BAKE.mpp, -BAKE.x0 / BAKE.mpp, -BAKE.z0 / BAKE.mpp)
-    ctx.lineCap = ctx.lineJoin = 'round'
-    for (const r of [...fw.plan.roads].sort((a, b) => a.rank - b.rank)) {
-      ctx.strokeStyle = r.kind === 'avenue' ? 'rgb(150,148,144)' : 'rgb(206,198,184)'
-      ctx.lineWidth = Math.max(r.half * 2, 1.6 * BAKE.mpp)
-      ctx.beginPath()
-      r.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z)))
-      ctx.stroke()
-    }
-  }
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
-  return c
-}
 
 function Minimap() {
   const ref = useRef()
@@ -99,7 +43,7 @@ function Minimap() {
     const draw = () => {
       raf = requestAnimationFrame(draw)
       if (game.phase === 'title') return
-      if (!bg && allSolids().length) bg = bakeMinimap()
+      if (!bg) bg = cityMapImage()
       if (!bg) return
       const span = VIEW / BAKE.mpp
       const cx = (game.pos.x - BAKE.x0) / BAKE.mpp
@@ -171,6 +115,11 @@ function Minimap() {
       <span className="n">N</span>
     </div>
   )
+}
+
+/** A folded map, for the menu's map button and panel. */
+function MapIcon() {
+  return <svg className="map-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5l5.5-2.5 6 2.5 5.5-2.5v13.5l-5.5 2.5-6-2.5-5.5 2.5z M9 4v13.5 M15 6.5V20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>
 }
 
 // ---------- level and achievements ----------------------------------------------
@@ -313,6 +262,10 @@ export default function HUD({ quality, level, onQuality }) {
   const rideStart = useRef(performance.now())
   const setApp = (app) => { phoneApp.current.app = app; setTick((t) => t + 1) }
   const [showAchievements, setShowAchievements] = useState(false)
+  // the menu's full map (the key handler reads the ref)
+  const [mapOpen, setMapOpenState] = useState(false)
+  const mapOpenRef = useRef(false)
+  const setMapOpen = (open) => { mapOpenRef.current = open; setMapOpenState(open) }
   // Ride on the selection screen: starting to ride is the user gesture browsers require for sound
   function rideNow() {
     if (!game.progress.unlocked.bikes.includes(game.selectBike)) return
@@ -384,6 +337,8 @@ export default function HUD({ quality, level, onQuality }) {
           setPhoneChoice({ group: phoneNow.current.group, up: true })
         }
         if (e.code === 'Escape') { game.phase = 'title'; resetTouchInput(); keys.clear() }
+      } else if (mapOpenRef.current) {
+        if (e.code === 'Escape') setMapOpen(false)
       } else if (game.phase === 'select') {
         if (e.code === 'ArrowRight' || e.code === 'KeyD') { stepBike(1); setTick((t) => t + 1) }
         if (e.code === 'ArrowLeft' || e.code === 'KeyA') { stepBike(-1); setTick((t) => t + 1) }
@@ -399,9 +354,9 @@ export default function HUD({ quality, level, onQuality }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const begin = () => { chooseBike('free'); setTick((t) => t + 1) }
-  const beginShift = () => { chooseBike('shift'); setTick((t) => t + 1) }
-  const resume = () => { bikeAudio.start(); keys.clear(); resumeShift() }
+  const begin = () => { setMapOpen(false); chooseBike('free'); setTick((t) => t + 1) }
+  const beginShift = () => { setMapOpen(false); chooseBike('shift'); setTick((t) => t + 1) }
+  const resume = () => { setMapOpen(false); bikeAudio.start(); keys.clear(); resumeShift() }
   const finishShift = () => { endShift(); keys.clear() }
 
   const g = game
@@ -457,6 +412,7 @@ export default function HUD({ quality, level, onQuality }) {
                 <button className="primary" onClick={beginShift}>Start shift <span>deliveries · earn R$</span></button>
                 <button onClick={begin}>Free ride</button>
               </>}
+              <button className="map-open" onClick={() => setMapOpen(true)}><MapIcon />Map</button>
             </div>}
             <div className="lifetime">★ {formatRating(rating)} · {formatMoney(g.progress?.earnings || 0)} total · {g.progress?.deliveries || 0} deliveries</div>
             {(() => {
@@ -514,6 +470,24 @@ export default function HUD({ quality, level, onQuality }) {
         </div>
       )}
 
+      {g.phase === 'title' && mapOpen && <div className="map-overlay" onPointerDown={(e) => { if (e.target === e.currentTarget) setMapOpen(false) }}>
+        <div className="map-panel">
+          <header>
+            <MapIcon />
+            <b>Mapa</b>
+            <span>{g.landmark || 'Rio de Janeiro'}</span>
+            <button className="map-close" aria-label="Close the map" onClick={() => setMapOpen(false)}>✕</button>
+          </header>
+          <MapView zoom={0.32} />
+          <footer>
+            <span className="map-key"><i className="you" />You</span>
+            <span className="map-key"><i className="pick" />Pickup</span>
+            <span className="map-key"><i className="drop" />Drop-off</span>
+            <em>{touch ? 'Drag to move · pinch to zoom' : 'Drag to move · scroll to zoom · Esc to close'}</em>
+          </footer>
+        </div>
+      </div>}
+
       {g.phase === 'select' && <BikeSelect touch={touch} onRide={rideNow} onBack={() => { g.phase = 'title'; setTick((t) => t + 1) }}
         onStep={(d) => { stepBike(d); setTick((t) => t + 1) }} />}
 
@@ -555,7 +529,7 @@ export default function HUD({ quality, level, onQuality }) {
           })()}
           {<Phone app={phoneApp.current.app} onApp={setApp} shift={shift} progress={g.progress}
             clock={shift ? shift.clock : (performance.now() - rideStart.current) / 1000} up={phoneUp} buzzing={sinceBuzz < 900} banner={sinceBuzz < 2600 ? buzz.current.banner : null}
-            rating={rating} touch={touch} targetDistance={targetDistance}
+            rating={rating} touch={touch} targetDistance={targetDistance} place={g.landmark}
             onToggle={() => setPhoneChoice({ group: phoneGroup, up: !phoneUp })} />}
           {target && shift.phase !== 'result' && targetDistance >= 12 && <div className="guide">
             <div className="guide-plane" aria-hidden="true">
