@@ -1,6 +1,6 @@
 // A shift is plain mutable data; the rider advances it at exactly 60 Hz.
 import { mulberry32 } from '../world/terrain.js'
-import { RATING, RUSH, CARGO, RING_RADIUS, STOP_SPEED, HOLD_TIME, OFFER_REFRESH, RESULT_TIME, CANCEL_PENALTY, RESPAWN_PENALTY, RESPAWN_TIME } from './tuning.js'
+import { RATING, RUSH, CARGO, NIGHT_SHIFT, RING_RADIUS, STOP_SPEED, HOLD_TIME, OFFER_REFRESH, RESULT_TIME, CANCEL_PENALTY, RESPAWN_PENALTY, RESPAWN_TIME } from './tuning.js'
 import { makeOffers } from './orders.js'
 import { freshCargo, stepCargo } from './cargo.js'
 import { computePay } from './pay.js'
@@ -23,9 +23,10 @@ function refresh(shift, pos, world) {
   const exclude = shift.offers.map((o) => o.id)
   const seed = (shift.seed + shift.counter++) >>> 0
   const factor = payFactor(courierRating(shift.ratings))
-  shift.offers = makeOffers(world, pos, mulberry32(seed), 3, exclude, factor)
+  const tips = shift.night ? NIGHT_SHIFT.tips : 1
+  shift.offers = makeOffers(world, pos, mulberry32(seed), 3, exclude, factor, tips)
   // A tiny synthetic world can have no alternatives when the board refreshes.
-  if (!shift.offers.length) shift.offers = makeOffers(world, pos, mulberry32(seed), 3, [], factor)
+  if (!shift.offers.length) shift.offers = makeOffers(world, pos, mulberry32(seed), 3, [], factor, tips)
   shift.offersAge = 0
   // a new board: the phone buzzes
   if (shift.offers.length) { shift.boardId = (shift.boardId || 0) + 1; announce(shift, '', 'offers') }
@@ -90,7 +91,7 @@ function finish(shift, ok) {
   const time = order.pickedAt == null ? 0 : shift.clock - order.pickedAt + (order.timePenalty || 0)
   const condition = ok ? order.cargo.condition : 0
   const deductions = order.deductions.reduce((sum, d) => sum + d.amount, 0)
-  const pay = computePay({ distance: order.offer.route, approach: order.offer.routeToPickup, condition, time, par: order.offer.par, deductions, factor: order.offer.factor ?? 1, rush: !!order.offer.rush })
+  const pay = computePay({ distance: order.offer.route, approach: order.offer.routeToPickup, condition, time, par: order.offer.par, deductions, factor: order.offer.factor ?? 1, rush: !!order.offer.rush, tips: order.offer.tips ?? 1 })
   const ratingBefore = courierRating(shift.ratings)
   addRating(shift.ratings, ok ? pay.stars : RATING.failed)
   shift.result = { offer: order.offer, ok, time, par: order.offer.par, condition, ...pay, events: [...order.cargo.events], deductions,

@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { makeInstanced } from './instancing.js'
-import { part, box, cyl, WHITE, propMaterial } from './propParts.js'
+import { part, box, cyl, WHITE, GLOW, propMaterial } from './propParts.js'
 
 
 /** A Rio park bench, facing +z: concrete feet, wooden slats for the seat and back. */
@@ -24,7 +24,7 @@ function parkLampGeo() {
     part(cyl(0.16, 0.35, 8), 0x1f2b23, 0, { y: 0.17 }),
     part(new THREE.CylinderGeometry(0.05, 0.08, 3.2, 8), WHITE, 1, { y: 1.9 }),
     part(new THREE.CylinderGeometry(0.11, 0.06, 0.12, 8), WHITE, 1, { y: 3.55 }),
-    part(new THREE.CylinderGeometry(0.16, 0.11, 0.5, 4).rotateY(Math.PI / 4), 0xf4ead0, 0, { y: 3.85 }), // the glass, lit a warm white
+    part(new THREE.CylinderGeometry(0.16, 0.11, 0.5, 4).rotateY(Math.PI / 4), 0xf4ead0, GLOW, { y: 3.85 }), // the glass, lit a warm white
     part(new THREE.ConeGeometry(0.24, 0.24, 4).rotateY(Math.PI / 4), WHITE, 1, { y: 4.22 }),
     part(new THREE.SphereGeometry(0.04, 6, 4), WHITE, 1, { y: 4.37 }),
   ]

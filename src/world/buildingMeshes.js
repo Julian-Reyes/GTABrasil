@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { SUN_DIR, SUN_COLOR, FOG_COLOR } from './env.js'
+import { SUN_DIR, SUN_COLOR, FOG_COLOR, NIGHT } from './env.js'
 import { makeInstanced } from './instancing.js'
 import { planDetails, SIGN_COUNT, SHOPS, SHUTTER as SHUTTER_HEX, BUILDING_NAMES, NAME_COUNT, GARAGE_SLOT, GROUND_FLOOR, UPPER_FLOOR, STYLE } from './buildings.js'
 
@@ -22,6 +22,7 @@ const WINDOW_SHUTTER = [0x2f6b4f, 0x24507a, 0x6b4a2f, 0xf3f0e8, 0x8a3b2c].map(li
 const FACADE = /* glsl */ `
   float winMask = 0.0;
   float winGlint = 0.0;
+  vec3 winLight = vec3(0.0); // a room lit behind the glass, at night
   vec3 col = diffuseColor.rgb;
   vec3 wall = col;
   float style = vInfo.x;
@@ -186,6 +187,9 @@ const FACADE = /* glsl */ `
       float chance = 0.16 * smoothstep(0.35, 0.95, h / topH);
       winGlint += winMask * facing * mix(step(1.0 - chance, bHash(cell.yx + fs * 37.0)), chance, fade);
       winGlint += winMask * step(0.965, bHash(cell + fs * 19.0)) * 0.35;
+      // at night about half the flats have a light on
+      float on = mix(step(0.5, bHash(cell + fs * 29.0 + 7.0)), 0.45, fade);
+      winLight = roomLight(bHash(cell.yx + fs * 61.0)) * winMask * on * (0.75 + 0.5 * bHash(cell + 3.7));
     }
     col *= mix(0.74, 1.0, smoothstep(-1.0, 6.0, h)); // grime and shade toward the street
   }
@@ -197,6 +201,7 @@ function facadeMaterial() {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDir = { value: SUN_DIR }
     shader.uniforms.uSunColor = { value: SUN_COLOR }
+    shader.uniforms.uNight = NIGHT
     shader.uniforms.uShutter = { value: SHUTTER }
     shader.uniforms.uWinShutter = { value: WINDOW_SHUTTER }
     shader.vertexShader = shader.vertexShader
@@ -223,6 +228,7 @@ function facadeMaterial() {
       .replace('#include <common>', /* glsl */ `#include <common>
         uniform vec3 uSunDir;
         uniform vec3 uSunColor;
+        uniform float uNight;
         uniform vec3 uShutter[7];
         uniform vec3 uWinShutter[5];
         varying vec3 vBoxPos;
@@ -258,12 +264,16 @@ function facadeMaterial() {
           return mix(vec3(0.74, 0.74, 0.71), vec3(0.45), smoothstep(0.44, 0.5, max(j.x, j.y)) * fine);
         }
         // window glass, dark blue-grey, a little different behind every pane (blinds, curtains)
-        vec3 glassCol(float r) { return mix(vec3(0.03, 0.045, 0.07), vec3(0.11, 0.14, 0.19), r); }`)
+        vec3 glassCol(float r) { return mix(vec3(0.03, 0.045, 0.07), vec3(0.11, 0.14, 0.19), r); }
+        vec3 roomLight(float tone) {
+          // most rooms warm, some cool white, the odd blue of a television
+          return mix(mix(vec3(1.0, 0.66, 0.34), vec3(0.86, 0.88, 1.0), step(0.62, tone)), vec3(0.32, 0.48, 1.0), step(0.92, tone));
+        }`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + FACADE)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.45, winMask);`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
-        totalEmissiveRadiance += uSunColor * winGlint * 1.8;`)
+        totalEmissiveRadiance += uSunColor * winGlint * 1.8 * (1.0 - uNight) + winLight * uNight * 1.5;`)
   }
   mat.customProgramCacheKey = () => 'building-facade'
   return mat

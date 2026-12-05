@@ -11,13 +11,20 @@ import TouchControls from './TouchControls.jsx'
 import CargoIcon, { cargoIconKind } from './CargoIcon.jsx'
 import { resetTouchInput } from '../input.js'
 import { QUALITY_LEVELS, QUALITY_CHOICES } from '../quality.js'
+import { TIMES, TIME_CHOICES, timeOfDay, setTimeOfDay, saveTimeOfDay } from '../world/env.js'
+
+/** Golden hour or night: switch, and remember it. */
+function chooseTime(t) {
+  setTimeOfDay(t)
+  saveTimeOfDay(t)
+}
 import { acceptOffer, cancelOrder, dismissResult, currentTarget } from '../delivery/delivery.js'
 import { courierRating, payFactor, formatRating } from '../delivery/rating.js'
 import { formatMoney } from '../delivery/pay.js'
 import { guideBearing } from '../delivery/route.js'
 import { HOLD_TIME, RUSH } from '../delivery/tuning.js'
 import { currentTraffic } from '../traffic/trafficWorld.js'
-import { Flame, CARGO_LABEL, clockText, distanceText, percent, Trophy, AchievementList } from './deliveryText.jsx'
+import { Flame, CARGO_LABEL, clockText, distanceText, percent, Trophy, AchievementList, Reaction } from './deliveryText.jsx'
 import Phone, { APPS } from './Phone.jsx'
 import RadioDisplay from './RadioDisplay.jsx'
 import { radio } from '../radio/radio.js'
@@ -363,6 +370,7 @@ export default function HUD({ quality, level, onQuality }) {
           setPhoneChoice({ group, up: !up })
         }
         if (e.code === 'KeyR') game.respawn = true
+        if (e.code === 'KeyN') { chooseTime(timeOfDay === 'night' ? 'day' : 'night'); setTick((t) => t + 1) }
         if (e.code === 'KeyV') cycleView()
         if (e.code === 'KeyQ' || e.code === 'KeyE') { radio.turn(e.code === 'KeyE' ? 1 : -1); setTick((t) => t + 1) }
         if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.code === 'Equal' || e.code === 'NumpadAdd') {
@@ -430,7 +438,7 @@ export default function HUD({ quality, level, onQuality }) {
       {g.phase === 'title' && (
         <div className="title">
           <div className="card">
-            <div className="kicker">Rio de Janeiro · golden hour</div>
+            <div className="kicker">Rio de Janeiro · {timeOfDay === "night" ? "night" : "golden hour"}</div>
             <h1>Groundrunner</h1>
             <p className="sub">Ride a delivery motorcycle through Rio's South Zone: the beachfront at Copacabana and Ipanema, the streets around the Lagoa, up to the foot of the favelas on the hills.</p>
             {g.summary ? <div className="shift-summary">
@@ -472,6 +480,15 @@ export default function HUD({ quality, level, onQuality }) {
                 onChange={(e) => { radio.setVolume(Number(e.target.value)); setTick((t) => t + 1) }} />
               <span className="qnote">{radio.volume === 0 ? 'off' : `${Math.round(radio.volume * 100)}%`}</span>
             </div>
+            <div className="quality" role="group" aria-label="Time of day">
+              <span className="qlabel">Time</span>
+              {TIME_CHOICES.map((t) => (
+                <button key={t} className={t === timeOfDay ? 'on' : ''} aria-pressed={t === timeOfDay} onClick={() => { chooseTime(t); setTick((n) => n + 1) }}>
+                  {TIMES[t].label}
+                </button>
+              ))}
+              {timeOfDay === 'night' && <span className="qnote">tips +50% on a shift</span>}
+            </div>
             <div className="quality" role="group" aria-label="Graphics quality">
               <span className="qlabel">Quality</span>
               {QUALITY_CHOICES.map((c) => (
@@ -489,7 +506,7 @@ export default function HUD({ quality, level, onQuality }) {
               <div><kbd>W</kbd> / <kbd>↑</kbd> throttle · <kbd>S</kbd> / <kbd>↓</kbd> brake</div>
               <div>Hold brake when stopped to back up</div>
               <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> steer (hold for a tighter turn)</div>
-              <div><kbd>V</kbd> camera · <kbd>C</kbd> look back (hold) · <kbd>R</kbd> respawn · <kbd>M</kbd> mute · <kbd>Esc</kbd> menu</div>
+              <div><kbd>V</kbd> camera · <kbd>C</kbd> look back (hold) · <kbd>R</kbd> respawn · <kbd>N</kbd> night · <kbd>M</kbd> mute · <kbd>Esc</kbd> menu</div>
               <div><kbd>Q</kbd><kbd>E</kbd> radio station · <kbd>−</kbd><kbd>=</kbd> volume · <kbd>T</kbd> phone apps</div>
               <div><kbd>Tab</kbd> phone · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> accept · <kbd>X</kbd> cancel · <kbd>Enter</kbd> continue</div>
             </div>}
@@ -564,6 +581,7 @@ export default function HUD({ quality, level, onQuality }) {
             <div className="result-card">
               <h2>{shift.result.rush && <Flame size={22} />}{shift.result.ok ? 'Entregue!' : 'Pedido perdido'}</h2>
               <div className="stars">{'★'.repeat(shift.result.stars)}{'☆'.repeat(5 - shift.result.stars)}</div>
+              <Reaction result={shift.result} />
               <p>{shift.result.offer.pickup.name} → {shift.result.offer.dropoff.name}</p>
               <div className="scores">
                 <span>Speed</span><div className="score-bar"><div style={{ width: `${shift.result.timeScore * 100}%`, background: scoreColor(shift.result.timeScore) }} /></div>

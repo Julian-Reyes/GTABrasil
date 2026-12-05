@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { heightAt, MAP_SIZE, LAGOA } from './terrain.js'
-import { SUN_DIR, SUN_COLOR, HORIZON, ZENITH } from './env.js'
+import { SUN_DIR, SUN_COLOR, HORIZON, ZENITH, NIGHT } from './env.js'
 
 // Faceted low-poly ocean: vertex waves, depth-based colour from a baked
 // bathymetry texture, noise-broken shore-break foam, a fresnel reflection of the
@@ -32,6 +32,7 @@ const frag = /* glsl */ `
   uniform vec3 uSunColor;
   uniform vec3 uHorizon;
   uniform vec3 uZenith;
+  uniform float uNight;
   uniform vec3 uDeep;
   uniform vec3 uShallow;
   uniform sampler2D uDepth;
@@ -107,6 +108,7 @@ const frag = /* glsl */ `
     body *= 1.0 + lit * 1.6 + crest * 0.10;
     body += uSunColor * max(lit, 0.0) * 0.10;
     body = mix(body, uShallow * 1.15, clamp(crest, 0.0, 1.0) * 0.22);
+    body *= mix(1.0, 0.05, uNight); // black water at night, lit by the moon's path
 
     // reflect the same sky gradient Sky.jsx draws, including the sun's glow
     vec3 R = reflect(-V, nw);
@@ -127,7 +129,8 @@ const frag = /* glsl */ `
 
     // a few whitecaps where the wave trains pile up
     float cap = (1.0 - lagoon) * smoothstep(0.5, 0.8, crest) * smoothstep(0.45, 0.75, vnoise(xz * 0.35 + uTime * 0.15)) * near;
-    col = mix(col, vec3(1.0, 0.98, 0.94), cap * 0.7);
+    vec3 white = vec3(1.0, 0.98, 0.94) * mix(1.0, 0.16, uNight);
+    col = mix(col, white, cap * 0.7);
 
     // shore break: uneven foam lines rolling in, sharp at the front and fading
     // behind, with lacy gaps, plus a wash right at the waterline
@@ -137,7 +140,7 @@ const frag = /* glsl */ `
     float line = smoothstep(0.0, 0.05, s) * (1.0 - smoothstep(0.1, 0.45, s));
     float lace = smoothstep(0.3, 0.7, vnoise(xz * 0.5 + uTime * 0.2));
     float foam = band * line * (0.5 + 0.4 * lace) + (1.0 - smoothstep(0.1, 0.5 + fn * 0.5, depth));
-    col = mix(col, vec3(1.0, 0.98, 0.94), clamp(foam, 0.0, 1.0) * 0.85);
+    col = mix(col, white, clamp(foam, 0.0, 1.0) * 0.85);
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -175,10 +178,11 @@ export default function Water() {
       THREE.UniformsLib.fog,
       {
         uTime: { value: 0 },
-        uSunDir: { value: SUN_DIR.clone() },
-        uSunColor: { value: SUN_COLOR.clone() },
-        uHorizon: { value: HORIZON.clone() },
-        uZenith: { value: ZENITH.clone() },
+        uNight: { value: 0 },
+        uSunDir: { value: SUN_DIR },
+        uSunColor: { value: SUN_COLOR },
+        uHorizon: { value: HORIZON },
+        uZenith: { value: ZENITH },
         uDeep: { value: new THREE.Color('#0d3f63') },
         uShallow: { value: new THREE.Color('#2fb6ad') },
         uDepth: { value: null },
@@ -186,6 +190,8 @@ export default function Water() {
       },
     ])
     u.uDepth.value = bakeDepth()
+    // merge() copies its uniforms: put back the shared ones, which change with the time of day (env.js)
+    Object.assign(u, { uSunDir: { value: SUN_DIR }, uSunColor: { value: SUN_COLOR }, uHorizon: { value: HORIZON }, uZenith: { value: ZENITH }, uNight: NIGHT })
     return { geometry: g, uniforms: u }
   }, [])
 

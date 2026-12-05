@@ -28,3 +28,12 @@ test('a rush order pays its bonus only on time', () => {
   assert.equal(computePay({ distance: 1000, par: 100, time: 90, rush: true, condition: 0 }).total, 0)
   assert.ok(computePay({ distance: 1000, par: 100, time: 90, rush: true, factor: 1.1 }).bonus > onTime.bonus)
 })
+
+test('a night shift multiplies the tip and nothing else', () => {
+  const day = computePay({ distance: 1500, approach: 400, condition: 0.9, time: 100, par: 200 })
+  const night = computePay({ distance: 1500, approach: 400, condition: 0.9, time: 100, par: 200, tips: 1.5 })
+  assert.equal(night.tip, Math.round(day.tip * 1.5 * 100) / 100)
+  assert.equal(night.base, day.base)
+  assert.equal(night.approach, day.approach)
+  assert.equal(night.stars, day.stars)
+})

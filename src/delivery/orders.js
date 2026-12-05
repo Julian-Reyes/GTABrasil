@@ -6,7 +6,7 @@ import { RUSH } from './tuning.js'
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const point = (p) => p.stop || p
 
-export function makeOffers(world, riderPos, rnd, count = 3, excludeIds = [], factor = 1) {
+export function makeOffers(world, riderPos, rnd, count = 3, excludeIds = [], factor = 1, tips = 1) {
   const excluded = new Set(excludeIds)
   const origin = point(riderPos)
   const eligible = (max) => world.pickups.filter((p) => {
@@ -28,8 +28,8 @@ export function makeOffers(world, riderPos, rnd, count = 3, excludeIds = [], fac
     const routeToPickup = routeDistance(origin, pickup)
     const route = routeDistance(pickup, dropoff)
     const par = parTime(route, pickup.cargo)
-    const estPay = computePay({ distance: route, approach: routeToPickup, condition: 1, time: 0, par, factor }).total
-    offers.push({ id: `${pickup.id}:${dropoff.id}`, pickup, dropoff, cargo: pickup.cargo, routeToPickup, route, par, estPay, factor, rush: false })
+    const estPay = computePay({ distance: route, approach: routeToPickup, condition: 1, time: 0, par, factor, tips }).total
+    offers.push({ id: `${pickup.id}:${dropoff.id}`, pickup, dropoff, cargo: pickup.cargo, routeToPickup, route, par, estPay, factor, tips, rush: false })
   }
   // now and then one of them is urgent: a tighter par for a bonus
   const candidates = offers.filter((o) => o.cargo !== 'parcel' && o.route <= RUSH.maxRoute)
@@ -37,7 +37,7 @@ export function makeOffers(world, riderPos, rnd, count = 3, excludeIds = [], fac
     const o = candidates[Math.floor(rnd() * candidates.length)]
     o.rush = true
     o.par *= RUSH.par
-    o.estPay = computePay({ distance: o.route, approach: o.routeToPickup, condition: 1, time: 0, par: o.par, factor, rush: true }).total
+    o.estPay = computePay({ distance: o.route, approach: o.routeToPickup, condition: 1, time: 0, par: o.par, factor, tips, rush: true }).total
   }
   return offers
 }

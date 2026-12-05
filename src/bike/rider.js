@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { BikeModel } from './bikeModel.js'
 import { createEngine, stepEngine } from './engine.js'
-import { RIDE, BIKE_SCALE } from './tuning.js'
+import { RIDE, BIKE_SCALE, POTHOLE } from './tuning.js'
 import { bikeById } from './bikes.js'
 import { slideRider, surfaceAt, groundAt } from '../world/collide.js'
+import { potholeAt } from '../world/potholeWorld.js'
 
 // The rider's handling, ported from delivery-game (src/bike/rider.ts): arcade
 // throttle / brake / drag, steering that tightens when full lock is held,
@@ -45,7 +46,10 @@ export class Rider {
     }
     // Reused by the delivery simulation: no per-step object allocation.
     this.sample = { dt: 0, speed: 0, accel: 0, yawRate: 0, lateral: 0, lean: 0,
-      grounded: true, airtime: 0, landing: 0, scrape: 0 }
+      grounded: true, airtime: 0, landing: 0, scrape: 0, pothole: 0 }
+    /** The pothole each wheel (front, rear) is in, or -1; and the body's bounce after a jolt (height, pitch, and their rates). */
+    this.wheelHole = [-1, -1]
+    this.bumpY = this.bumpV = this.bumpPitch = this.bumpPitchV = 0
     this.skipSample = true
     /** Which bike (bikes.js), its handling numbers, and its revs, gear and load, for the engine sound. */
     this.bike = bikeById('cg')
@@ -133,7 +137,9 @@ export class Rider {
     this.pitch = 0
     this.grounded = true
     this.skipSample = true
-    this.sample.accel = this.sample.yawRate = this.sample.lateral = this.sample.landing = 0
+    this.sample.accel = this.sample.yawRate = this.sample.lateral = this.sample.landing = this.sample.pothole = 0
+    this.wheelHole[0] = this.wheelHole[1] = -1
+    this.bumpY = this.bumpV = this.bumpPitch = this.bumpPitchV = 0
     this.savePrevious()
   }
 
@@ -233,6 +239,29 @@ export class Rider {
     this.pitch += (targetPitch - this.pitch) * Math.min(1, 10 * dt)
     if (this.y < LOST_Y) this.respawn()
 
+    // Potholes: each wheel drops into one once, jolting the bike (it loses a
+    // little speed, the body bounces and pitches), the cargo and the ears.
+    let jolt = 0
+    const P = POTHOLE
+    for (let w = 0; w < 2; w++) {
+      const side = w === 0 ? 1 : -1, reach = 0.65 * BIKE_SCALE * side
+      const hole = this.grounded ? potholeAt(this.x + sin * reach, this.z + cos * reach, this.y) : -1
+      if (hole === this.wheelHole[w]) continue
+      this.wheelHole[w] = hole
+      if (hole < 0) continue
+      const j = Math.min(P.max, Math.max(0, (Math.abs(this.speed) - P.speed) / P.scale))
+      if (j <= 0) continue
+      jolt = Math.max(jolt, j)
+      this.speed *= 1 - P.drag * j
+      this.bumpV -= P.drop * j
+      this.bumpPitchV -= side * P.kick * j // the front wheel dips the nose, the rear lifts it
+      this.telemetry.landing = Math.max(this.telemetry.landing, 3 + 5 * j) // the thump
+    }
+    this.bumpV += (-P.k * this.bumpY - P.c * this.bumpV) * dt
+    this.bumpY += this.bumpV * dt
+    this.bumpPitchV += (-P.k * this.bumpPitch - P.c * this.bumpPitchV) * dt
+    this.bumpPitch += this.bumpPitchV * dt
+
     const t = this.telemetry
     t.speed = this.speed
     t.throttle = input.throttle
@@ -253,6 +282,7 @@ export class Rider {
     sample.airtime = t.airtime
     sample.landing = this.skipSample ? 0 : landing
     sample.scrape = scrape
+    sample.pothole = this.skipSample ? 0 : jolt
     this.skipSample = false
     stepEngine(this.engine, { speed: this.speed, throttle: input.throttle, grounded: this.grounded }, dt)
 
@@ -283,10 +313,10 @@ export class Rider {
     pose.heading = mix(this.prevHeading, this.heading)
     pose.lean = mix(this.prevLean, this.lean)
 
-    this.object.position.set(pose.x, pose.y, pose.z)
+    this.object.position.set(pose.x, pose.y + mix(this.prevBumpY, this.bumpY), pose.z)
     this.object.rotation.y = pose.heading
     // Positive rotation about x dips the nose, so pitch-up is negative.
-    this.body.rotation.x = -mix(this.prevPitch, this.pitch)
+    this.body.rotation.x = -mix(this.prevPitch + this.prevBumpPitch, this.pitch + this.bumpPitch)
     this.body.rotation.z = pose.lean
     this.model.update(
       mix(this.prevBars, this.bars),
@@ -303,6 +333,8 @@ export class Rider {
     this.prevHeading = this.heading
     this.prevLean = this.lean
     this.prevPitch = this.pitch
+    this.prevBumpY = this.bumpY
+    this.prevBumpPitch = this.bumpPitch
     this.prevBars = this.bars
     this.prevWheel = this.wheel
     this.prevFeetDown = this.feetDown

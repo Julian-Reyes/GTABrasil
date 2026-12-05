@@ -1,11 +1,11 @@
 // Delivery balance. Keep these numbers separate from the bike's handling.
 export const CARGO = {
-  fragile: { landing: { above: 1.5, per: 0.10 }, brake: { above: 7, per: 0.006 }, scrape: { per: 0.03 }, par: 1 },
-  drinks: { lateral: { above: 3.5, per: 0.025 }, brake: { above: 6, per: 0.010 }, landing: { above: 1, per: 0.06 }, scrape: { per: 0.02 }, par: 1 },
-  pizza: { lean: { above: 0.30, per: 0.50 }, landing: { above: 2, per: 0.05 }, scrape: { per: 0.02 }, par: 1 },
-  frozen: { melt: { rate: 0.0008, lateRate: 0.0075 }, landing: { above: 2.5, per: 0.03 }, par: 0.9 },
-  parcel: { scrape: { per: 0.01 }, par: 0.75 },
-  groceries: { landing: { above: 2, per: 0.06 }, scrape: { per: 0.015 }, par: 1.1 },
+  fragile: { landing: { above: 1.5, per: 0.10 }, brake: { above: 7, per: 0.006 }, scrape: { per: 0.03 }, pothole: { per: 0.035 }, par: 1 },
+  drinks: { lateral: { above: 3.5, per: 0.025 }, brake: { above: 6, per: 0.010 }, landing: { above: 1, per: 0.06 }, scrape: { per: 0.02 }, pothole: { per: 0.045 }, par: 1 },
+  pizza: { lean: { above: 0.30, per: 0.50 }, landing: { above: 2, per: 0.05 }, scrape: { per: 0.02 }, pothole: { per: 0.03 }, par: 1 },
+  frozen: { melt: { rate: 0.0008, lateRate: 0.0075 }, landing: { above: 2.5, per: 0.03 }, pothole: { per: 0.015 }, par: 0.9 },
+  parcel: { scrape: { per: 0.01 }, pothole: { per: 0.008 }, par: 0.75 },
+  groceries: { landing: { above: 2, per: 0.06 }, scrape: { per: 0.015 }, pothole: { per: 0.04 }, par: 1.1 },
 }
 export const RING_RADIUS = 3
 export const STOP_SPEED = 1.5
@@ -25,4 +25,6 @@ export const RATING = { window: 20, prior: 5, par: 4.6, slope: 0.25, min: 0.75, 
 // rating like base pay); late, the bonus is gone and the tip and stars are
 // scored against the tighter par. `warn` seconds before the deadline the HUD
 // and a chime say so.
+// Night shift (night mode, env.js): tips on the orders offered at night are multiplied by this.
+export const NIGHT_SHIFT = { tips: 1.5 }
 export const RUSH = { chance: 0.45, par: 0.7, bonus: 4, perKm: 3, maxRoute: 1300, warn: 15 }

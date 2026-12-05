@@ -302,6 +302,7 @@ kbd {
 /* rush orders: a flame, an orange edge and a countdown */
 .flame { display: inline-block; vertical-align: -2px; margin-right: 4px; flex: none; filter: drop-shadow(0 0 4px rgba(255, 122, 26, .6)); }
 .offer.rush { background: rgba(255, 122, 26, .16); box-shadow: inset 0 0 0 1px rgba(255, 140, 50, .7); }
+.night-tag { margin: -2px 0 6px; color: #b9c6ff; font-size: 12px; font-weight: 800; }
 .rush-tag { display: flex !important; align-items: center; color: #ffb36b; font-weight: 800; }
 .order-card.rush { border-color: rgba(255, 140, 50, .8); box-shadow: 0 0 16px rgba(255, 122, 26, .3); }
 .rush-clock { color: #ffb36b; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -376,6 +377,15 @@ kbd {
 .phone-facts dt { opacity: .62; } .phone-facts dd { margin: 0; font-weight: 800; text-align: right; }
 .phone-facts .bonus { color: #ffb27a; }
 .phone-cancel { margin-top: auto; padding: 9px; font-size: 12px; font-weight: 800; color: #ff9d8f; background: rgba(255, 90, 74, .12); border-radius: 10px; }
+.reaction { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 4px; text-align: left; --mood: #7dffa8; }
+.reaction.happy { --mood: #8fd4ff; } .reaction.meh { --mood: #ffd23a; } .reaction.upset { --mood: #ff9a4a; } .reaction.angry { --mood: #ff5a5a; }
+.reaction-face { font-size: 30px; line-height: 1; flex: none; filter: drop-shadow(0 2px 4px rgba(0,0,0,.35)); }
+.reaction-bubble { position: relative; flex: 1; display: grid; gap: 2px; padding: 9px 12px; border-radius: 4px 14px 14px 14px; background: rgba(255,255,255,.08); border-left: 3px solid var(--mood); }
+.reaction-bubble q { quotes: '“' '”'; font-size: 15px; font-weight: 700; line-height: 1.3; }
+.reaction-bubble em { font-size: 12px; opacity: .6; }
+.reaction-bubble span { font-size: 11px; opacity: .55; text-align: right; }
+.reaction.small { margin: 4px 0; width: 100%; } .reaction.small .reaction-face { font-size: 22px; }
+.reaction.small .reaction-bubble { padding: 6px 9px; } .reaction.small .reaction-bubble q { font-size: 12px; } .reaction.small .reaction-bubble span { font-size: 10px; opacity: .5; }
 .phone-result { display: grid; gap: 6px; justify-items: center; margin-top: 18px; text-align: center; }
 .phone-result b { font-size: 20px; } .phone-result strong { font-size: 22px; color: #7dffa8; }
 .phone-result .stars { color: #ffd23a; letter-spacing: 2px; } .phone-result span { font-size: 12px; opacity: .7; }

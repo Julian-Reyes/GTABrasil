@@ -6,7 +6,7 @@
 // cables are one set of lines that fade out with distance.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { part, box, cyl, WHITE, tableGeo, chairGeo, propMaterial } from '../propParts.js'
+import { part, box, cyl, WHITE, GLOW, tableGeo, chairGeo, propMaterial } from '../propParts.js'
 import { makeInstanced } from '../instancing.js'
 import { POLE, FAVELA_SIGNS } from './favelaLife.js'
 
@@ -27,7 +27,7 @@ function poleGeo(lamp) {
     parts.push(
       part(new THREE.CylinderGeometry(0.035, 0.045, 1.9, 5), 0x8c9094, 0, { y: POLE.low + 0.45, z: 0.9, rx: Math.PI / 2 - 0.22 }),
       part(box(0.26, 0.13, 0.56), 0x9ea2a6, 0, { y: POLE.low + 0.66, z: 1.9 }),
-      part(box(0.2, 0.03, 0.42), 0xfff0c8, 0, { y: POLE.low + 0.585, z: 1.9 }),
+      part(box(0.2, 0.03, 0.42), 0xfff0c8, GLOW, { y: POLE.low + 0.585, z: 1.9 }),
     )
   }
   return mergeGeometries(parts)

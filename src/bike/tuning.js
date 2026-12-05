@@ -9,6 +9,13 @@
  * camera and the parked motorbikes all scale by this.
  */
 export const BIKE_SCALE = 0.75
+/**
+ * Potholes (potholes.js): a wheel dropping into one jolts the bike by
+ * (speed − speed) / scale, at most max: the speed it loses (drag × jolt), the
+ * drop and pitch kick it gives the body's springs (k stiffness, c damping,
+ * for height and pitch alike); below `speed` m/s it rolls through.
+ */
+export const POTHOLE = { speed: 2.5, scale: 9, max: 1.4, drag: 0.04, drop: 2.1, kick: 2.3, k: 260, c: 18 }
 
 /** Arcade handling: acceleration, brakes, drag, top speed in m/s (about 100 km/h). */
 export const RIDE = {

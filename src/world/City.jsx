@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { SUN_DIR, SUN_COLOR } from './env.js'
+import { SUN_DIR, SUN_COLOR, NIGHT, onTimeChange } from './env.js'
 import { addSolid, resetSolids, groundAt } from './collide.js'
 import { makeInstanced } from './instancing.js'
 import { planCity, planDetails, BUILD_HALF, districtAt } from './buildings.js'
@@ -9,8 +9,12 @@ import { buildingMeshes } from './buildingMeshes.js'
 import { planStreetProps } from './streetProps.js'
 import StreetProps, { StreamedProps } from './StreetProps.jsx'
 import ParkedBikes from './ParkedBikes.jsx'
+import { planPotholes } from './potholes.js'
+import { setPotholes } from './potholeWorld.js'
+import { potholeMesh } from './potholeMeshes.js'
+import { planLightPools, lightPoolMesh } from './lightPools.js'
 import { planStreets, CELL } from './streets.js'
-import { planCoast } from './coast.js'
+import { planCoast, onSeafront } from './coast.js'
 import { planSpots } from '../delivery/spots.js'
 import { setDeliveryWorld } from '../delivery/deliveryWorld.js'
 import { buildTrafficNet } from '../traffic/trafficNet.js'
@@ -49,6 +53,7 @@ const FAVELA_MAX_SLOPE = 1.05
 const FAVELA_FACADE = /* glsl */ `
         float winMask = 0.0;
         float winGlint = 0.0;
+        vec3 winLight = vec3(0.0);
         float h = vBoxPos.y - ${FAVELA_SINK.toFixed(1)}; // houses are sunk into the slope
         float floorH = 3.0;
         float s7 = fract(vSeed * 7.0), s13 = fract(vSeed * 13.0), s31 = fract(vSeed * 31.0);
@@ -178,10 +183,12 @@ const FAVELA_FACADE = /* glsl */ `
             float sill = step(abs(bx), ww + 0.1) * step(y0 - 0.1, by) * step(by, y0);
             vec3 pane = vec3(0.07, 0.08, 0.11);
             float isGlass = 1.0;
+            float bars = 0.0;
             if (k < 0.32 || street) {
               // iron bars over the window
               float bar = step(0.78, fract(bx / 0.14 + 0.5)) + step(0.9, fract((by - y0) / 0.6));
-              pane = mix(pane, metal, clamp(bar, 0.0, 1.0) * (1.0 - distFade));
+              bars = clamp(bar, 0.0, 1.0) * (1.0 - distFade);
+              pane = mix(pane, metal, bars);
             } else if (k < 0.55) {
               // shutters closed, their slats
               pane = (s7 < 0.5 ? vec3(0.78, 0.76, 0.7) : metal * 1.4) * (0.85 + 0.15 * step(0.5, fract(by / 0.08)));
@@ -201,8 +208,12 @@ const FAVELA_FACADE = /* glsl */ `
             // a dirty streak under the sill
             color *= 1.0 - 0.12 * step(abs(bx), ww * 0.8) * step(by, y0 - 0.1) * step(y0 - 0.9, by) * (1.0 - distFade);
             winMask = g * isGlass;
-            // a few lights already on at dusk
+            // a few lights already on at dusk; at night, more than half
             winGlint = winMask * mix(step(0.92, towerHash(id.yx + vSeed * 19.0)), 0.08, distFade) * 0.6;
+            float tone = towerHash(id + vSeed * 61.0);
+            winLight = winMask * mix(step(0.42, towerHash(id + vSeed * 29.0 + 5.0)), 0.55, distFade)
+              * mix(mix(vec3(1.0, 0.62, 0.3), vec3(0.88, 0.9, 1.0), step(0.7, tone)), vec3(0.35, 0.5, 1.0), step(0.93, tone))
+              * (1.0 - bars * 0.85);
           }
           diffuseColor.rgb = color;
         }
@@ -218,6 +229,7 @@ function facadeMat(key, facade, house = false) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDir = { value: SUN_DIR }
     shader.uniforms.uSunColor = { value: SUN_COLOR }
+    shader.uniforms.uNight = NIGHT
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `#include <common>
         varying vec3 vBoxPos;
@@ -235,6 +247,7 @@ function facadeMat(key, facade, house = false) {
       .replace('#include <common>', /* glsl */ `#include <common>
         uniform vec3 uSunDir;
         uniform vec3 uSunColor;
+        uniform float uNight;
         varying vec3 vBoxPos;
         varying vec3 vBoxSize;
         varying vec3 vBoxNormal;
@@ -245,7 +258,7 @@ function facadeMat(key, facade, house = false) {
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.5, winMask);`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
-        totalEmissiveRadiance += uSunColor * winGlint * 1.8;`)
+        totalEmissiveRadiance += uSunColor * winGlint * 1.8 * (1.0 - uNight) + winLight * uNight * 1.4;`)
   }
   mat.customProgramCacheKey = () => key
   return mat
@@ -288,6 +301,15 @@ function buildCity() {
   const spots = planSpots({ details, streets, districtAt, solids: [...props.solids, ...coast.solids] })
   spots.dropoffs.push(...favelas.spots) // house doors up Vidigal's and Cantagalo's streets
   setDeliveryWorld({ ...spots, streets })
+  // potholes in the lanes and up the favelas: on the ground the rider rides on, tilted with it
+  const potholes = planPotholes(streets, favelas.plan.roads, (x, z) => onSeafront(x, z, 6))
+  const gn = { nx: 0, ny: 1, nz: 0 }
+  for (const p of potholes) {
+    p.y = groundAt(p.x, p.z, gn)
+    p.nx = gn.nx; p.ny = gn.ny; p.nz = gn.nz
+  }
+  setPotholes(potholes)
+  if (import.meta.env.DEV) console.info(`Potholes: ${potholes.length}`)
   if (import.meta.env.DEV) console.info(`Delivery spots: ${spots.pickups.length} pickups, ${spots.dropoffs.length} drop-offs`)
   // the moving traffic, on the same streets and the avenue, stopping at the same lights
   const traffic = new Traffic(buildTrafficNet(streets, coast), { seed: 11, ground: (x, z) => groundAt(x, z) })
@@ -295,7 +317,7 @@ function buildCity() {
   if (import.meta.env.DEV) window.__traffic = traffic
   // the avenue's traffic lights stream and run with the streets'
   for (const k of ['lightPoles', 'arms', 'heads', 'signs']) if (props[k]) props[k].push(...coast.signals[k])
-  return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast), ...favelaMeshes(favelas)], props, beach: coastStreamed(coast), coast, favelas }
+  return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast), ...favelaMeshes(favelas), potholeMesh(potholes)], props, beach: coastStreamed(coast), coast, favelas }
 }
 
 // Every tree, as data for TreeField (trees/: drawn by level of detail round
@@ -323,7 +345,7 @@ function buildTrees(coast, props) {
   const parks = planParks(squares)
   for (const s of parks.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'tree')
   trees.push(...parks.trees, ...coast.props.trees, ...(props.trees || []))
-  return { meshes: parkMeshes(parks), trees }
+  return { meshes: parkMeshes(parks), trees, parkLamps: parks.lamps }
 }
 
 // The scattered favela layout this replaced drew this many numbers from the
@@ -433,6 +455,11 @@ function buildClouds() {
   }
   const geo = new THREE.IcosahedronGeometry(1, 0)
   const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1, emissive: new THREE.Color('#ffb98a'), emissiveIntensity: 0.25, transparent: true, opacity: 0.93 })
+  // lit by the low sun, or at night grey under the moon with the city's glow underneath
+  onTimeChange((t) => {
+    mat.emissive.set(t === 'night' ? '#3a3040' : '#ffb98a')
+    mat.emissiveIntensity = t === 'night' ? 0.35 : 0.25
+  })
   return makeInstanced(geo, mat, puffs, { cast: false, receive: false })
 }
 
@@ -513,6 +540,15 @@ function CristoRedentor() {
   // twice true size so it reads from across the city; the top is ~55 m above the
   // summit, and the Corcovado ring in game.js (88 m up, radius 20) clears it.
   const y = heightAt(340, -1480)
+  // floodlit at night, glowing white over the city
+  const statue = useMemo(() => {
+    const m = new THREE.MeshStandardMaterial({ color: '#f1ede2', emissive: '#ffd9a8', emissiveIntensity: 0.3, flatShading: true })
+    onTimeChange((t) => {
+      m.emissive.set(t === 'night' ? '#e8eeff' : '#ffd9a8')
+      m.emissiveIntensity = t === 'night' ? 1.25 : 0.3
+    })
+    return m
+  }, [])
   return (
     <group position={[340, y, -1480]} rotation={[0, Math.PI / 2, 0]}>
       {/* lookout platform, sunk into the peak so its rim never floats */}
@@ -530,17 +566,17 @@ function CristoRedentor() {
         {/* robe */}
         <mesh position={[0, 20.5, 0]} castShadow>
           <cylinderGeometry args={[1.5, 2.7, 17, 6]} />
-          <meshStandardMaterial color="#f1ede2" emissive="#ffd9a8" emissiveIntensity={0.3} flatShading />
+          <primitive object={statue} attach="material" />
         </mesh>
         {/* outstretched arms */}
         <mesh position={[0, 26.4, 0]} castShadow>
           <boxGeometry args={[21, 1.5, 1.6]} />
-          <meshStandardMaterial color="#f1ede2" emissive="#ffd9a8" emissiveIntensity={0.3} flatShading />
+          <primitive object={statue} attach="material" />
         </mesh>
         {/* head */}
         <mesh position={[0, 30.4, 0.1]} castShadow>
           <icosahedronGeometry args={[1.35, 0]} />
-          <meshStandardMaterial color="#f1ede2" emissive="#ffd9a8" emissiveIntensity={0.3} flatShading />
+          <primitive object={statue} attach="material" />
         </mesh>
       </group>
       </group>
@@ -597,6 +633,17 @@ export default function City() {
     const objects = [...city.meshes, ...buildFavelas(city.favelas), ...(burnLegacyBeachRand(), []), buildClouds(), ...buildBoats()]
     const greenery = buildTrees(city.coast, city.props)
     objects.push(...greenery.meshes)
+    // night mode: the lamps' pools of light, on the ground the rider rides on
+    const cp = city.coast.props
+    const pools = planLightPools({ streetLights: city.props.lights, promenadeLamps: cp.lamps, seaLamps: cp.seaLamps, cityLamps: cp.cityLamps,
+      parkLamps: greenery.parkLamps, favelaLamps: city.favelas.life.lampPoles, masts: cp.masts })
+    const gn = { nx: 0, ny: 1, nz: 0 }
+    for (const p of pools) {
+      const y = groundAt(p.x, p.z, gn)
+      p.y = Number.isFinite(y) ? y : heightAt(p.x, p.z)
+      p.nx = gn.nx; p.ny = gn.ny; p.nz = gn.nz
+    }
+    objects.push(lightPoolMesh(pools))
     return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos] }
   }, [])
   return (

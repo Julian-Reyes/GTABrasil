@@ -14,12 +14,13 @@ export const formatMoney = (amount) => amount.toLocaleString('pt-BR', { style: '
 /**
  * factor is the courier rating's pay multiplier (rating.js), fixed when the order is offered.
  * rush: an urgent order (orders.js), whose bonus is paid only on time (par is already the rush par).
+ * tips: the tip's multiplier, more on a night shift (NIGHT_SHIFT), fixed when the order is offered.
  */
-export function computePay({ distance, approach = 0, condition = 1, time = 0, par = Infinity, deductions = 0, factor = 1, rush = false }) {
+export function computePay({ distance, approach = 0, condition = 1, time = 0, par = Infinity, deductions = 0, factor = 1, rush = false, tips = 1 }) {
   const base = basePay(distance) * factor
   const approachAmount = approachPay(approach) * factor
   const score = timeScore(time, par)
-  const tip = 8 * condition ** 2 * score
+  const tip = 8 * condition ** 2 * score * tips
   const bonus = rush && condition > 0 && time <= par ? rushBonus(distance) * factor : 0
   return { base: round2(base), approach: round2(approachAmount), tip: round2(tip), bonus: round2(bonus), rush,
     total: condition <= 0 ? 0 : round2(Math.max(0, base + approachAmount + tip + bonus - deductions)), stars: stars(condition, score), timeScore: score, factor }
