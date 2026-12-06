@@ -32,7 +32,7 @@ function noiseBuffer(context) {
 }
 
 /** A looping noise source through a filter into a gain that starts silent. */
-function noiseVoice(context, noise, type, frequency, q, out) {
+export function noiseVoice(context, noise, type, frequency, q, out) {
   const source = context.createBufferSource()
   source.buffer = noise
   source.loop = true
@@ -52,7 +52,7 @@ function noiseVoice(context, noise, type, frequency, q, out) {
  * Spectrum of a single-cylinder exhaust: a train of short pulses, so every
  * harmonic of the firing rate is present and they fall off slowly.
  */
-function exhaustWave(context, cylinders = 1) {
+export function exhaustWave(context, cylinders = 1) {
   const harmonics = 48
   const real = new Float32Array(harmonics)
   const imag = new Float32Array(harmonics)

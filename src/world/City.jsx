@@ -30,6 +30,8 @@ import TreeField from './trees/TreeField.jsx'
 import People from '../people/People.jsx'
 import { planStaticPeople } from '../people/peoplePlan.js'
 import { makePeopleWorld } from '../people/peopleWorld.js'
+import { planSoundscape } from '../audio/soundscape.js'
+import { ambience } from '../audio/ambience.js'
 import {
   heightAt, coastZ, lagoaShoreDist, fbm, mulberry32, FAVELAS,
   CITY, cityCols, cityTop, cityFoot, cityPlaza, JOCKEY, LAGOA,
@@ -654,6 +656,10 @@ export default function City() {
     const statics = planStaticPeople({ chairs: [...city.props.chairs, ...life.chairs], kioskChairs: cp.chairs, benches: greenery.parks.benches,
       beachChairs: cp.beachChairs, towels: cp.towels, nets: cp.nets, tents: cp.tents, waterline: peopleWorld.waterline() })
     if (import.meta.env.DEV) console.info(`People: ${statics.length} places to sit, lie or stand`)
+    // the world's sounds: where the sea is, how green it is (audio/)
+    const t0 = performance.now()
+    ambience.setMap(planSoundscape({ trees: [...greenery.trees, ...city.favelas.life.trees] }))
+    if (import.meta.env.DEV) console.info(`Soundscape planned in ${(performance.now() - t0).toFixed(0)} ms`)
     return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos], statics, peopleWorld }
   }, [])
   return (

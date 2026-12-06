@@ -17,6 +17,7 @@ import { stepShift, currentTarget, acceptOffer, penalizeRespawn } from './delive
 import { deliveryWorld } from './delivery/deliveryWorld.js'
 import { currentTraffic, syncMovers } from './traffic/trafficWorld.js'
 import { syncHead } from './world/headlight.js'
+import { ambience } from './audio/ambience.js'
 
 // The player's motorcycle: reads input, runs the rider at a fixed 60 Hz step
 // with interpolated rendering (as delivery-game does), drives the chase camera
@@ -31,6 +32,8 @@ import { syncHead } from './world/headlight.js'
 // courier instead.
 
 const STEP = 1 / 60
+const look = new THREE.Vector3()
+const listener = { x: 0, z: 0, fx: 0, fz: 1 }
 /** The headlight at night: a spot light from the lamp down the road ahead (lit only while riding), aimed at the
  * ground `aim` metres on; shaped as a low beam in headlight.js, so decay 0 (it fades out at `distance`). */
 const HEADLIGHT = { intensity: 20, distance: 90, angle: 1.45, penumbra: 0.6, decay: 0, height: 0.95, ahead: 0.7, aim: 26 }
@@ -311,6 +314,10 @@ export default function Bike() {
 
     if (s.foot) bikeAudio.walk(walker.steps, walker.running, !isPaved(pose.x, pose.z, walker.ground.roof))
     else bikeAudio.update(dt, rider.telemetry, rider.engine, !isPaved(pose.x, pose.z, rider.ground.roof), rider.takeLanding())
+    // the world round the listener: where the rider or courier is, heard the way the camera faces
+    camera.getWorldDirection(look)
+    listener.x = pose.x; listener.z = pose.z; listener.fx = look.x; listener.fz = look.z
+    ambience.update(dt, listener, traffic)
   })
 
   return <>
