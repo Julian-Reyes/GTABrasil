@@ -18,6 +18,11 @@ const CHASE = {
   far: { distance: 7.5 * S, height: 3.0 * S, focusHeight: 1.3 * S, lookAhead: 4 * S },
   near: { distance: 4.2 * S, height: 2.0 * S, focusHeight: 1.35 * S, lookAhead: 3 * S },
 }
+/** On foot: the courier is life size, so the arm is longer than the bike's and aims higher, at the shoulders. */
+const CHASE_FOOT = {
+  far: { distance: 4.6, height: 2.55, focusHeight: 1.45, lookAhead: 3 },
+  near: { distance: 3.0, height: 2.05, focusHeight: 1.5, lookAhead: 2.5 },
+}
 /**
  * First person sits close to the bars, so it needs a nearer near plane. The
  * far plane stays where App.jsx put it, beyond the sky dome.
@@ -45,6 +50,9 @@ export class ChaseCamera {
     this.initialized = false
     this.view = 'far'
     this.back = false
+    this.rigTarget = 0 // 0 the bike's arm, 1 the courier's
+    this.rigT = 0
+    this.arm0 = { distance: 0, height: 0, focusHeight: 0, lookAhead: 0 }
     this.eyePosition = new THREE.Vector3()
     this.eyeRotation = new THREE.Quaternion()
     this.eyeScale = new THREE.Vector3()
@@ -64,6 +72,11 @@ export class ChaseCamera {
     this.view = view
     this.applyLens()
     this.snap()
+  }
+
+  /** Follow the bike or the courier on foot ('bike' | 'foot'); the arm swings over to the new length. */
+  setRig(rig) {
+    this.rigTarget = rig === 'foot' ? 1 : 0
   }
 
   /** Jump straight to the resting position, e.g. after a respawn. */
@@ -92,7 +105,10 @@ export class ChaseCamera {
       return
     }
     // looking back from first person uses the close chase arm, turned round
-    const arm0 = CHASE[this.view === 'first' ? 'near' : this.view]
+    const key = this.view === 'first' ? 'near' : this.view
+    this.rigT = this.initialized ? this.rigT + (this.rigTarget - this.rigT) * dampFactor(4, dt) : this.rigTarget
+    const arm0 = this.arm0, a = CHASE[key], b = CHASE_FOOT[key], t = this.rigT
+    for (const k in arm0) arm0[k] = a[k] + (b[k] - a[k]) * t
     const { distance, focusHeight } = arm0
     // looking back: a little higher, and aimed well down the road behind, so it shows over the rider's shoulder
     const height = back ? arm0.height * 1.3 : arm0.height

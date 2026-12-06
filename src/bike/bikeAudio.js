@@ -244,6 +244,35 @@ export class BikeAudio {
     }
   }
 
+  /**
+   * On foot instead of update(): the engine off and quiet, and a footstep for each of the walker's steps
+   * (`steps` counts them), softer walking than running, duller on sand.
+   */
+  walk(steps, running, rough) {
+    const g = this.graph
+    if (!g || g.context.state !== 'running') return
+    const now = g.context.currentTime
+    for (const node of [g.engine, g.wind, g.skid, g.scrape, g.rumble]) node.gain.setTargetAtTime(0, now, 0.12)
+    if (this.lastSteps === undefined) this.lastSteps = steps
+    if (steps !== this.lastSteps) {
+      this.lastSteps = steps
+      const level = 0.05 + 0.07 * running
+      if (rough) this.burst(g, 'lowpass', 420 + Math.random() * 120, level * 1.3, 0.12)
+      else {
+        this.burst(g, 'bandpass', 1500 + Math.random() * 500, level, 0.05) // the heel
+        this.burst(g, 'lowpass', 600, level * 0.8, 0.07, 0.02)
+      }
+    }
+  }
+
+  /** Getting back on: the starter turning the engine over, and it catching. */
+  starter() {
+    const g = this.graph
+    if (!g || g.context.state !== 'running') return
+    this.lastSteps = undefined
+    for (let k = 0; k < 4; k++) this.burst(g, 'bandpass', 900 + k * 60, 0.05, 0.06, k * 0.07)
+  }
+
   /** A short filtered noise burst, fading out. */
   burst(g, type, frequency, level, length, delay = 0) {
     const start = g.context.currentTime + delay

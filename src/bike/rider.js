@@ -326,6 +326,24 @@ export class Rider {
     )
   }
 
+  /**
+   * Draw the bike left standing while the courier is off it: `t` 0..1 how far it has settled onto its side
+   * stand, leaning `lean` to its left with the bars turned to `steer` (the parked bikes' numbers).
+   */
+  renderParked(t, lean, steer) {
+    const { pose } = this
+    pose.x = this.x
+    pose.y = this.y
+    pose.z = this.z
+    pose.heading = this.heading
+    pose.lean = -lean * t
+    this.object.position.set(this.x, this.y, this.z)
+    this.object.rotation.y = this.heading
+    this.body.rotation.x = -this.pitch
+    this.body.rotation.z = pose.lean
+    this.model.update(steer * t, this.wheel, 0, null)
+  }
+
   savePrevious() {
     this.prevX = this.x
     this.prevY = this.y

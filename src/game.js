@@ -47,6 +47,10 @@ export const game = {
   muted: false,
   view: loadView(), // chase camera: far | near | first
   respawn: false, // set to put the rider back at the spawn on the next frame
+  onFoot: false, // off the bike, walking (Bike.jsx)
+  footToggle: false, // set (F, or the touch button) to get off or back on next frame
+  nearBike: false, // on foot and close enough to get back on
+  bikePos: { x: SPAWN.x, z: SPAWN.z }, // where the bike is (left standing, while on foot)
   teleport: null, // (x, z, heading) => void, set by Bike.jsx; for the console
 }
 

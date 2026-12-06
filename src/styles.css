@@ -76,6 +76,9 @@ kbd {
 .message { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); font-size: 22px; font-weight: 700;
   padding: 8px 16px; border-radius: 10px; background: rgba(12, 22, 40, 0.45); white-space: nowrap; }
 
+.foot-prompt { position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%); font-size: 16px; font-weight: 700;
+  padding: 8px 16px; border-radius: 10px; background: rgba(12, 22, 40, 0.55); white-space: nowrap; }
+.foot-prompt kbd { margin-right: 6px; }
 .gauges { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
 .g { background: rgba(12, 22, 40, 0.55); border-radius: 12px; padding: 8px 14px; min-width: 104px; }
 .g label { display: block; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.7; }
@@ -141,6 +144,7 @@ kbd {
 .touch-action.throttle { color: #fff27a; border-color: #f2c230; }
 .touch-action.held { background: #f2c230; color: #10321f; transform: none; }
 .touch-action.lookBack { min-height: 44px; padding: 6px; font-size: 11px; }
+.touch-action.foot { min-height: 44px; padding: 6px; font-size: 11px; color: #ffd23a; }
 .touch-ui button:hover { transform: none; }
 .touch-ui .gauges { bottom: max(12px, env(safe-area-inset-bottom)); gap: 6px; }
 .touch-ui .g { min-width: 72px; padding: 6px 8px; }

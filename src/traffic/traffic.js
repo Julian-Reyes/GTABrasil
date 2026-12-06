@@ -70,7 +70,7 @@ export class Traffic {
     this.near = [] // scratch: the vehicles a probe checks
   }
 
-  /** Advance everything one fixed step. `player` is the rider: { x, z, heading }. */
+  /** Advance everything one fixed step. `player` is the rider: { x, z, heading }, on foot with `also`, the parked bike { x, z }. */
   step(dt, player) {
     this.time += dt
     this.horns.length = 0
@@ -227,7 +227,10 @@ export class Traffic {
     }
     const pdx0 = player.x - v.x, pdz0 = player.z - v.z
     const playerNear = pdx0 * pdx0 + pdz0 * pdz0 < (range + 2) ** 2
-    if (!near.length && !playerNear) return { clear, queued, isPlayer, blocker }
+    // the player's parked bike, while they're off it on foot: waited for too
+    const also = player.also
+    const alsoNear = !!also && (also.x - v.x) ** 2 + (also.z - v.z) ** 2 < (range + 2) ** 2
+    if (!near.length && !playerNear && !alsoNear) return { clear, queued, isPlayer, blocker }
 
     let k = 0, s = v.s, travelled = 0
     while (travelled < range && k < v.route.length) {
@@ -249,6 +252,14 @@ export class Traffic {
       if (playerNear) {
         const pdx = player.x - rx, pdz = player.z - rz
         if (pdx * pdx + pdz * pdz < (0.55 + v.hw) ** 2) {
+          clear = travelled - v.hl
+          isPlayer = true
+          break
+        }
+      }
+      if (alsoNear) {
+        const bdx = also.x - rx, bdz = also.z - rz
+        if (bdx * bdx + bdz * bdz < (0.7 + v.hw) ** 2) {
           clear = travelled - v.hl
           isPlayer = true
           break

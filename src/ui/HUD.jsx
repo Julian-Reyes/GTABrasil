@@ -90,6 +90,19 @@ function Minimap() {
         ctx.fill()
         ctx.stroke()
       }
+      // on foot, where the bike was left: a yellow dot, or a pin on the edge
+      if (game.onFoot) {
+        const dx = (game.bikePos.x - game.pos.x) * MM / VIEW, dz = (game.bikePos.z - game.pos.z) * MM / VIEW
+        const distance = Math.hypot(dx, dz), radius = MM / 2 - 10
+        const k = Math.min(1, radius / Math.max(1, distance))
+        ctx.fillStyle = '#ffd23a'
+        ctx.strokeStyle = '#10243a'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.arc(MM / 2 + dx * k, MM / 2 + dz * k, distance > radius ? 4 : 5, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.stroke()
+      }
       // heading arrow: forward is (sin h, cos h) in world x/z, and z points down the map
       ctx.translate(MM / 2, MM / 2)
       ctx.rotate(Math.atan2(Math.cos(game.heading), Math.sin(game.heading)) + Math.PI / 2)
@@ -323,6 +336,7 @@ export default function HUD({ quality, level, onQuality }) {
           setPhoneChoice({ group, up: !up })
         }
         if (e.code === 'KeyR') game.respawn = true
+        if (e.code === 'KeyF') game.footToggle = true
         if (e.code === 'KeyN') { chooseTime(timeOfDay === 'night' ? 'day' : 'night'); setTick((t) => t + 1) }
         if (e.code === 'KeyV') cycleView()
         if (e.code === 'KeyQ' || e.code === 'KeyE') { radio.turn(e.code === 'KeyE' ? 1 : -1); setTick((t) => t + 1) }
@@ -496,7 +510,7 @@ export default function HUD({ quality, level, onQuality }) {
           <LevelBar xp={g.progress.xp} />
           <Rewards />
           <div className="topleft">
-            <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas · ★ ${formatRating(rating)}` : 'Free ride'}{!touch && ' · V camera · C look back · Esc for menu'}</div>
+            <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas · ★ ${formatRating(rating)}` : 'Free ride'}{!touch && (g.onFoot ? ' · Shift run · F get on · V camera · Esc for menu' : ' · F get off · V camera · C look back · Esc for menu')}</div>
             {active && <div className={`order-card${shift.order.offer.rush ? ' rush' : ''}`}>
               <strong>{shift.order.offer.rush && <Flame />}{shift.order.target === 'pickup' ? 'Coletar em' : 'Entregar em'} {target.name}</strong>
               <div className="order-meta"><span className={`cargo-chip ${shift.order.offer.cargo}`}>{CARGO_LABEL[shift.order.offer.cargo]}</span>
@@ -597,18 +611,19 @@ export default function HUD({ quality, level, onQuality }) {
               <button aria-label={g.muted ? 'Unmute sound' : 'Mute sound'} aria-pressed={g.muted}
                 onClick={() => { bikeAudio.start(); g.muted = !g.muted }}>{g.muted ? 'Unmute' : 'Mute'}</button>
             </div>
-            <TouchControls />
+            <TouchControls onFoot={g.onFoot} />
           </>}
           <div key={landmark.key} className="landmark">{landmark.name}</div>
           {g.messageT > 0 && <div className="message">{g.message}</div>}
-          <div className="gauges">
+          {g.onFoot && g.nearBike && g.messageT <= 0 && <div className="foot-prompt">{touch ? 'Tap Ride to get on' : <><kbd>F</kbd> Get on</>}</div>}
+          {!g.onFoot && <div className="gauges">
             <div className="g"><label>Speed</label><b>{Math.round(Math.abs(g.speed) * 3.6)}</b><i>km/h</i></div>
             <div className="g"><label>Gear</label><b>{g.speed < -0.05 ? 'R' : g.gear}</b></div>
             <div className="g rev">
               <label>Revs</label>
               <div className="bar"><div style={{ width: `${revs * 100}%` }} className={revs > 0.85 ? 'on' : ''} /></div>
             </div>
-          </div>
+          </div>}
         </>
       )}
     </div>
