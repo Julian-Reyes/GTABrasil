@@ -27,6 +27,9 @@ import { coastMeshes, coastStreamed } from './coastMeshes.js'
 import { planParks } from './parks.js'
 import { parkMeshes } from './parkMeshes.js'
 import TreeField from './trees/TreeField.jsx'
+import People from '../people/People.jsx'
+import { planStaticPeople } from '../people/peoplePlan.js'
+import { makePeopleWorld } from '../people/peopleWorld.js'
 import {
   heightAt, coastZ, lagoaShoreDist, fbm, mulberry32, FAVELAS,
   CITY, cityCols, cityTop, cityFoot, cityPlaza, JOCKEY, LAGOA,
@@ -345,7 +348,7 @@ function buildTrees(coast, props) {
   const parks = planParks(squares)
   for (const s of parks.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'tree')
   trees.push(...parks.trees, ...coast.props.trees, ...(props.trees || []))
-  return { meshes: parkMeshes(parks), trees, parkLamps: parks.lamps }
+  return { meshes: parkMeshes(parks), trees, parkLamps: parks.lamps, parks }
 }
 
 // The scattered favela layout this replaced drew this many numbers from the
@@ -626,7 +629,7 @@ function JockeyStands() {
 }
 
 export default function City() {
-  const { objects, props, beach, favelaProps, trees, bikes } = useMemo(() => {
+  const { objects, props, beach, favelaProps, trees, bikes, statics, peopleWorld } = useMemo(() => {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
     const city = buildCity()
@@ -644,7 +647,14 @@ export default function City() {
       p.nx = gn.nx; p.ny = gn.ny; p.nz = gn.nz
     }
     objects.push(lightPoolMesh(pools))
-    return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos] }
+    // the people: at the tables, on the benches and the beach, and walking about (people/)
+    const life = city.favelas.life
+    const squares = [...greenery.parks.types].map(([i, type]) => ({ x: CITY.x0 + ((i % cityCols) + 0.5) * CITY.cell, z: CITY.z0 + (Math.floor(i / cityCols) + 0.5) * CITY.cell, type }))
+    const peopleWorld = makePeopleWorld({ tables: [...city.props.tables, ...life.tables], chairs: [...city.props.chairs, ...life.chairs], kiosks: cp.kiosks, parks: squares })
+    const statics = planStaticPeople({ chairs: [...city.props.chairs, ...life.chairs], kioskChairs: cp.chairs, benches: greenery.parks.benches,
+      beachChairs: cp.beachChairs, towels: cp.towels, nets: cp.nets, tents: cp.tents, waterline: peopleWorld.waterline() })
+    if (import.meta.env.DEV) console.info(`People: ${statics.length} places to sit, lie or stand`)
+    return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos], statics, peopleWorld }
   }, [])
   return (
     <group>
@@ -656,6 +666,7 @@ export default function City() {
       <StreamedProps kinds={favelaProps} />
       <ParkedBikes bikes={bikes} />
       <TreeField trees={trees} />
+      <People statics={statics} world={peopleWorld} />
       <CableCar />
       <HangGliders />
       <CristoRedentor />
