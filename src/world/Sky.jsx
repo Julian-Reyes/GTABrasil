@@ -5,6 +5,9 @@ import { SUN_DIR, HORIZON, ZENITH, SUN_COLOR, NIGHT } from './env.js'
 
 // Gradient sky dome whose horizon colour matches the fog, with a sun disc + glow;
 // at night (uNight) the moon in its place, stars, and the city's glow low over the land.
+// High above the cumulus (Clouds.jsx), streaks of cirrus drifting slowly on a plane
+// kilometres up: pink and gold at golden hour, brightest toward the sun, faint grey
+// under the moon.
 const vert = /* glsl */ `
   varying vec3 vDir;
   void main() {
@@ -15,8 +18,28 @@ const vert = /* glsl */ `
 `
 const frag = /* glsl */ `
   uniform vec3 uSunDir, uHorizon, uZenith, uSun;
-  uniform float uNight;
+  uniform float uNight, uTime;
   varying vec3 vDir;
+  float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int k = 0; k < 5; k++) { v += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
+    return v;
+  }
+  // cirrus: streaky fbm on a plane high up, stretched along the wind, 0..1
+  float cirrus(vec3 d) {
+    vec2 p = d.xz / max(d.y, 0.02) * 0.9 + vec2(uTime * 0.004, 0.0);
+    vec2 s = mat2(0.94, 0.34, -0.34, 0.94) * p;
+    vec2 warp = vec2(fbm(s * vec2(0.5, 0.9) + 3.1), fbm(s * vec2(0.5, 0.9) + 8.3));
+    float c = fbm(s * vec2(0.4, 1.9) + warp * vec2(2.4, 1.1));
+    float patches = smoothstep(0.48, 0.72, fbm(p * 0.18 + warp * 0.6 + 7.7));
+    return smoothstep(0.52, 0.8, c) * patches;
+  }
   float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
   void main() {
     vec3 d = normalize(vDir);
@@ -48,6 +71,14 @@ const frag = /* glsl */ `
       float land = 0.4 + 0.6 * smoothstep(0.3, -0.6, d.z);
       col += vec3(0.16, 0.1, 0.07) * smoothstep(0.0, 0.025, h) * (1.0 - smoothstep(0.025, 0.14, h)) * land;
     }
+    // the cirrus, faded into the haze toward the horizon
+    if (d.y > 0.015) {
+      float c = cirrus(d) * smoothstep(0.015, 0.2, d.y);
+      vec3 tint = uNight > 0.5
+        ? vec3(0.12, 0.14, 0.2) + uSun * pow(s, 6.0) * 0.25
+        : mix(vec3(1.0, 0.78, 0.74), vec3(1.25, 0.9, 0.6), pow(s, 3.0)) + uSun * pow(s, 12.0) * 0.8;
+      col = mix(col, tint, c * (uNight > 0.5 ? 0.35 : 0.55));
+    }
     if (d.y < 0.0) col = uHorizon;
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -64,10 +95,14 @@ export default function Sky() {
       uZenith: { value: ZENITH },
       uSun: { value: SUN_COLOR },
       uNight: NIGHT,
+      uTime: { value: 0 },
     }),
     []
   )
-  useFrame(({ camera }) => ref.current && ref.current.position.copy(camera.position))
+  useFrame(({ camera }, dt) => {
+    if (ref.current) ref.current.position.copy(camera.position)
+    uniforms.uTime.value += Math.min(dt, 0.1)
+  })
   return (
     <mesh ref={ref} renderOrder={-1} frustumCulled={false}>
       <sphereGeometry args={[10000, 32, 16]} />

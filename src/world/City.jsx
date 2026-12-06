@@ -27,6 +27,7 @@ import { coastMeshes, coastStreamed } from './coastMeshes.js'
 import { planParks } from './parks.js'
 import { parkMeshes } from './parkMeshes.js'
 import TreeField from './trees/TreeField.jsx'
+import Clouds from './Clouds.jsx'
 import People from '../people/People.jsx'
 import { planStaticPeople } from '../people/peoplePlan.js'
 import { makePeopleWorld } from '../people/peopleWorld.js'
@@ -441,31 +442,16 @@ function burnLegacyBeachRand() {
   for (let i = 0; i < LEGACY_BEACH_RAND_CALLS; i++) rand()
 }
 
-function buildClouds() {
-  const puffs = []
+// The clouds are planned in clouds.js and drawn by Clouds.jsx, from their own stream. The flat-shaded puffs
+// that used to be built here drew from the shared `rand` stream; drawing the same numbers keeps the boats
+// (built afterwards) exactly where they were.
+function burnLegacyCloudRand() {
   for (let i = 0; i < 38; i++) {
-    const cx = -3300 + rand() * 6600
-    const cz = -3300 + rand() * 5200
-    const cy = 780 + rand() * 520
+    rand(); rand(); rand()
     const n = 4 + Math.floor(rand() * 5)
-    for (let k = 0; k < n; k++) {
-      const s = 45 + rand() * 70
-      puffs.push({ x: cx + (rand() - 0.5) * 240, y: cy + rand() * 40, z: cz + (rand() - 0.5) * 120, ry: rand() * 6, sx: s * 1.4, sy: s * 0.7, sz: s, c: '#ffffff' })
-    }
+    for (let k = 0; k < n * 5; k++) rand()
   }
-  // a wisp wrapped around Corcovado
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * Math.PI * 1.4
-    puffs.push({ x: 340 + Math.cos(a) * 170, y: 560 + rand() * 30, z: -1480 + Math.sin(a) * 170, sx: 70, sy: 30, sz: 55, c: '#ffffff' })
-  }
-  const geo = new THREE.IcosahedronGeometry(1, 0)
-  const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1, emissive: new THREE.Color('#ffb98a'), emissiveIntensity: 0.25, transparent: true, opacity: 0.93 })
-  // lit by the low sun, or at night grey under the moon with the city's glow underneath
-  onTimeChange((t) => {
-    mat.emissive.set(t === 'night' ? '#3a3040' : '#ffb98a')
-    mat.emissiveIntensity = t === 'night' ? 0.35 : 0.25
-  })
-  return makeInstanced(geo, mat, puffs, { cast: false, receive: false })
+  for (let k = 0; k < 7; k++) rand()
 }
 
 function buildBoats() {
@@ -635,7 +621,7 @@ export default function City() {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
     const city = buildCity()
-    const objects = [...city.meshes, ...buildFavelas(city.favelas), ...(burnLegacyBeachRand(), []), buildClouds(), ...buildBoats()]
+    const objects = [...city.meshes, ...buildFavelas(city.favelas), ...(burnLegacyBeachRand(), []), ...(burnLegacyCloudRand(), []), ...buildBoats()]
     const greenery = buildTrees(city.coast, city.props)
     objects.push(...greenery.meshes)
     // night mode: the lamps' pools of light, on the ground the rider rides on
@@ -672,6 +658,7 @@ export default function City() {
       <StreamedProps kinds={favelaProps} />
       <ParkedBikes bikes={bikes} />
       <TreeField trees={trees} />
+      <Clouds />
       <People statics={statics} world={peopleWorld} />
       <CableCar />
       <HangGliders />
