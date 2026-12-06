@@ -45,23 +45,23 @@ const ALLOY_DARK = 0x3a3c40
 const CHROME = 0xe6e8ea
 const RUBBER = 0x121212
 const SEAT = 0x161616
-const JACKET = 0x1aa89c
-const JACKET_DARK = 0x13756d
-const REFLECTIVE = 0xd9dee2
-const JEANS = 0x2e4466
-const GLOVES = 0x1a1a1a
-const BOOTS = 0x2a221c
-const SOLE = 0x0e0e0e
+export const JACKET = 0x1aa89c
+export const JACKET_DARK = 0x13756d
+export const REFLECTIVE = 0xd9dee2
+export const JEANS = 0x2e4466
+export const GLOVES = 0x1a1a1a
+export const BOOTS = 0x2a221c
+export const SOLE = 0x0e0e0e
 const SKIN = 0xb87a4b
 const HELMET = 0xf3f1ec
-const BOX = 0x1aa89c
-const BOX_TRIM = 0xf3f1ec
+export const BOX = 0x1aa89c
+export const BOX_TRIM = 0xf3f1ec
 
 /** Limb lengths, metres. */
-const THIGH = 0.44
-const SHIN = 0.45
-const UPPER_ARM = 0.3
-const FOREARM = 0.28
+export const THIGH = 0.44
+export const SHIN = 0.45
+export const UPPER_ARM = 0.3
+export const FOREARM = 0.28
 
 // ---- the bike ------------------------------------------------------------------------------------
 
@@ -267,7 +267,7 @@ function frontEnd(forkLength, rake) {
  * collar, reflective bands round the chest and waist; jeans over the hips on
  * the seat; the neck under the helmet.
  */
-function riderBody() {
+export function riderBody() {
   const p = new Parts()
   const torso = [
     [v(0, 0.9, -0.25), 0.33, 0.21],
@@ -287,7 +287,7 @@ function riderBody() {
   p.add('matte', loft([[v(0, 0.965, -0.235), 0.352, 0.24], [v(0, 1.005, -0.224), 0.352, 0.238]], 24, 2.5), JACKET_DARK, 0)
   p.add('matte', loft([[v(0, 1.265, -0.136), 0.397, 0.251], [v(0, 1.305, -0.122), 0.42, 0.256]], 24, 2.5), REFLECTIVE, 0)
   p.add('matte', loft([[v(0, 1.075, -0.201), 0.341, 0.231], [v(0, 1.11, -0.19), 0.344, 0.233]], 24, 2.5), REFLECTIVE, 0)
-  p.add('matte', box(0.012, 0.44, 0.01, 0, 1.21, -0.012, -0.32), 0x222222, 0)
+  p.add('matte', box(0.012, 0.44, 0.01, 0, 1.21, -0.036, 0.32), 0x222222, 0)
   // hips and seat in jeans, under the hem, where the thighs begin
   p.add('matte', ball(1, 0, 0.92, -0.225, 0.175, 0.08, 0.125, 20, 12), JEANS, 0)
   // the stand-up collar, and the neck under the helmet
@@ -302,7 +302,7 @@ function riderBody() {
  * and dark padding inside it; a teal stripe over the crown, the dark visor,
  * the chin bar's vent.
  */
-function helmet() {
+export function helmet() {
   const p = new Parts()
   const S = [1, 1.05, 1.12]
   const CUT = Math.PI * 0.765 // the shell runs from the crown down to here
@@ -333,11 +333,11 @@ const MAX_PATH = 48
  * shapes under them: thigh, a narrower knee, the calf, the ankle; the
  * deltoid, biceps, elbow, forearm, wrist.
  */
-const LEG = [[0, 0.172, 0.18], [0.18, 0.162, 0.168], [0.38, 0.14, 0.146], [0.48, 0.118, 0.124], [0.53, 0.114, 0.12], [0.63, 0.118, 0.128], [0.86, 0.1, 0.104], [1, 0.1, 0.104]]
-const ARM = [[0, 0.132, 0.13], [0.14, 0.12, 0.118], [0.38, 0.104, 0.106], [0.5, 0.093, 0.097], [0.56, 0.093, 0.094], [0.68, 0.097, 0.092], [0.92, 0.08, 0.076], [1, 0.084, 0.08]]
-const BOOT_SHAFT = [[0, 0.096, 0.104], [1, 0.094, 0.108]]
-const FOOT = [[0, 0.088, 0.098], [0.4, 0.098, 0.088], [0.78, 0.094, 0.07], [1, 0.082, 0.056]]
-const HAND = [[0, 0.07, 0.052], [0.55, 0.088, 0.046], [1, 0.086, 0.042]]
+export const LEG = [[0, 0.172, 0.18], [0.18, 0.162, 0.168], [0.38, 0.14, 0.146], [0.48, 0.118, 0.124], [0.53, 0.114, 0.12], [0.63, 0.118, 0.128], [0.86, 0.1, 0.104], [1, 0.1, 0.104]]
+export const ARM = [[0, 0.132, 0.13], [0.14, 0.12, 0.118], [0.38, 0.104, 0.106], [0.5, 0.093, 0.097], [0.56, 0.093, 0.094], [0.68, 0.097, 0.092], [0.92, 0.08, 0.076], [1, 0.084, 0.08]]
+export const BOOT_SHAFT = [[0, 0.096, 0.104], [1, 0.094, 0.108]]
+export const FOOT = [[0, 0.088, 0.098], [0.4, 0.098, 0.088], [0.78, 0.094, 0.07], [1, 0.082, 0.056]]
+export const HAND = [[0, 0.07, 0.052], [0.55, 0.088, 0.046], [1, 0.086, 0.042]]
 const FINGERS = [[0, 0.086, 0.034], [0.6, 0.084, 0.032], [1, 0.08, 0.03]]
 
 /** A rounded end: rings [scale, fraction of the cap's length] past the last one. */
@@ -359,7 +359,7 @@ function sampleProfile(profile, t, out) {
  * frame: smooth sleeves along paths bent through the joints (sleeve()), plus
  * plain tapered segments for bands and soles.
  */
-class Limbs {
+export class Limbs {
   constructor(triangles) {
     this.capacity = triangles * 3
     this.positions = new Float32Array(this.capacity * 3)
@@ -560,7 +560,7 @@ class Limbs {
  * Where the middle joint of a two-bone limb goes: the knee or elbow, bent
  * towards `bend` (a direction), given the limb's two lengths. Writes into `out`.
  */
-function joint(from, to, upper, lower, bend, out) {
+export function joint(from, to, upper, lower, bend, out) {
   const reach = Math.min(upper + lower - 1e-4, Math.max(1e-4, from.distanceTo(to)))
   const along = (upper * upper - lower * lower + reach * reach) / (2 * reach)
   const off = Math.sqrt(Math.max(0, upper * upper - along * along))
@@ -589,7 +589,7 @@ const SIDES = [1, -1]
  * `kneeBend` / `elbowBend`: which way knees and elbows point (x mirrored per side);
  * `eye` (optional) places the first-person camera.
  */
-const BODY_PIVOT = v(0, 0.9, -0.23)
+export const BODY_PIVOT = v(0, 0.9, -0.23)
 const POSES = {
   cg: { seat: BODY_PIVOT, tilt: 0, helmetTilt: 0.12, eyeTilt: -0.28, peg: [0.2, 0.39, -0.03], downZ: 0.08,
     grip: [0.315, 0.162, -0.095], barOut: [0.36, 0.162, -0.095], kneeBend: [0, 0.25, 1], elbowBend: [0.75, -0.55, -0.25] },
@@ -687,9 +687,21 @@ export class BikeModel {
   /** In first person the camera sits inside the helmet, so hide it. */
   setFirstPerson(firstPerson) {
     this.firstPerson = firstPerson
-    this.helmet.visible = !firstPerson && this.hasRider
+    this.showRider()
+  }
+
+  /** The rider off the bike (walking about) or back on it. */
+  setRiderOn(on) {
+    this.riderOff = !on
+    this.showRider()
+  }
+
+  showRider() {
+    const shown = this.hasRider && !this.riderOff
+    this.helmet.visible = shown && !this.firstPerson
+    this.limbs.mesh.visible = shown
     // tucked over the tank, the eyes are behind the rider's own head and back: hide those too
-    if (this.pose.eye) this.torso.visible = !firstPerson && this.hasRider
+    this.torso.visible = shown && !(this.pose.eye && this.firstPerson)
   }
 
   /** A point on the bars (in the steering frame) in the bike's frame, with the bars turned by `steer`. */
@@ -707,7 +719,7 @@ export class BikeModel {
     this.steering.rotation.y = -steer
     this.frontWheel.rotation.x = wheel
     this.rearWheel.rotation.x = wheel
-    if (!this.hasRider) return
+    if (!this.hasRider || this.riderOff) return
 
     const L = this.limbs
     L.begin()

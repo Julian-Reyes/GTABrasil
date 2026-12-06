@@ -1,3 +1,4 @@
+import { game } from '../game.js'
 import { useEffect, useRef } from 'react'
 import { touchInput, resetTouchInput, stickSteer } from '../input.js'
 
@@ -42,7 +43,7 @@ function HoldButton({ action, label, children }) {
   )
 }
 
-export default function TouchControls() {
+export default function TouchControls({ onFoot = false }) {
   const stick = useRef()
   const knob = useRef()
   const pointer = useRef(null)
@@ -96,12 +97,16 @@ export default function TouchControls() {
           onContextMenu={(e) => e.preventDefault()}>
           <div ref={knob} className="stick-knob" />
         </div>
-        <span className="stick-hint">← → steer</span>
+        <span className="stick-hint">{onFoot ? '← → turn' : '← → steer'}</span>
       </div>
       <div className="touch-actions">
+        <button className="touch-action foot" aria-label={onFoot ? 'Get back on the bike' : 'Get off the bike'}
+          onPointerDown={(e) => { e.preventDefault(); game.footToggle = true }} onContextMenu={(e) => e.preventDefault()}>
+          {onFoot ? 'Ride' : 'Get off'}
+        </button>
         <HoldButton action="lookBack" label="Hold to look behind you">Look back</HoldButton>
-        <HoldButton action="throttle" label="Hold to accelerate">Gas</HoldButton>
-        <HoldButton action="brake" label="Hold to brake; hold when stopped to back up">Brake</HoldButton>
+        <HoldButton action="throttle" label={onFoot ? 'Hold to walk; keep holding to run' : 'Hold to accelerate'}>{onFoot ? 'Walk' : 'Gas'}</HoldButton>
+        <HoldButton action="brake" label={onFoot ? 'Hold to step back' : 'Hold to brake; hold when stopped to back up'}>{onFoot ? 'Back' : 'Brake'}</HoldButton>
       </div>
     </div>
   )

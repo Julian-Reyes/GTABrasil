@@ -8,7 +8,10 @@ import { Rider } from './bike/rider.js'
 import { ChaseCamera } from './bike/chaseCamera.js'
 import { radio } from './radio/radio.js'
 import { bikeAudio } from './bike/bikeAudio.js'
-import { isPaved } from './world/collide.js'
+import { isPaved, slideRider, setMovers } from './world/collide.js'
+import { Walker, LOST_Y } from './foot/walker.js'
+import { CourierModel } from './foot/courierModel.js'
+import { PARKED_LEAN, PARKED_STEER } from './bike/parkedBikes.js'
 import { landmarkAt } from './world/terrain.js'
 import { stepShift, currentTarget, acceptOffer, penalizeRespawn } from './delivery/delivery.js'
 import { deliveryWorld } from './delivery/deliveryWorld.js'
@@ -20,11 +23,19 @@ import { syncHead } from './world/headlight.js'
 // and the engine sound, and publishes the rider's state on `game` for the HUD
 // and the shadow map (Lights.jsx follows game.pos). The rider casts no
 // shadow: the shadow map only holds static scenery.
+//
+// F gets off (stopped) and back on (beside the bike): off it, the courier
+// walks (foot/walker.js, in the same fixed step) and the bike stands where it
+// was left, on its side stand, solid to the courier and waited for by the
+// traffic; the camera, the streaming, the delivery and the people follow the
+// courier instead.
 
 const STEP = 1 / 60
 /** The headlight at night: a spot light from the lamp down the road ahead (lit only while riding), aimed at the
  * ground `aim` metres on; shaped as a low beam in headlight.js, so decay 0 (it fades out at `distance`). */
 const HEADLIGHT = { intensity: 20, distance: 90, angle: 1.45, penumbra: 0.6, decay: 0, height: 0.95, ahead: 0.7, aim: 26 }
+/** Getting off: only this slow (m/s); getting on: within this of the bike (m); and where the courier steps off to, to its left. */
+const FOOT = { getOff: 1.5, reach: 2.4, side: 0.85, holdToRun: 0.9 }
 /** After a long stall, simulate at most this much time rather than spiralling. */
 const MAX_FRAME_DT = 0.1
 
@@ -35,6 +46,16 @@ function readInput(out) {
   out.brake = any('KeyS', 'ArrowDown', 'Space') || touchInput.brake ? 1 : 0
   const steer = (any('KeyD', 'ArrowRight') ? 1 : 0) - (any('KeyA', 'ArrowLeft') ? 1 : 0) + touchInput.steer
   out.steer = Math.max(-1, Math.min(1, steer))
+  return out
+}
+function readFoot(out, dt) {
+  const ahead = any('KeyW', 'ArrowUp') || touchInput.throttle, back = any('KeyS', 'ArrowDown') || touchInput.brake
+  out.forward = (ahead ? 1 : 0) - (back ? 1 : 0)
+  const turn = (any('KeyD', 'ArrowRight') ? 1 : 0) - (any('KeyA', 'ArrowLeft') ? 1 : 0) + touchInput.steer
+  out.turn = Math.max(-1, Math.min(1, turn))
+  // Shift runs; on touch, holding Walk for a moment breaks into a run
+  out.held = touchInput.throttle ? out.held + dt : 0
+  out.run = any('ShiftLeft', 'ShiftRight') || out.held > FOOT.holdToRun
   return out
 }
 
@@ -50,7 +71,66 @@ export default function Bike() {
     return light
   }, [scene])
   useEffect(() => () => scene.remove(headlight.target), [scene, headlight])
-  const sim = useRef({ acc: 0, input: { throttle: 0, brake: 0, steer: 0 }, wasTitle: true, view: null, back: false })
+  const walker = useMemo(() => new Walker(), [])
+  const courier = useMemo(() => {
+    const c = new CourierModel()
+    c.object.visible = false
+    return c
+  }, [])
+  const sim = useRef({ acc: 0, input: { throttle: 0, brake: 0, steer: 0 }, wasTitle: true, view: null, back: false,
+    foot: false, park: 0, footInput: { forward: 0, turn: 0, run: false, held: 0 },
+    // the parked bike as the traffic sees it, and as a solid to the courier
+    footPlayer: { x: 0, z: 0, heading: 0, also: { x: 0, z: 0 } },
+    bikeBox: { x: 0, z: 0, hx: 0.24, hz: 0.8, c: 1, s: 0, top: 0, kind: 'bike', seen: 0 } })
+  const moved = useMemo(() => ({ x: 0, z: 0 }), [])
+
+  // off the bike: step off to its left (or its right, if the left is a wall), and leave it on its stand
+  const getOff = () => {
+    const s = sim.current
+    if (!rider.grounded || Math.abs(rider.speed) > FOOT.getOff) {
+      game.message = 'Stop to get off'
+      game.messageT = 1.5
+      return
+    }
+    const lx = Math.cos(rider.heading), lz = -Math.sin(rider.heading)
+    let best = null
+    for (const side of [1, -1]) {
+      slideRider(rider.x, rider.y, rider.z, lx * side * FOOT.side, lz * side * FOOT.side, moved)
+      const got = (moved.x * lx + moved.z * lz) * side
+      if (!best || got > best.got) best = { got, x: rider.x + moved.x, z: rider.z + moved.z }
+      if (got > FOOT.side * 0.8) break
+    }
+    rider.speed = 0
+    rider.telemetry.speed = 0
+    rider.model.setRiderOn(false)
+    walker.place(best.x, best.z, rider.heading)
+    courier.setPack(rider.bike.id === 'sport')
+    s.foot = true
+    s.park = 0
+    game.onFoot = true
+    chase.setRig('foot')
+  }
+  // back on: only beside the bike
+  const getOn = (force = false) => {
+    const s = sim.current
+    const d = Math.hypot(walker.x - rider.x, walker.z - rider.z)
+    if (!force && d > FOOT.reach) {
+      game.message = `Your bike is ${Math.round(d)} m away`
+      game.messageT = 1.5
+      return
+    }
+    s.foot = false
+    game.onFoot = false
+    game.nearBike = false
+    rider.model.setRiderOn(true)
+    rider.setFirstPerson(game.view === 'first' && !s.back)
+    rider.skipSample = true
+    rider.savePrevious()
+    courier.object.visible = false
+    chase.setRig('bike')
+    if (!force) bikeAudio.starter()
+  }
+
   const syncShiftEvent = () => {
     if (!game.shift || game.shift.eventId === game.lastShiftEventId) return
     game.lastShiftEventId = game.shift.eventId
@@ -61,9 +141,11 @@ export default function Bike() {
 
   useEffect(() => {
     game.teleport = (x, z, heading = 0) => {
-      rider.teleport(x, z, heading)
+      if (sim.current.foot) walker.place(x, z, heading) // on foot, the courier goes; the bike stays
+      else rider.teleport(x, z, heading)
       chase.snap()
     }
+    game.walker = walker
     game.rider = rider
     if (import.meta.env.DEV) window.__delivery = {
       get world() { return deliveryWorld() },
@@ -86,9 +168,10 @@ export default function Bike() {
     return () => {
       game.teleport = null
       game.rider = null
+      game.walker = null
       if (import.meta.env.DEV) delete window.__delivery
     }
-  }, [rider, chase])
+  }, [rider, chase, walker])
 
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, MAX_FRAME_DT)
@@ -98,6 +181,7 @@ export default function Bike() {
       headlight.intensity = 0
       syncHead(headlight)
       rider.object.visible = false
+      courier.object.visible = false
       bikeAudio.setLevel(0)
       radio.update()
       s.wasTitle = true
@@ -132,66 +216,106 @@ export default function Bike() {
     }
     if (game.respawn) {
       game.respawn = false
+      if (s.foot) getOn(true)
       if (game.mode === 'shift' && game.shift && game.shift.order) penalizeRespawn(game.shift)
       rider.respawn()
       chase.snap()
       s.acc = 0
     }
+    if (game.footToggle) {
+      game.footToggle = false
+      if (s.foot) getOn()
+      else getOff()
+    }
     rider.object.visible = true
+    courier.object.visible = s.foot
     bikeAudio.setLevel(game.muted ? 0 : 1)
     radio.update()
 
-    readInput(s.input)
+    if (s.foot) readFoot(s.footInput, dt)
+    else readInput(s.input)
     s.acc += dt
     const traffic = currentTraffic()
+    const bikeBox = s.bikeBox, player = s.footPlayer
     while (s.acc >= STEP) {
       // the traffic first, so the rider collides with where the cars are this step
-      if (traffic) {
-        traffic.step(STEP, rider)
-        syncMovers(traffic, rider.x, rider.z)
-        for (const h of traffic.horns) bikeAudio.horn(Math.hypot(h.x - rider.x, h.z - rider.z), h.bike)
+      const me = s.foot ? walker : rider
+      if (s.foot) {
+        player.x = walker.x; player.z = walker.z; player.heading = walker.heading
+        player.also.x = rider.x; player.also.z = rider.z
+        bikeBox.x = rider.x; bikeBox.z = rider.z; bikeBox.top = rider.y + 1
+        bikeBox.c = Math.cos(rider.heading); bikeBox.s = Math.sin(rider.heading)
       }
-      rider.step(STEP, s.input)
+      if (traffic) {
+        traffic.step(STEP, s.foot ? player : rider)
+        for (const h of traffic.horns) bikeAudio.horn(Math.hypot(h.x - me.x, h.z - me.z), h.bike)
+      }
+      if (traffic || s.foot) syncMovers(traffic, me.x, me.z, s.foot ? bikeBox : null)
+      if (s.foot) {
+        walker.step(STEP, s.footInput)
+        if (walker.y < LOST_Y) getOn(true)
+      } else rider.step(STEP, s.input)
       if (game.mode === 'shift' && game.shift) {
         game.shift.night = NIGHT.value > 0 // night shift: better tips on the next boards
-        stepShift(game.shift, { dt: STEP, pos: rider, sample: rider.sample }, deliveryWorld())
+        // on foot the courier carries the order to the door
+        stepShift(game.shift, { dt: STEP, pos: me, sample: s.foot ? walker.sample : rider.sample }, deliveryWorld())
         syncShiftEvent()
       }
       s.acc -= STEP
     }
+    if (!s.foot && !traffic) setMovers([])
     game.simAlpha = s.acc / STEP // how far between fixed steps this frame is drawn, for TrafficView
-    rider.render(s.acc / STEP)
-    const pose = rider.pose
+    let pose, eye
+    if (s.foot) {
+      // the bike settles onto its stand; the courier walks
+      s.park = Math.min(1, s.park + dt * 3)
+      rider.renderParked(s.park * s.park * (3 - 2 * s.park), PARKED_LEAN, PARKED_STEER)
+      pose = walker.render(s.acc / STEP)
+      courier.update(pose)
+      eye = courier.eye
+      game.nearBike = Math.hypot(walker.x - rider.x, walker.z - rider.z) < FOOT.reach
+    } else {
+      rider.render(s.acc / STEP)
+      pose = rider.pose
+      eye = rider.eye
+    }
     // looking back (held C, or the touch button): just the camera, so it lives here and not in the fixed step
     const back = any('KeyC') || touchInput.lookBack
-    if (back !== s.back) {
+    const first = game.view === 'first' && !back
+    if (back !== s.back || first !== s.first || s.foot !== s.wasFoot) {
       s.back = back
-      rider.setFirstPerson(game.view === 'first' && !back) // the camera is in front of the rider: show their head
+      s.first = first
+      s.wasFoot = s.foot
+      // the camera is in front of the rider: show their head
+      if (s.foot) courier.setFirstPerson(first)
+      else rider.setFirstPerson(first)
     }
-    chase.update(dt, pose, rider.eye, back)
+    chase.update(dt, pose, eye, back)
 
     game.pos.set(pose.x, pose.y, pose.z)
-    // the headlight follows the bike, pitched with it a little
+    // the headlight follows the bike, pitched with it a little; off while it's parked
     const hx = Math.sin(pose.heading), hz = Math.cos(pose.heading)
-    headlight.intensity = HEADLIGHT.intensity * NIGHT.value
+    headlight.intensity = s.foot ? 0 : HEADLIGHT.intensity * NIGHT.value
     headlight.position.set(pose.x + hx * HEADLIGHT.ahead, pose.y + HEADLIGHT.height, pose.z + hz * HEADLIGHT.ahead)
     headlight.target.position.set(pose.x + hx * HEADLIGHT.aim, pose.y - Math.sin(rider.pitch || 0) * HEADLIGHT.aim, pose.z + hz * HEADLIGHT.aim)
     syncHead(headlight)
     game.heading = pose.heading
-    game.speed = rider.telemetry.speed
+    game.speed = s.foot ? walker.speed : rider.telemetry.speed
     game.rpm = rider.engine.rpm
     game.engineSpec = rider.engine.spec
     game.gear = rider.engine.gear
-    game.grounded = rider.telemetry.grounded
+    game.grounded = s.foot ? walker.grounded : rider.telemetry.grounded
     game.landmark = landmarkAt(pose.x, pose.z)
+    game.bikePos.x = rider.x
+    game.bikePos.z = rider.z
 
-    const ground = rider.ground
-
-    bikeAudio.update(dt, rider.telemetry, rider.engine, !isPaved(pose.x, pose.z, ground.roof), rider.takeLanding())
+    if (s.foot) bikeAudio.walk(walker.steps, walker.running, !isPaved(pose.x, pose.z, walker.ground.roof))
+    else bikeAudio.update(dt, rider.telemetry, rider.engine, !isPaved(pose.x, pose.z, rider.ground.roof), rider.takeLanding())
   })
 
   return <>
     <primitive object={rider.object} />
+    <primitive object={courier.object} />
     <primitive object={headlight} />
   </>
 }

@@ -25,7 +25,8 @@ export const PARKED_LODS = [
 ]
 /** Leaning on the side stand (the bike's left, +x), radians. */
 export const PARKED_LEAN = 0.2
-const STEER = -0.55 // bars on the left lock, as a bike is left on its stand
+export const PARKED_STEER = -0.55 // bars on the left lock, as a bike is left on its stand
+const STEER = PARKED_STEER
 
 /** The bike's own colours that the instance repaints: 1 = its paint, 2 = the trim colour. */
 const REPAINT = {
