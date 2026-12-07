@@ -8,7 +8,7 @@ import { Rider } from './bike/rider.js'
 import { ChaseCamera } from './bike/chaseCamera.js'
 import { radio } from './radio/radio.js'
 import { bikeAudio } from './bike/bikeAudio.js'
-import { isPaved, slideRider, setMovers } from './world/collide.js'
+import { isPaved, slideRider, setMovers, inRoom } from './world/collide.js'
 import { Walker, LOST_Y } from './foot/walker.js'
 import { CourierModel } from './foot/courierModel.js'
 import { PARKED_LEAN, PARKED_STEER } from './bike/parkedBikes.js'
@@ -293,6 +293,8 @@ export default function Bike() {
       if (s.foot) courier.setFirstPerson(first)
       else rider.setFirstPerson(first)
     }
+    // inside a shop you can walk into, a shorter, lower arm
+    if (s.foot) chase.setRig(inRoom(pose.x, pose.z) ? 'indoor' : 'foot')
     chase.update(dt, pose, eye, back)
 
     game.pos.set(pose.x, pose.y, pose.z)

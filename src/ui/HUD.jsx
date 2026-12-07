@@ -15,7 +15,7 @@ function chooseTime(t) {
   setTimeOfDay(t)
   saveTimeOfDay(t)
 }
-import { acceptOffer, cancelOrder, dismissResult, currentTarget } from '../delivery/delivery.js'
+import { acceptOffer, cancelOrder, dismissResult, currentTarget, stopPoint } from '../delivery/delivery.js'
 import { courierRating, payFactor, formatRating } from '../delivery/rating.js'
 import { formatMoney } from '../delivery/pay.js'
 import { guideBearing } from '../delivery/route.js'
@@ -24,7 +24,7 @@ import { currentTraffic } from '../traffic/trafficWorld.js'
 import { Flame, CARGO_LABEL, clockText, distanceText, percent, Trophy, AchievementList, Reaction } from './deliveryText.jsx'
 import Phone, { APPS } from './Phone.jsx'
 import RadioDisplay from './RadioDisplay.jsx'
-import MapView from './MapView.jsx'
+import MapView, { drawRooms } from './MapView.jsx'
 import { radio } from '../radio/radio.js'
 import { levelOf, xpToNext, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
 
@@ -56,6 +56,8 @@ function Minimap() {
       ctx.fillStyle = '#2e6f7a'
       ctx.fillRect(0, 0, MM, MM)
       ctx.drawImage(bg, cx - span / 2, cz - span / 2, span, span, 0, 0, MM, MM)
+      // the shops you can walk into, as dots in their kind's colour
+      drawRooms(ctx, (x) => MM / 2 + (x - game.pos.x) * MM / VIEW, (z) => MM / 2 + (z - game.pos.z) * MM / VIEW, MM / VIEW, MM, MM, 0)
       // the traffic, as small dark dots
       const traffic = currentTraffic()
       if (traffic) {
@@ -378,7 +380,11 @@ export default function HUD({ quality, level, onQuality }) {
   const shift = g.mode === 'shift' ? g.shift : null
   const target = shift && currentTarget(shift)
   const active = shift && ['toPickup', 'loading', 'toDropoff', 'handover'].includes(shift.phase)
-  const targetDistance = target ? Math.hypot(target.stop.x - g.pos.x, target.stop.z - g.pos.z) : 0
+  const targetPoint = target && stopPoint(target)
+  const targetDistance = target ? Math.hypot(targetPoint.x - g.pos.x, targetPoint.z - g.pos.z) : 0
+  // a pickup at a shop you can walk into: park, get off and collect at the counter
+  const walkIn = target?.inside && shift.phase === 'toPickup' && targetDistance < 45
+    ? (g.onFoot ? (targetDistance > 1.5 ? 'Walk in to the counter' : null) : 'Park and get off: the order is at the counter') : null
   const bearing = target ? guideBearing(g.pos, target, g.heading) : 0
   const elapsed = active && shift.order.pickedAt != null ? shift.clock - shift.order.pickedAt + (shift.order.timePenalty || 0) : 0
   const rating = courierRating(shift ? shift.ratings : g.progress?.ratings || [])
@@ -615,6 +621,8 @@ export default function HUD({ quality, level, onQuality }) {
           </>}
           <div key={landmark.key} className="landmark">{landmark.name}</div>
           {g.messageT > 0 && <div className="message">{g.message}</div>}
+          {walkIn && !(g.onFoot && g.nearBike) && g.messageT <= 0 && <div className={g.onFoot ? 'foot-prompt walk-in' : 'foot-prompt walk-in over-gauges'}>
+            {!g.onFoot && (touch ? 'Tap Get off · ' : <><kbd>F</kbd></>)}{walkIn}</div>}
           {g.onFoot && g.nearBike && g.messageT <= 0 && <div className="foot-prompt">{touch ? 'Tap Ride to get on' : <><kbd>F</kbd> Get on</>}</div>}
           {!g.onFoot && <div className="gauges">
             <div className="g"><label>Speed</label><b>{Math.round(Math.abs(g.speed) * 3.6)}</b><i>km/h</i></div>

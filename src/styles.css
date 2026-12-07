@@ -79,6 +79,8 @@ kbd {
 .foot-prompt { position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%); font-size: 16px; font-weight: 700;
   padding: 8px 16px; border-radius: 10px; background: rgba(12, 22, 40, 0.55); white-space: nowrap; }
 .foot-prompt kbd { margin-right: 6px; }
+.foot-prompt.walk-in { background: rgba(20, 90, 50, 0.7); }
+.foot-prompt.over-gauges { bottom: 100px; }
 .gauges { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
 .g { background: rgba(12, 22, 40, 0.55); border-radius: 12px; padding: 8px 14px; min-width: 104px; }
 .g label { display: block; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.7; }

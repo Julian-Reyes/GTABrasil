@@ -9,12 +9,42 @@ import { useEffect, useRef, useState } from 'react'
 import { game } from '../game.js'
 import { LANDMARKS } from '../world/terrain.js'
 import { BAKE, cityMapImage } from './cityMap.js'
+import { interiorRooms, ROOM_MARK } from '../interiors/interiorsWorld.js'
 
 const LABELS = LANDMARKS.filter((l, i) => LANDMARKS.findIndex((m) => m.name === l.name) === i && l.name !== 'Oceano Atlântico')
 const ZOOM = { min: 0.1, max: 2.5 } // screen pixels per metre
 const PICK = '#33e07a', DROP = '#3aa0ff', INK = '#10243a'
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+
+/**
+ * The shops you can walk into: a dot in the kind's colour once the map is close enough to tell them apart, a
+ * round badge with its icon closer still. Returns whether any were drawn (for the legend).
+ */
+export function drawRooms(ctx, X, Y, scale, w, h, minScale = 0.7) {
+  if (scale < minScale) return false
+  const badge = scale >= 1.6
+  const r = badge ? 8 : scale < 1 ? 2.5 : 3.5
+  let any = false
+  ctx.lineWidth = badge ? 1.5 : 1
+  ctx.strokeStyle = INK
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = `${badge ? 10 : 6}px system-ui, sans-serif`
+  for (const room of interiorRooms()) {
+    const x = X(room.x), y = Y(room.z)
+    if (x < -r || y < -r || x > w + r || y > h + r) continue
+    const mark = ROOM_MARK[room.kind]
+    ctx.fillStyle = mark.colour
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    if (badge) ctx.fillText(mark.icon, x, y + 0.5)
+    any = true
+  }
+  return any
+}
 
 function pin(ctx, x, y, colour, text, r = 8, alpha = 1) {
   ctx.globalAlpha = alpha
@@ -104,6 +134,8 @@ export default function MapView({ zoom = 0.5, compact = false }) {
         ctx.fillText(l.name, x, y)
       }
 
+      const rooms = drawRooms(ctx, X, Y, v.scale, w, h)
+
       const shift = game.mode === 'shift' ? game.shift : null
       const order = shift?.order
       if (order && shift.phase !== 'result') {
@@ -161,6 +193,40 @@ export default function MapView({ zoom = 0.5, compact = false }) {
       ctx.closePath()
       ctx.fill()
       ctx.stroke()
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+      // the legend for the shops, while they're shown
+      if (rooms && !compact) {
+        const kinds = Object.values(ROOM_MARK)
+        const lh = 18, bw = 150, bh = 26 + kinds.length * lh
+        const bx = 10, by = h - bh - 10
+        ctx.fillStyle = 'rgba(12, 22, 40, 0.72)'
+        ctx.beginPath()
+        ctx.roundRect(bx, by, bw, bh, 8)
+        ctx.fill()
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillStyle = '#fff6e6'
+        ctx.font = "800 11px 'DM Sans', system-ui, sans-serif"
+        ctx.fillText('Walk in on foot', bx + 10, by + 14)
+        kinds.forEach((k, i) => {
+          const y = by + 30 + i * lh
+          ctx.fillStyle = k.colour
+          ctx.strokeStyle = INK
+          ctx.lineWidth = 1.5
+          ctx.beginPath()
+          ctx.arc(bx + 18, y, 7, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+          ctx.font = '9px system-ui, sans-serif'
+          ctx.textAlign = 'center'
+          ctx.fillText(k.icon, bx + 18, y + 0.5)
+          ctx.textAlign = 'left'
+          ctx.fillStyle = '#fff6e6'
+          ctx.font = "700 12px 'DM Sans', system-ui, sans-serif"
+          ctx.fillText(k.name, bx + 32, y)
+        })
+      }
     }
     draw()
 

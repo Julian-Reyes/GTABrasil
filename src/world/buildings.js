@@ -62,6 +62,19 @@ export const SHOPS = [
   ['TAPIOCARIA', 'bakery'], ['CALÇADOS', 'fashion'], ['FLORICULTURA', 'grocer'], ['MODA PRAIA', 'fashion'],
   ['CHURRASQUINHO', 'bar'], ['ÁGUA DE COCO', 'bar'], ['LIVRARIA', 'store'], ['DROGARIA', 'pharmacy'],
 ]
+/** The sign slot of the pizzerias: a bar on the street (tables outside), but its own room inside. */
+export const PIZZA_SLOT = SHOPS.findIndex(([name]) => name === 'PIZZARIA')
+/**
+ * Shops you can walk into (src/interiors/): the botecos, pizzerias, padarias and lanchonetes, and pharmacies.
+ * Their rooms reach deeper into the building (`WALK_IN_DEPTH`) than the others' (`ROOM_DEPTH`).
+ */
+export const walkInKind = (slot) => {
+  if (slot === PIZZA_SLOT) return 'pizzeria'
+  const kind = SHOPS[slot]?.[1]
+  return kind === 'bar' ? 'boteco' : kind === 'bakery' ? 'padaria' : kind === 'pharmacy' ? 'farmacia' : null
+}
+export const ROOM_DEPTH = 4
+export const WALK_IN_DEPTH = 7
 /** Number of shop signs in the sign atlas (buildingMeshes.js paints them). */
 export const SIGN_COUNT = SHOPS.length
 /**
@@ -610,23 +623,28 @@ export function shopBays(width) {
  */
 export function planDetails(buildings) {
   const out = { slabs: [], rails: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [], names: [], fences: [], bushes: [], solids: [], roofs: [], penthouses: [] }
-  for (const b of buildings) {
-    if (!b.ry) {
-      detailBuilding(out, b)
-      continue
-    }
-    // a building turned to face the sea: detail it square about the origin, then turn everything with it
-    const local = { slabs: [], rails: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [], names: [], fences: [], bushes: [], solids: [], roofs: [], penthouses: [] }
-    detailBuilding(local, { ...b, x: 0, z: 0, groundBox: b.localGround })
-    const c = Math.cos(b.ry), s = Math.sin(b.ry)
-    for (const key in local) {
-      for (const it of local[key]) {
-        const x = it.x, z = it.z
-        out[key].push({ ...it, x: b.x + x * c + z * s, z: b.z - x * s + z * c, ry: (it.ry || 0) + b.ry })
-      }
-    }
+  for (let bi = 0; bi < buildings.length; bi++) {
+    const b = buildings[bi]
+    const first = out.storefronts.length
+    if (!b.ry) detailBuilding(out, b)
+    else detailTurned(out, b)
+    // which building each storefront is in (the interiors cut their room out of its solid)
+    for (let k = first; k < out.storefronts.length; k++) out.storefronts[k].building = bi
   }
   return out
+}
+
+// a building turned to face the sea: detail it square about the origin, then turn everything with it
+function detailTurned(out, b) {
+  const local = { slabs: [], rails: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [], names: [], fences: [], bushes: [], solids: [], roofs: [], penthouses: [] }
+  detailBuilding(local, { ...b, x: 0, z: 0, groundBox: b.localGround })
+  const c = Math.cos(b.ry), s = Math.sin(b.ry)
+  for (const key in local) {
+    for (const it of local[key]) {
+      const x = it.x, z = it.z
+      out[key].push({ ...it, x: b.x + x * c + z * s, z: b.z - x * s + z * c, ry: (it.ry || 0) + b.ry })
+    }
+  }
 }
 
 /**
@@ -749,7 +767,7 @@ function detailBuilding(out, b) {
       const GW = gf.width
       const { n, bayWidth } = shopBays(GW)
       const ry = Math.atan2(f.nx, f.nz)
-      const roomDepth = Math.min(4, (f.nx ? b.groundBox.sx : b.groundBox.sz) - 1)
+      const deep = (f.nx ? b.groundBox.sx : b.groundBox.sz) - 1
       if (b.marquise && isMain) out.slabs.push(faceBox(gf, f, 0, 0.9, b.floorY + 3.0, GW, 0.22, 1.8, MARQUISE))
       const awnings = !b.marquise && rnd() < 0.55
       const awningColour = AWNING[Math.floor(rnd() * AWNING.length)]
@@ -764,7 +782,7 @@ function detailBuilding(out, b) {
         out.storefronts.push({
           x: front.x, y: front.y, z: front.z, sx: bayWidth - 0.5, sy: SHOP_OPENING, sz: 1, ry,
           c: closed ? pick(rnd, SHUTTER) : kind === SHOP_KIND.bar || kind === SHOP_KIND.grocer ? pick(rnd, SHUTTER) : frame,
-          kind, closed, depth: roomDepth, seed: rnd(), slot,
+          kind, closed, depth: Math.min(walkInKind(slot) && !closed ? WALK_IN_DEPTH : ROOM_DEPTH, deep), seed: rnd(), slot,
           kerb: (b.walk ?? SIDEWALK) + (b.inset ? GROUND_INSET : 0), // from the storefront out to the kerb
         })
         if (awnings) {

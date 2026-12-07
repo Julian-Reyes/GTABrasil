@@ -1,7 +1,11 @@
 import * as THREE from 'three'
 import { SUN_DIR, SUN_COLOR, FOG_COLOR, NIGHT } from './env.js'
 import { makeInstanced } from './instancing.js'
-import { planDetails, SIGN_COUNT, SHOPS, SHUTTER as SHUTTER_HEX, BUILDING_NAMES, NAME_COUNT, GARAGE_SLOT, GROUND_FLOOR, UPPER_FLOOR, STYLE } from './buildings.js'
+import { HOLE } from '../interiors/hole.js'
+import { OVEN_WIDTH, ROOM } from '../interiors/interiorPlan.js'
+import { planDetails, SIGN_COUNT, SHOPS, SHUTTER as SHUTTER_HEX, BUILDING_NAMES, NAME_COUNT, GARAGE_SLOT, GROUND_FLOOR, UPPER_FLOOR, STYLE, PIZZA_SLOT } from './buildings.js'
+
+const ROOM_COUNTER_BACK = ROOM.counterBack
 
 // Draws the planned buildings (buildings.js). Each building is one instanced
 // box whose facade is drawn in the fragment shader from a few numbers per
@@ -204,8 +208,11 @@ function facadeMaterial() {
     shader.uniforms.uNight = NIGHT
     shader.uniforms.uShutter = { value: SHUTTER }
     shader.uniforms.uWinShutter = { value: WINDOW_SHUTTER }
+    shader.uniforms.uHoleAt = HOLE.at
+    shader.uniforms.uHoleAxes = HOLE.axes
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `#include <common>
+        varying vec3 vHoleP;
         attribute vec4 aInfo;
         attribute vec4 aMore;
         attribute vec3 aAccent;
@@ -221,6 +228,7 @@ function facadeMaterial() {
         vBoxPos = position * vBoxSize;
         vBoxNormal = normal;
         vSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+        vHoleP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
         vInfo = aInfo;
         vMore = aMore;
         vAccent = aAccent;`)
@@ -231,6 +239,9 @@ function facadeMaterial() {
         uniform float uNight;
         uniform vec3 uShutter[7];
         uniform vec3 uWinShutter[5];
+        uniform vec4 uHoleAt;
+        uniform vec4 uHoleAxes;
+        varying vec3 vHoleP;
         varying vec3 vBoxPos;
         varying vec3 vBoxSize;
         varying vec3 vBoxNormal;
@@ -269,7 +280,14 @@ function facadeMaterial() {
           // most rooms warm, some cool white, the odd blue of a television
           return mix(mix(vec3(1.0, 0.66, 0.34), vec3(0.86, 0.88, 1.0), step(0.62, tone)), vec3(0.32, 0.48, 1.0), step(0.92, tone));
         }`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FACADE)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        // the opening of a shop whose room is real (interiors/): the wall isn't there
+        if (uHoleAt.w > 0.5) {
+          vec2 hp = vHoleP.xz - uHoleAt.xz;
+          float across = dot(hp, uHoleAxes.xy), outward = dot(hp, vec2(-uHoleAxes.y, uHoleAxes.x));
+          if (across > 0.0 && across < uHoleAxes.z && vHoleP.y > uHoleAt.y - 0.05 && vHoleP.y < uHoleAt.y + uHoleAxes.w && abs(outward) < 0.35) discard;
+        }
+      ` + FACADE)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.45, winMask);`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
@@ -486,7 +504,7 @@ function gableGeo() {
 // really there, for two triangles. Rooms are self-lit, so they glow a little
 // through the bloom at dusk.
 
-const ROOM = /* glsl */ `
+export const ROOM_GLSL = /* glsl */ `
   float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float sBox(vec2 p, vec2 lo, vec2 hi, float aa) {
     vec2 a = smoothstep(lo - aa, lo + aa, p) * (1.0 - smoothstep(hi - aa, hi + aa, p));
@@ -567,6 +585,30 @@ const ROOM = /* glsl */ `
       }
       return mix(c, vec3(0.6), step(abs(w.y - 1.92), 0.02));
     }
+    if (kind > 8.5) { // pizzeria: white tiles to the dado, warm ochre above, a green, white and red band under the ceiling
+      vec3 c = w.y < 1.2 ? tiles(w, 0.15, vec3(0.88, 0.86, 0.82), vec3(0.62)) : vec3(0.78, 0.5, 0.26);
+      float band = step(2.75, w.y) * step(w.y, 2.9);
+      c = mix(c, w.x - floor(w.x / 0.9) * 0.9 < 0.3 ? vec3(0.1, 0.45, 0.15) : (w.x - floor(w.x / 0.9) * 0.9 < 0.6 ? vec3(0.9) : vec3(0.7, 0.08, 0.06)), band);
+      if (back > 0.5) {
+        // menu boards over the counter, and (narrow rooms) the oven's brick arch painted at the right
+        if (w.y > 1.75 && w.y < 2.55 && w.x > 0.2 && w.x < min(W - 0.4, 3.4)) {
+          float text = step(0.6, sHash(floor(w * vec2(16.0, 10.0)) + seed)) * step(0.45, fract(w.y * 10.0));
+          c = mix(vec3(0.04, 0.05, 0.04), vec3(0.9, 0.88, 0.75), text);
+          c = mix(c, vec3(0.35, 0.2, 0.1), 1.0 - sBox(w, vec2(0.25, 1.8), vec2(min(W - 0.4, 3.4) - 0.05, 2.5), 0.004));
+        }
+        if (W < ${OVEN_WIDTH.toFixed(1)}) {
+          vec2 o = vec2(w.x - (W - 0.55), w.y - 1.05);
+          float arch = 1.0 - smoothstep(0.62, 0.64, length(o * vec2(1.0, 1.15)));
+          if (o.y > -0.02 && arch > 0.5) {
+            vec2 b = vec2(w.x / 0.22 + 0.5 * mod(floor(w.y / 0.08), 2.0), w.y / 0.08);
+            vec3 brick = mix(vec3(0.5, 0.2, 0.1), vec3(0.62, 0.28, 0.14), sHash(floor(b))) * (0.75 + 0.25 * step(0.12, fract(b.y)) * step(0.06, fract(b.x)));
+            float mouth = 1.0 - smoothstep(0.24, 0.26, length((o - vec2(0.0, 0.05)) * vec2(1.0, 1.5)));
+            c = mix(brick, vec3(1.6, 0.6, 0.15), mouth * step(0.0, o.y));
+          }
+        }
+      }
+      return c;
+    }
     if (kind > 7.5) { // garage: bare concrete with a yellow and black band
       vec3 c = vec3(0.3, 0.3, 0.29);
       float band = step(0.4, w.y) * step(w.y, 0.75);
@@ -622,6 +664,7 @@ const ROOM = /* glsl */ `
       return mix(vec3(1.1, 0.95, 0.75), food * 1.2, bun * step(fract(cell.y), 0.75));
     }
     if (kind < 2.5) return mix(vec3(0.88), vec3(0.08, 0.5, 0.25), step(abs(w.y - 0.75), 0.06));
+    if (kind > 8.5) return w.y > ch - 0.08 ? vec3(0.75, 0.73, 0.7) : vec3(0.42, 0.22, 0.1) * (0.85 + 0.15 * step(0.5, fract(w.x / 0.12))); // pizzeria: wood slats under marble
     if (kind > 6.5) return w.y > ch - 0.06 ? vec3(0.08, 0.075, 0.07) : vec3(0.28, 0.15, 0.07) * (0.88 + 0.12 * step(0.5, fract(w.x / 0.4))); // doorman's desk
     if (kind < 3.5) { // crates of fruit
       float crate = floor(w.x / 0.5);
@@ -635,10 +678,32 @@ const ROOM = /* glsl */ `
     return w.y < 0.6 ? vec3(0.12) : mix(vec3(0.9, 0.9, 0.85), vec3(0.3, 0.35, 0.45), step(0.5, fract(w.x / 0.25)) * 0.5);
   }
 
+  vec3 shopLight(float kind) {
+    return kind < 1.5 || kind > 8.5 ? vec3(1.0, 0.85, 0.65) : (kind < 2.5 ? vec3(0.95, 1.0, 1.05) : vec3(1.0, 0.92, 0.8));
+  }
+  // the ceiling and its light panels (q: x across, y up, z into the room)
+  vec3 shopCeiling(vec3 q) {
+    vec2 lp = abs(fract(vec2(q.x / 1.4, q.z / 1.3)) - 0.5);
+    return mix(vec3(0.5), vec3(2.4), step(lp.x, 0.2) * step(lp.y, 0.1));
+  }
+  vec3 shopFloor(float kind, vec3 q, float W, float garage) {
+    vec2 fq = q.xz;
+    float size = 0.4;
+    vec3 fa = vec3(0.45, 0.44, 0.42), fb = vec3(0.37, 0.36, 0.34);
+    if (kind < 0.5 || kind > 8.5) { fa = vec3(0.33, 0.11, 0.05); fb = vec3(0.26, 0.08, 0.04); }        // terracotta
+    else if (garage > 0.5) { fa = fb = vec3(0.2); }                                                    // concrete ramp
+    else if (kind > 6.5) { fq = vec2(q.x + q.z, q.x - q.z) * 0.7071; size = 0.6; fa = vec3(0.72, 0.7, 0.66); fb = vec3(0.48, 0.46, 0.43); } // marble on the diagonal
+    else if (kind > 5.5) { fa = vec3(0.03); fb = vec3(0.75); }                                        // salon checkerboard
+    vec2 t = floor(fq / size);
+    vec3 col = mix(fa, fb, mod(t.x + t.y, 2.0));
+    if (garage > 0.5) col = mix(col, vec3(0.7, 0.55, 0.05), step(abs(q.x - 0.5 * W), 0.06)); // the painted centre line
+    return col;
+  }
+
   // The colour seen through a point p0 on the shopfront (x across, y up, z 0),
   // looking along dir (z into the room).
   vec3 shopRoom(vec3 p0, vec3 dir, float W, float D, float kind, float seed) {
-    float garage = step(7.5, kind);
+    float garage = step(7.5, kind) * step(kind, 8.5);
     float RH = mix(3.1, 2.5, garage);
     float x0 = -0.3, x1 = W + 0.3;
     float sx = dir.x > 1e-4 ? (x1 - p0.x) / dir.x : (dir.x < -1e-4 ? (x0 - p0.x) / dir.x : 1e4);
@@ -656,9 +721,9 @@ const ROOM = /* glsl */ `
 
     // the counter (bar top, glass case, crates...) is a box front facing the street
     float cz = 0.0, ch = 0.0, ca = 0.0, cb = 0.0;
-    if (kind < 0.5) { cz = 0.9; ch = 1.05; ca = 0.2; cb = W * 0.65; }
-    else if (kind < 1.5) { cz = 1.3; ch = 1.05; ca = 0.1; cb = W - 1.1; }
-    else if (kind < 2.5) { cz = D - 1.1; ch = 1.0; ca = -1.0; cb = W + 1.0; }
+    // the shops you can walk into (bars, bakeries, pharmacies, pizzerias) have it across the back, as their real
+    // rooms do (interiors/interiorPlan.js counterOf())
+    if (kind < 2.5 || kind > 8.5) { cz = D - ${ROOM_COUNTER_BACK.toFixed(2)}; ch = kind > 1.5 && kind < 2.5 ? 1.0 : 1.05; ca = -1.0; cb = kind > 8.5 && W >= ${OVEN_WIDTH.toFixed(1)} ? W - 1.9 : W - 1.0; }
     else if (kind < 3.5) { cz = 0.35; ch = 0.8; ca = 0.05; cb = W - 0.05; }
     else if (kind < 4.5) { cz = 1.6; ch = 1.0; ca = 0.3; cb = W - 1.2; }
     else if (kind > 6.5 && kind < 7.5) { cz = 1.8; ch = 1.1; ca = W * 0.08; cb = W * 0.36; }
@@ -687,24 +752,13 @@ const ROOM = /* glsl */ `
       }
     }
 
-    vec3 light = kind < 1.5 ? vec3(1.0, 0.85, 0.65) : (kind < 2.5 ? vec3(0.95, 1.0, 1.05) : vec3(1.0, 0.92, 0.8));
+    vec3 light = shopLight(kind);
     vec3 col;
     if (surf > 2.5 && surf < 3.5) {
-      vec2 lp = abs(fract(vec2(q.x / 1.4, q.z / 1.3)) - 0.5);
-      float lamp = step(lp.x, 0.2) * step(lp.y, 0.1);
       if (garage > 0.5) return mix(vec3(0.12), light * 1.6, step(q.z, 1.2) * step(abs(q.x - 0.5 * W), 0.5) * step(0.6, q.z));
-      return mix(vec3(0.5) * light, light * 2.4, lamp); // ceiling and its light panels
+      return shopCeiling(q) * light;
     } else if (surf > 1.5 && surf < 2.5) {
-      vec2 fq = q.xz;
-      float size = 0.4;
-      vec3 fa = vec3(0.45, 0.44, 0.42), fb = vec3(0.37, 0.36, 0.34);
-      if (kind < 0.5) { fa = vec3(0.33, 0.11, 0.05); fb = vec3(0.26, 0.08, 0.04); }        // terracotta
-      else if (kind > 7.5) { fa = fb = vec3(0.2); }                                       // concrete ramp
-      else if (kind > 6.5) { fq = vec2(q.x + q.z, q.x - q.z) * 0.7071; size = 0.6; fa = vec3(0.72, 0.7, 0.66); fb = vec3(0.48, 0.46, 0.43); } // marble on the diagonal
-      else if (kind > 5.5) { fa = vec3(0.03); fb = vec3(0.75); }                           // salon checkerboard
-      vec2 t = floor(fq / size);
-      col = mix(fa, fb, mod(t.x + t.y, 2.0));
-      if (kind > 7.5) col = mix(col, vec3(0.7, 0.55, 0.05), step(abs(q.x - 0.5 * W), 0.06)); // the painted centre line
+      col = shopFloor(kind, q, W, garage);
     } else if (surf > 4.5) {
       col = dummyCol;
     } else if (surf > 3.5) {
@@ -720,6 +774,7 @@ const ROOM = /* glsl */ `
 `
 
 const STOREFRONT = /* glsl */ `
+  if (uHideAt.z > 0.5 && distance(vCentre.xz, uHideAt.xy) < 0.05) discard; // its room is real now (interiors/)
   float kind = vShop.x;
   float closed = vShop.y;
   float D = vShop.z;
@@ -758,9 +813,9 @@ const STOREFRONT = /* glsl */ `
   } else {
     vec3 V = normalize(vWorldP - cameraPosition);
     vec3 dir = vec3(dot(V, vT), V.y, max(-dot(V, vN), 0.03));
-    bool openFront = kind < 0.5 || (kind > 2.5 && kind < 3.5); // bars and grocers open right up
+    bool openFront = kind < 1.5 || (kind > 2.5 && kind < 3.5) || kind > 8.5; // bars, bakeries, grocers and pizzerias open right up
     vec3 room = shopRoom(vec3(x, y, 0.0), dir, W, D, kind, seed);
-    if (kind > 7.5) {
+    if (kind > 7.5 && kind < 8.5) {
       // garage: a gate of bars over the ramp, yellow and black stripes up the sides
       float bars = (1.0 - smoothstep(0.018, 0.018 + aa, abs(fract(x / 0.14) - 0.5) * 0.14)) * (1.0 - fade * 0.6);
       float rails = max(max(1.0 - smoothstep(0.03, 0.03 + aa, abs(y - 2.15)), 1.0 - smoothstep(0.03, 0.03 + aa, abs(y - 0.15))), 1.0 - smoothstep(0.03, 0.03 + aa, abs(y - 1.15)));
@@ -807,6 +862,7 @@ function storefrontMaterial() {
   const mat = flatMat({ roughness: 0.6 })
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSky = { value: FOG_COLOR }
+    shader.uniforms.uHideAt = HOLE.hide
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `#include <common>
         attribute vec4 aShop;
@@ -815,8 +871,10 @@ function storefrontMaterial() {
         varying vec2 vUvS;
         varying vec3 vT;
         varying vec3 vN;
-        varying vec3 vWorldP;`)
+        varying vec3 vWorldP;
+        varying vec3 vCentre;`)
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        vCentre = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
         vShop = aShop;
         vSz = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
         vUvS = uv;
@@ -824,7 +882,7 @@ function storefrontMaterial() {
         vN = normalize((modelMatrix * vec4(instanceMatrix[2].xyz, 0.0)).xyz);
         vWorldP = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;`)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSky;\nvarying vec4 vShop;\nvarying vec2 vSz;\nvarying vec2 vUvS;\nvarying vec3 vT;\nvarying vec3 vN;\nvarying vec3 vWorldP;\n' + ROOM)
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSky;\nuniform vec4 uHideAt;\nvarying vec4 vShop;\nvarying vec2 vSz;\nvarying vec2 vUvS;\nvarying vec3 vT;\nvarying vec3 vN;\nvarying vec3 vWorldP;\nvarying vec3 vCentre;\n' + ROOM_GLSL)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + STOREFRONT)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += shopEmit;')
   }
@@ -878,7 +936,7 @@ export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
     makeInstanced(new THREE.IcosahedronGeometry(1, 0), flatMat(), details.bushes, { cast: false }),
     makeInstanced(new THREE.PlaneGeometry(1, 1), storefrontMaterial(), details.storefronts, {
       cast: false,
-      attributes: { aShop: [4, (it) => [it.kind, it.closed ? 1 : 0, it.depth, it.seed]] },
+      attributes: { aShop: [4, (it) => [it.slot === PIZZA_SLOT ? 9 : it.kind, it.closed ? 1 : 0, it.depth, it.seed]] },
     }),
   ]
 }

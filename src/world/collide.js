@@ -81,7 +81,7 @@ export function allSolids() {
  * with its roof at `top`. `kind` is only used to colour the minimap.
  */
 export function addSolid(x, z, w, d, ry, top, kind = 'wall') {
-  const b = { x, z, hx: w / 2, hz: d / 2, c: Math.cos(ry), s: Math.sin(ry), top, kind, seen: 0 }
+  const b = makeSolid(x, z, w, d, ry, top, kind)
   solids.push(b)
   const r = Math.hypot(b.hx, b.hz)
   for (let i = Math.floor((x - r) / BUCKET); i <= Math.floor((x + r) / BUCKET); i++) {
@@ -92,6 +92,41 @@ export function addSolid(x, z, w, d, ry, top, kind = 'wall') {
       list.push(b)
     }
   }
+}
+
+/** A solid box like addSolid()'s, not registered (for the room's furniture and walls). */
+export function makeSolid(x, z, w, d, ry, top, kind = 'wall') {
+  return { x, z, hx: w / 2, hz: d / 2, c: Math.cos(ry), s: Math.sin(ry), top, kind, seen: 0 }
+}
+
+/** The registered solid centred at (x, z) with roof `top`, or null. */
+export function findSolid(x, z, top) {
+  const list = buckets.get(bucketKey(Math.floor(x / BUCKET), Math.floor(z / BUCKET))) || []
+  return list.find((b) => Math.abs(b.x - x) < 1e-6 && Math.abs(b.z - z) < 1e-6 && Math.abs(b.top - top) < 1e-6) || null
+}
+
+// The shop the courier can walk into (src/interiors/), or null: while it's set, the building it's in is replaced
+// by `pieces` (the building with the room cut out, and the room's furniture), the room's floor is the ground
+// inside its footprint (x, z, hx, hz, c, s like a solid), and its ceiling stops the camera's rays.
+let room = null
+/** { x, z, hx, hz, c, s, floor, ceiling, cut (the building's solid), pieces: [solids], reach } or null. */
+export function setRoom(r) {
+  room = r
+}
+export function currentRoom() {
+  return room
+}
+/** Whether (x, z) is on the floor of the room. */
+export function inRoom(x, z) {
+  return room !== null && inside(room, x, z)
+}
+const groundHere = (x, z, out) => {
+  if (room !== null && inside(room, x, z)) {
+    if (out) { out.nx = 0; out.ny = 1; out.nz = 0 }
+    onCoast = onSand = onFavela = false
+    return room.floor
+  }
+  return groundAt(x, z, out)
 }
 
 // Moving boxes (the traffic near the rider), the same shape as the solids,
@@ -121,6 +156,12 @@ function near(x, z, r, still = false) {
       }
     }
   }
+  if (room !== null) {
+    // the building with the shop cut out of it
+    const i = found.indexOf(room.cut)
+    if (i >= 0) { found[i] = found[found.length - 1]; found.pop() }
+    if (Math.abs(room.x - x) < r + room.reach && Math.abs(room.z - z) < r + room.reach) for (const p of room.pieces) found.push(p)
+  }
   if (!still) {
     for (const m of movers) {
       const reach = r + m.hx + m.hz
@@ -137,7 +178,7 @@ const inside = (b, x, z) => {
 
 /** Highest solid thing at (x, z): the terrain or a roof. For camera rays. */
 export function solidTopAt(x, z) {
-  let h = groundAt(x, z)
+  let h = groundHere(x, z)
   const n = near(x, z, 0, true)
   for (let i = 0; i < n; i++) {
     const b = found[i]
@@ -152,7 +193,7 @@ export function solidTopAt(x, z) {
  * `roof` (true on a roof), and returns y.
  */
 export function surfaceAt(x, z, reachY, out) {
-  let h = groundAt(x, z, out)
+  let h = groundHere(x, z, out)
   out.roof = false
   const n = near(x, z, 0)
   for (let i = 0; i < n; i++) {
@@ -176,7 +217,7 @@ export function surfaceAt(x, z, reachY, out) {
  * roofs are; the beach and the wild hills are not. Used for the rumble sound.
  */
 export function isPaved(x, z, onRoof) {
-  if (onRoof) return true
+  if (onRoof || inRoom(x, z)) return true
   const h = groundAt(x, z)
   if (onCoast) return !onSand
   if (onFavela) return onFavelaRoad
@@ -261,7 +302,7 @@ function tryMove(x, y, z, tx, tz) {
   P.z = tz
   P.hit = false
   for (let i = 0; i < 3 && pushOut(y); i++) P.hit = true
-  const h = groundAt(P.x, P.z, tn)
+  const h = groundHere(P.x, P.z, tn)
   if (P.hit && overlapsWall(y)) return false
   if (Math.abs(P.x) > LIMIT || Math.abs(P.z) > LIMIT) return false
   if (h < WATER_EDGE || h > y + CATCH) return false
@@ -338,7 +379,9 @@ function slideOnce(x, y, z, dx, dz, out) {
 export function rayDistance(ox, oy, oz, dx, dy, dz, maxDistance) {
   const step = 0.25
   for (let t = step; t < maxDistance; t += step) {
-    if (solidTopAt(ox + dx * t, oz + dz * t) > oy + dy * t) return t - step
+    const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t
+    if (solidTopAt(x, z) > y) return t - step
+    if (room !== null && y > room.ceiling && inside(room, x, z)) return t - step
   }
   return maxDistance
 }

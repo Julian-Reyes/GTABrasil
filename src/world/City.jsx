@@ -17,6 +17,7 @@ import { planStreets, CELL } from './streets.js'
 import { planCoast, onSeafront } from './coast.js'
 import { planSpots } from '../delivery/spots.js'
 import { setDeliveryWorld } from '../delivery/deliveryWorld.js'
+import { setInteriorRooms } from '../interiors/interiorsWorld.js'
 import { buildTrafficNet } from '../traffic/trafficNet.js'
 import { Traffic } from '../traffic/traffic.js'
 import { setTraffic } from '../traffic/trafficWorld.js'
@@ -33,6 +34,8 @@ import { planStaticPeople } from '../people/peoplePlan.js'
 import { makePeopleWorld } from '../people/peopleWorld.js'
 import { planSoundscape } from '../audio/soundscape.js'
 import { ambience } from '../audio/ambience.js'
+import { planInteriors } from '../interiors/interiorPlan.js'
+import Interiors from '../interiors/Interiors.jsx'
 import {
   heightAt, coastZ, lagoaShoreDist, fbm, mulberry32, FAVELAS,
   CITY, cityCols, cityTop, cityFoot, cityPlaza, JOCKEY, LAGOA,
@@ -304,9 +307,13 @@ function buildCity() {
   // the favelas with streets (Vidigal, with Avenida Niemeyer, and Cantagalo): their roads, ground and houses
   const favelas = buildFavelaWorld(cityTop, streets)
   if (import.meta.env.DEV) window.__favelas = favelas
-  const spots = planSpots({ details, streets, districtAt, solids: [...props.solids, ...coast.solids] })
+  // the shops you can walk into (interiors/): their pickups are collected at the counter
+  const interiors = planInteriors(details.storefronts, plan.buildings, (x, z) => groundAt(x, z))
+  if (import.meta.env.DEV) console.info(`Interiors: ${interiors.length} shops to walk into`)
+  const spots = planSpots({ details, streets, districtAt, solids: [...props.solids, ...coast.solids], interiors })
   spots.dropoffs.push(...favelas.spots) // house doors up Vidigal's and Cantagalo's streets
   setDeliveryWorld({ ...spots, streets })
+  setInteriorRooms(interiors)
   // potholes in the lanes and up the favelas: on the ground the rider rides on, tilted with it
   const potholes = planPotholes(streets, favelas.plan.roads, (x, z) => onSeafront(x, z, 6))
   const gn = { nx: 0, ny: 1, nz: 0 }
@@ -323,7 +330,7 @@ function buildCity() {
   if (import.meta.env.DEV) window.__traffic = traffic
   // the avenue's traffic lights stream and run with the streets'
   for (const k of ['lightPoles', 'arms', 'heads', 'signs']) if (props[k]) props[k].push(...coast.signals[k])
-  return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast), ...favelaMeshes(favelas), potholeMesh(potholes)], props, beach: coastStreamed(coast), coast, favelas }
+  return { meshes: [...buildingMeshes(plan, details), ...coastMeshes(coast), ...favelaMeshes(favelas), potholeMesh(potholes)], props, beach: coastStreamed(coast), coast, favelas, interiors }
 }
 
 // Every tree, as data for TreeField (trees/: drawn by level of detail round
@@ -617,7 +624,7 @@ function JockeyStands() {
 }
 
 export default function City() {
-  const { objects, props, beach, favelaProps, trees, bikes, statics, peopleWorld } = useMemo(() => {
+  const { objects, props, beach, favelaProps, trees, bikes, statics, peopleWorld, interiors } = useMemo(() => {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
     const city = buildCity()
@@ -646,7 +653,7 @@ export default function City() {
     const t0 = performance.now()
     ambience.setMap(planSoundscape({ trees: [...greenery.trees, ...city.favelas.life.trees] }))
     if (import.meta.env.DEV) console.info(`Soundscape planned in ${(performance.now() - t0).toFixed(0)} ms`)
-    return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos], statics, peopleWorld }
+    return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos], statics, peopleWorld, interiors: city.interiors }
   }, [])
   return (
     <group>
@@ -660,6 +667,7 @@ export default function City() {
       <TreeField trees={trees} />
       <Clouds />
       <People statics={statics} world={peopleWorld} />
+      <Interiors rooms={interiors} />
       <CableCar />
       <HangGliders />
       <CristoRedentor />

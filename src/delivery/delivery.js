@@ -1,6 +1,6 @@
 // A shift is plain mutable data; the rider advances it at exactly 60 Hz.
 import { mulberry32 } from '../world/terrain.js'
-import { RATING, RUSH, CARGO, NIGHT_SHIFT, RING_RADIUS, STOP_SPEED, HOLD_TIME, OFFER_REFRESH, RESULT_TIME, CANCEL_PENALTY, RESPAWN_PENALTY, RESPAWN_TIME } from './tuning.js'
+import { RATING, RUSH, CARGO, NIGHT_SHIFT, RING_RADIUS, INSIDE_RADIUS, STOP_SPEED, HOLD_TIME, OFFER_REFRESH, RESULT_TIME, CANCEL_PENALTY, RESPAWN_PENALTY, RESPAWN_TIME } from './tuning.js'
 import { makeOffers } from './orders.js'
 import { freshCargo, stepCargo } from './cargo.js'
 import { computePay } from './pay.js'
@@ -112,7 +112,12 @@ function finish(shift, ok) {
   }
 }
 
-const atStop = (pos, spot, speed) => Math.hypot(pos.x - spot.stop.x, pos.z - spot.stop.z) < RING_RADIUS && Math.abs(speed) < STOP_SPEED
+/** Where a stop is collected or handed over: at the counter inside a shop you can walk into, else the kerb. */
+export const stopPoint = (spot) => spot.inside || spot.stop
+const atStop = (pos, spot, speed) => {
+  const p = stopPoint(spot)
+  return Math.hypot(pos.x - p.x, pos.z - p.z) < (spot.inside ? INSIDE_RADIUS : RING_RADIUS) && Math.abs(speed) < STOP_SPEED
+}
 
 export function stepShift(shift, { dt, pos, sample }, world) {
   shift.clock += dt

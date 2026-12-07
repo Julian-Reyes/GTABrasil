@@ -4,6 +4,7 @@ import { SHOP_KIND, SHOPS, BUILDING_NAMES } from '../world/buildings.js'
 import { CITY } from '../world/terrain.js'
 import { streetNames } from '../world/streetSigns.js'
 import { onSeafront } from '../world/coast.js'
+import { roomLayout, roomToWorld } from '../interiors/interiorPlan.js'
 
 export const ALLOWED_DISTRICTS = ['copacabana', 'ipanema', 'leblon', 'botafogo']
 export const CARGO_BY_NAME = Object.fromEntries([
@@ -57,8 +58,9 @@ function address(x, z, district, names) {
 }
 
 /** Build stable pickup and drop-off spots from planned storefronts. */
-export function planSpots({ details, streets, districtAt, solids = [] }) {
+export function planSpots({ details, streets, districtAt, solids = [], interiors = [] }) {
   const pickups = [], dropoffs = []
+  const rooms = new Map(interiors.map((r) => [r.id, r]))
   const names = streetNames(streets)
   const index = solidIndex(solids)
   const chosen = { pickup: new Map(), dropoff: new Map() }
@@ -99,7 +101,18 @@ export function planSpots({ details, streets, districtAt, solids = [] }) {
       street: address(stop.x, stop.z, district, names), district,
       door: { x: s.x, z: s.z }, stop, facing: s.ry,
     }
-    if (pickup) { spot.shopKind = s.kind; spot.cargo = CARGO_BY_NAME[pickupName]; pickups.push(spot) }
+    if (pickup) {
+      spot.shopKind = s.kind
+      spot.cargo = CARGO_BY_NAME[pickupName]
+      // a shop you can walk into: the order is collected at its counter, on foot
+      const room = rooms.get(i)
+      if (room) {
+        const { point } = roomLayout(room)
+        spot.inside = roomToWorld(room, point.x, 0, point.d)
+        spot.room = room.id
+      }
+      pickups.push(spot)
+    }
     else dropoffs.push(spot)
   }
   return { pickups, dropoffs }
