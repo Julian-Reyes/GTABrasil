@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { ROOM_GLSL } from '../world/buildingMeshes.js'
 import { SHOP_KIND } from '../world/buildings.js'
 import { ROOM, OVEN_WIDTH } from './interiorPlan.js'
+import { boardTexture, boardUv } from './roomBoards.js'
 
 // A shop's room as meshes (interiorPlan.js roomLayout()), in the room's own
 // frame: x across the opening from its left edge, y up, z out to the street
@@ -16,7 +17,7 @@ import { ROOM, OVEN_WIDTH } from './interiorPlan.js'
 export const KIND_NUMBER = { boteco: SHOP_KIND.bar, padaria: SHOP_KIND.bakery, farmacia: SHOP_KIND.pharmacy, pizzeria: 9 }
 
 // surfaces
-const S = { back: 0, right: 1, floor: 2, ceiling: 3, counter: 4, left: 5, front: 6, flat: 7, glow: 8, check: 9, fridge: 10, tv: 11 }
+const S = { back: 0, right: 1, floor: 2, ceiling: 3, counter: 4, left: 5, front: 6, flat: 7, glow: 8, check: 9, fridge: 10, tv: 11, board: 12 }
 
 const VERT = /* glsl */ `
   attribute float aSurf;
@@ -25,9 +26,11 @@ const VERT = /* glsl */ `
   varying vec3 vColor;
   varying vec3 vLocal;
   varying vec3 vNormalL;
+  varying vec2 vUv;
   #include <fog_pars_vertex>
   void main() {
     vSurf = aSurf;
+    vUv = uv;
     vColor = color;
     vLocal = position;
     vNormalL = normal;
@@ -38,6 +41,8 @@ const VERT = /* glsl */ `
 `
 const FRAG = /* glsl */ `
   uniform float uKind, uSeed, uW, uD, uCh, uTime;
+  uniform sampler2D uBoards;
+  varying vec2 vUv;
   varying float vSurf;
   varying vec3 vColor;
   varying vec3 vLocal;
@@ -85,6 +90,11 @@ const FRAG = /* glsl */ `
       col = mix(col, vec3(1.0), dot1);
       col *= 1.6;
       shade = false; light = vec3(1.0);
+    } else if (surf == 12.0) {
+      // a board, poster or sign from the atlas (roomBoards.js), cut out where it's clear
+      vec4 t = texture2D(uBoards, vUv);
+      if (t.a < 0.5) discard;
+      col = t.rgb;
     } else {
       col = vColor;
       // flat-coloured furniture: lit from above
@@ -99,25 +109,29 @@ const FRAG = /* glsl */ `
 `
 
 export function roomMaterial(room, layout, clock) {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uKind: { value: KIND_NUMBER[room.kind] }, uSeed: { value: room.seed }, uW: { value: room.W }, uD: { value: room.D },
-      uCh: { value: layout.counter.h }, uTime: { value: 0 },
+      uCh: { value: layout.counter.h }, uTime: { value: 0 }, uBoards: { value: null },
     }]),
     fog: true,
   })
+  mat.uniforms.uBoards.value = boardTexture() // (after the merge, which would clone the texture)
+  return mat
 }
 
 /** Gathers quads into one geometry: position, normal, colour (linear) and surface. */
 class Builder {
-  constructor() { this.p = []; this.n = []; this.c = []; this.s = []; this.i = [] }
+  constructor() { this.p = []; this.n = []; this.c = []; this.s = []; this.i = []; this.t = [] }
   // a quad from corner o along edges u and v (counter-clockwise seen from the side the normal faces)
-  quad(o, u, v, normal, surf, colour = [1, 1, 1]) {
+  // (`uv`: [u0, v0, u1, v1], the texture's rectangle laid along u and v)
+  quad(o, u, v, normal, surf, colour = [1, 1, 1], uv = [0, 0, 0, 0]) {
     const b = this.p.length / 3
     for (const [a, c] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
       this.p.push(o[0] + u[0] * a + v[0] * c, o[1] + u[1] * a + v[1] * c, o[2] + u[2] * a + v[2] * c)
+      this.t.push(uv[0] + (uv[2] - uv[0]) * a, uv[1] + (uv[3] - uv[1]) * c)
       this.n.push(...normal)
       this.c.push(...colour)
       this.s.push(surf)
@@ -148,25 +162,38 @@ class Builder {
         const am = (a0 + a1) / 2, em = (e0 + e1) / 2
         const nrm = dome ? [Math.sin(am) * Math.cos(em), Math.sin(em), Math.cos(am) * Math.cos(em)] : [Math.sin(am), 0, Math.cos(am)]
         const b = this.p.length / 3
-        for (const v of [p00, p10, p11, p01]) { this.p.push(...v); this.n.push(...nrm); this.c.push(...colour); this.s.push(surf) }
+        for (const v of [p00, p10, p11, p01]) { this.p.push(...v); this.n.push(...nrm); this.c.push(...colour); this.s.push(surf); this.t.push(0, 0) }
         this.i.push(b, b + 1, b + 2, b, b + 2, b + 3)
       }
       if (!dome) {
         // the top
         const b = this.p.length / 3
         for (const v of [[x, y + h, z], [x + Math.sin(a0) * rx, y + h, z + Math.cos(a0) * rz], [x + Math.sin(a1) * rx, y + h, z + Math.cos(a1) * rz]]) {
-          this.p.push(...v); this.n.push(0, 1, 0); this.c.push(...colour); this.s.push(surf)
+          this.p.push(...v); this.n.push(0, 1, 0); this.c.push(...colour); this.s.push(surf); this.t.push(0, 0)
         }
         this.i.push(b, b + 1, b + 2)
       }
     }
   }
+  // a triangle, both sides
+  tri(a, b, c, surf, colour) {
+    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]
+    const l = Math.hypot(...n) || 1
+    for (const [sgn, order] of [[1, [a, b, c]], [-1, [a, c, b]]]) {
+      const base = this.p.length / 3
+      for (const v of order) { this.p.push(...v); this.n.push(sgn * n[0] / l, sgn * n[1] / l, sgn * n[2] / l); this.c.push(...colour); this.s.push(surf); this.t.push(0, 0) }
+      this.i.push(base, base + 1, base + 2)
+    }
+  }
   geometry() {
+    while (this.t.length < (this.p.length / 3) * 2) this.t.push(0, 0) // (the fan's blades, added last, have none)
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3))
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3))
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3))
     g.setAttribute('aSurf', new THREE.Float32BufferAttribute(this.s, 1))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.t, 2))
     g.setIndex(this.i)
     g.computeBoundingSphere()
     return g
@@ -175,6 +202,22 @@ class Builder {
 
 const lin = new THREE.Color()
 const rgb = (hex) => { lin.set(hex); return [lin.r, lin.g, lin.b] }
+
+/**
+ * A board from the atlas: centred at x, y + h / 2, d, w by h, facing `face`: 'out' (toward the street: on the back
+ * wall), '+x' (on the left wall), '-x' (on the right wall), or 'hang' (both ways, hung from the ceiling).
+ */
+function board(b, p) {
+  const uv = boardUv(p.name), w = p.w, h = p.h, z = -p.d
+  const out = (o) => b.quad([p.x - w / 2, p.y, z + o], [w, 0, 0], [0, h, 0], [0, 0, 1], S.board, [1, 1, 1], uv)
+  if (p.face === 'out') out(0.012)
+  else if (p.face === '+x') b.quad([p.x + 0.012, p.y, z + w / 2], [0, 0, -w], [0, h, 0], [1, 0, 0], S.board, [1, 1, 1], uv)
+  else if (p.face === '-x') b.quad([p.x - 0.012, p.y, z - w / 2], [0, 0, w], [0, h, 0], [-1, 0, 0], S.board, [1, 1, 1], uv)
+  else {
+    out(0.006)
+    b.quad([p.x + w / 2, p.y, z - 0.006], [-w, 0, 0], [0, h, 0], [0, 0, -1], S.board, [1, 1, 1], uv)
+  }
+}
 
 /** The room's shell and furniture as one geometry, and the fan's blades as another. */
 export function roomGeometry(room, layout) {
@@ -211,6 +254,8 @@ export function roomGeometry(room, layout) {
     const colour = rgb(p.c)
     const surf = p.glow ? (p.shelves ? S.fridge : S.glow) : p.check ? S.check : S.flat
     if (p.s === 'box') b.box(p.x - p.sx / 2, p.y, -p.d - p.sd / 2, p.x + p.sx / 2, p.y + p.sy, -p.d + p.sd / 2, surf, colour, p.y < 0.01 ? 'bottom' : '')
+    else if (p.s === 'board') board(b, p)
+    else if (p.s === 'flag') b.tri([p.x - p.sx / 2, p.y, -p.d], [p.x + p.sx / 2, p.y, -p.d], [p.x, p.y - p.sy, -p.d], S.flat, colour)
     else b.round(p.x, p.y, -p.d, p.sx / 2, p.sy, p.sd / 2, surf, colour, p.s === 'dome')
   }
   if (layout.tv) {

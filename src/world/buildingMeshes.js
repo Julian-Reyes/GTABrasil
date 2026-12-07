@@ -650,7 +650,9 @@ export const ROOM_GLSL = /* glsl */ `
     }
     if (kind < 1.5) { // bakery: white tiles, bread on the shelves, the menu board
       vec3 c = tiles(w, 0.2, vec3(0.86, 0.85, 0.8), vec3(0.6));
-      if (back > 0.5 && w.y > 2.2 && w.y < 2.8) {
+      // (the board's size is roomBoards.js padariaMenu's, where the room you walk into hangs the real one)
+      float mw = min(W - 0.6, 2.1);
+      if (back > 0.5 && w.x > 0.3 && w.x < 0.3 + mw && w.y > 2.15 && w.y < 2.15 + mw / 3.0) {
         float text = step(0.55, sHash(floor(w * vec2(14.0, 9.0)) + seed)) * step(0.4, fract(w.y * 9.0));
         return mix(vec3(0.03), vec3(0.85, 0.8, 0.6), text);
       }
@@ -686,10 +688,12 @@ export const ROOM_GLSL = /* glsl */ `
       c = mix(c, w.x - floor(w.x / 0.9) * 0.9 < 0.3 ? vec3(0.1, 0.45, 0.15) : (w.x - floor(w.x / 0.9) * 0.9 < 0.6 ? vec3(0.9) : vec3(0.7, 0.08, 0.06)), band);
       if (back > 0.5) {
         // menu boards over the counter, and (narrow rooms) the oven's brick arch painted at the right
-        if (w.y > 1.75 && w.y < 2.55 && w.x > 0.2 && w.x < min(W - 0.4, 3.4)) {
+        // (its size is roomBoards.js pizzaMenu's: the room you walk into hangs the real one there)
+        float mw = min(W - 0.65, 2.56), mh = mw / 3.2;
+        if (w.y > 1.75 && w.y < 1.75 + mh && w.x > 0.25 && w.x < 0.25 + mw) {
           float text = step(0.6, sHash(floor(w * vec2(16.0, 10.0)) + seed)) * step(0.45, fract(w.y * 10.0));
           c = mix(vec3(0.04, 0.05, 0.04), vec3(0.9, 0.88, 0.75), text);
-          c = mix(c, vec3(0.35, 0.2, 0.1), 1.0 - sBox(w, vec2(0.25, 1.8), vec2(min(W - 0.4, 3.4) - 0.05, 2.5), 0.004));
+          c = mix(c, vec3(0.35, 0.2, 0.1), 1.0 - sBox(w, vec2(0.3, 1.8), vec2(0.2 + mw, 1.7 + mh), 0.004));
         }
         if (W < ${OVEN_WIDTH.toFixed(1)}) {
           vec2 o = vec2(w.x - (W - 0.55), w.y - 1.05);
