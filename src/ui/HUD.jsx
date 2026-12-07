@@ -485,6 +485,7 @@ export default function HUD({ quality, level, onQuality }) {
               <div><kbd>V</kbd> camera · <kbd>C</kbd> look back (hold) · <kbd>R</kbd> respawn · <kbd>N</kbd> night · <kbd>M</kbd> mute · <kbd>Esc</kbd> menu</div>
               <div><kbd>Q</kbd><kbd>E</kbd> radio station · <kbd>−</kbd><kbd>=</kbd> volume · <kbd>T</kbd> phone apps</div>
               <div><kbd>Tab</kbd> phone · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> accept · <kbd>X</kbd> cancel · <kbd>Enter</kbd> continue</div>
+              <div><kbd>F</kbd> get off when stopped / back on · on foot <kbd>W</kbd> walk, hold <kbd>Shift</kbd> to run</div>
             </div>}
           </div>
         </div>

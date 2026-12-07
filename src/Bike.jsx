@@ -298,11 +298,13 @@ export default function Bike() {
     chase.update(dt, pose, eye, back)
 
     game.pos.set(pose.x, pose.y, pose.z)
-    // the headlight follows the bike, pitched with it a little; off while it's parked
+    // the headlight follows the bike, pitched with it: aimed at the road `aim` metres on up or down the slope the
+    // bike is on (pitch is positive nose up), so the low beam's cutoff runs up a climb with it; off while parked
     const hx = Math.sin(pose.heading), hz = Math.cos(pose.heading)
+    const slope = Math.tan(Math.max(-0.6, Math.min(0.6, rider.pitch || 0)))
     headlight.intensity = s.foot ? 0 : HEADLIGHT.intensity * NIGHT.value
     headlight.position.set(pose.x + hx * HEADLIGHT.ahead, pose.y + HEADLIGHT.height, pose.z + hz * HEADLIGHT.ahead)
-    headlight.target.position.set(pose.x + hx * HEADLIGHT.aim, pose.y - Math.sin(rider.pitch || 0) * HEADLIGHT.aim, pose.z + hz * HEADLIGHT.aim)
+    headlight.target.position.set(pose.x + hx * HEADLIGHT.aim, pose.y + slope * HEADLIGHT.aim, pose.z + hz * HEADLIGHT.aim)
     syncHead(headlight)
     game.heading = pose.heading
     game.speed = s.foot ? walker.speed : rider.telemetry.speed
