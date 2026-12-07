@@ -3,7 +3,8 @@ import { SUN_DIR, SUN_COLOR, FOG_COLOR, NIGHT } from './env.js'
 import { makeInstanced } from './instancing.js'
 import { HOLE } from '../interiors/hole.js'
 import { OVEN_WIDTH, ROOM } from '../interiors/interiorPlan.js'
-import { planDetails, SIGN_COUNT, SHOPS, SHUTTER as SHUTTER_HEX, BUILDING_NAMES, NAME_COUNT, GARAGE_SLOT, GROUND_FLOOR, UPPER_FLOOR, STYLE, PIZZA_SLOT } from './buildings.js'
+import { planDetails, SIGN_COUNT, SHOPS, SHUTTER as SHUTTER_HEX, BUILDING_NAMES, NAME_COUNT, GARAGE_SLOT, GROUND_FLOOR, UPPER_FLOOR, STYLE, PIZZA_SLOT, districtAt } from './buildings.js'
+import { WEAR_GLSL, wearTexture } from './weathering.js'
 
 const ROOM_COUNTER_BACK = ROOM.counterBack
 
@@ -22,6 +23,33 @@ const linear = (hex) => new THREE.Color(hex)
 
 const SHUTTER = SHUTTER_HEX.map(linear)
 const WINDOW_SHUTTER = [0x2f6b4f, 0x24507a, 0x6b4a2f, 0xf3f0e8, 0x8a3b2c].map(linear)
+
+/**
+ * How worn each neighbourhood's buildings are (weathering.js): the range a building's wear is drawn from. Ipanema,
+ * Leblon and the Lagoa are the fancy end, kept up; Copacabana and Botafogo are older and grimier; the streets
+ * climbing into the favelas worst of all.
+ */
+export const WEAR = {
+  leblon: [0.02, 0.18], ipanema: [0.03, 0.22], lagoa: [0.02, 0.16], gavea: [0.1, 0.38],
+  copacabana: [0.3, 0.78], botafogo: [0.28, 0.75], hillside: [0.55, 0.95],
+}
+const wearHash = (x, z) => {
+  const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453
+  return s - Math.floor(s)
+}
+/**
+ * A building's (or a sign's) wear at (x, z): its neighbourhood's range, picked by a hash of the place (no RNG
+ * stream), now and then an old one among the new in the fancy districts; the turned seafront row is kept up,
+ * raw brick fronts are worse.
+ */
+export function wearAt(x, z, { seafront = false, raw = false } = {}) {
+  const [a, b] = WEAR[districtAt(x, z)] || WEAR.copacabana
+  let w = a + (b - a) * wearHash(x, z)
+  if (b < 0.25 && wearHash(z, x) > 0.88) w += 0.2 // an older building left behind
+  if (seafront) w *= 0.45
+  if (raw) w += 0.15
+  return Math.min(1, w)
+}
 
 const FACADE = /* glsl */ `
   float winMask = 0.0;
@@ -195,6 +223,39 @@ const FACADE = /* glsl */ `
       float on = mix(step(0.5, bHash(cell + fs * 29.0 + 7.0)), 0.45, fade);
       winLight = roomLight(bHash(cell.yx + fs * 61.0)) * winMask * on * (0.75 + 0.5 * bHash(cell + 3.7));
     }
+    // ---- age (weathering.js): faded paint, grime down from every ledge, damp, peeling, cracks, pichação ----
+    if (style < 3.5 && h >= 0.0 && winMask < 0.62) { // (not on the glass: cleaned now and then, and a third of the facade)
+      float wear = vWear;
+      float wall_ = 1.0 - clamp(winMask * 1.6, 0.0, 1.0);
+      float fhh = h - ${GROUND_FLOOR.toFixed(1)};
+      float fyy = fhh - floor(fhh / ${UPPER_FLOOR.toFixed(1)}) * ${UPPER_FLOOR.toFixed(1)};
+      // metres under the nearest ledge above: the first-floor slab, each slab, the window sills, the parapet
+      float below = h < ${GROUND_FLOOR.toFixed(1)} ? ${GROUND_FLOOR.toFixed(1)} - h : min(${UPPER_FLOOR.toFixed(1)} - fyy, fyy < 0.9 ? 0.9 - fyy : 99.0);
+      below = min(below, topH - h);
+      vec2 wp = vec2(u + fs * 41.0, h);
+      float clean = (h < ${GROUND_FLOOR.toFixed(1)} && groundKind < 1.5) ? 0.5 : 1.0; // granite and stone hold up better than paint
+      vec3 aged = mix(col, wFade(col, wear * clean), wall_);
+      // paint and render coming away: apartment towers less than shops, houses and raw fronts
+      float peelWear = wear * clean * (style < 0.5 ? 0.6 : 1.0) * wall_ * (street < 0.5 ? 0.7 : 1.0);
+      if (peelWear > 0.04 && px < 0.12) {
+        float peel = wPeel(wp, peelWear, min(u, W - u), h, fs * 13.0) * (1.0 - smoothstep(0.05, 0.12, px));
+        aged = wUnder(aged, peel, wp, px, fs * 5.0);
+      }
+      aged *= 1.0 - 0.65 * wCrack(wp, wear * wall_, px, fs * 3.0);
+      aged = wGrime(aged, wp, below, h, wear * mix(0.6, 1.0, wall_), px, fs * 7.0);
+      // pichação: along the ground floor (on worn streets), climbing blank party walls, and right along the
+      // parapet of a worn tower block
+      float tagSeed = floor(fs * 97.0);
+      vec3 ink = wHash(vec2(tagSeed, 2.0)) < 0.7 ? vec3(0.035) : (wHash(vec2(tagSeed, 3.0)) < 0.5 ? vec3(0.07, 0.1, 0.3) : vec3(0.35, 0.05, 0.05));
+      float tags = 0.0;
+      if (wear > 0.32 && px < 0.12) { // (too far to read, or too clean to have any)
+        if (wHash(vec2(tagSeed, 7.0)) < wear) tags = max(tags, wTags(vec2(u, h - 0.95 - 0.3 * wHash(vec2(tagSeed, 8.0))), 0.55, px, tagSeed));
+        if (street < 0.5 && wear > 0.4 && wHash(vec2(tagSeed, 9.0)) < wear * 0.7) tags = max(tags, wTags(vec2(u, h - 4.0 - 6.0 * wHash(vec2(tagSeed, 10.0))), 1.1, px, tagSeed + 11.0));
+        if (style < 0.5 && floors > 4.5 && wear > 0.45 && wHash(vec2(tagSeed, 12.0)) < wear * 0.8) tags = max(tags, wTags(vec2(u, h - (topH - 1.35)), 1.0, px, tagSeed + 23.0));
+      }
+      aged = mix(aged, ink, tags * wall_ * 0.9);
+      col = aged;
+    }
     col *= mix(0.74, 1.0, smoothstep(-1.0, 6.0, h)); // grime and shade toward the street
   }
   diffuseColor.rgb = col;
@@ -208,6 +269,7 @@ function facadeMaterial() {
     shader.uniforms.uNight = NIGHT
     shader.uniforms.uShutter = { value: SHUTTER }
     shader.uniforms.uWinShutter = { value: WINDOW_SHUTTER }
+    shader.uniforms.uWearTex = { value: wearTexture() }
     shader.uniforms.uHoleAt = HOLE.at
     shader.uniforms.uHoleAxes = HOLE.axes
     shader.vertexShader = shader.vertexShader
@@ -216,6 +278,8 @@ function facadeMaterial() {
         attribute vec4 aInfo;
         attribute vec4 aMore;
         attribute vec3 aAccent;
+        attribute float aWear;
+        varying float vWear;
         varying vec3 vBoxPos;
         varying vec3 vBoxSize;
         varying vec3 vBoxNormal;
@@ -231,7 +295,8 @@ function facadeMaterial() {
         vHoleP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
         vInfo = aInfo;
         vMore = aMore;
-        vAccent = aAccent;`)
+        vAccent = aAccent;
+        vWear = aWear;`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
         uniform vec3 uSunDir;
@@ -249,6 +314,8 @@ function facadeMaterial() {
         varying vec4 vInfo;
         varying vec4 vMore;
         varying vec3 vAccent;
+        varying float vWear;
+        ${WEAR_GLSL}
         float bHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         // 1 inside the rectangle lo..hi, antialiased over aa
         float boxMask(vec2 p, vec2 lo, vec2 hi, float aa) {
@@ -358,12 +425,40 @@ function signMaterial() {
   const mat = flatMat({ map: signAtlas(), roughness: 0.8 })
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSlot;')
+      .replace('#include <common>', '#include <common>\nattribute float aSlot;\nattribute float aWear;\nvarying float vWear;\nvarying vec3 vSign;')
       .replace('#include <uv_vertex>', /* glsl */ `#include <uv_vertex>
+        vSign = vec3(uv, aSlot);
+        vWear = aWear;
         // pick this sign's slot in the atlas, staying a texel inside it
         vec2 pad = vec2(1.5 / ${(SIGN_COLUMNS * SIGN_W).toFixed(1)}, 1.5 / ${(SIGN_ROWS * SIGN_H).toFixed(1)});
         vec2 slot = vec2(mod(aSlot, ${SIGN_COLUMNS.toFixed(1)}), ${(SIGN_ROWS - 1).toFixed(1)} - floor(aSlot / ${SIGN_COLUMNS.toFixed(1)}));
         vMapUv = (slot + mix(pad * vec2(${SIGN_COLUMNS.toFixed(1)}, ${SIGN_ROWS.toFixed(1)}), 1.0 - pad * vec2(${SIGN_COLUMNS.toFixed(1)}, ${SIGN_ROWS.toFixed(1)}), uv)) / vec2(${SIGN_COLUMNS.toFixed(1)}, ${SIGN_ROWS.toFixed(1)});`)
+    // worn signs (weathering.js): sun-bleached, grimy from the top, rust running from the bolts, the paint
+    // flaked off in patches down to the grey sheet
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vWear;\nvarying vec3 vSign;\n' + WEAR_GLSL)
+      .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
+        {
+          float wear = vWear;
+          vec2 su = vSign.xy;
+          vec2 sp = su * vec2(3.4, 0.85); // roughly metres across the board
+          float seed = vSign.z * 7.31 + wear * 53.0;
+          vec3 c = wFade(diffuseColor.rgb, wear * 1.3);
+          // the paint flaking off, finely, mostly round the board's edges
+          float rim = 1.0 - smoothstep(0.0, 0.12, min(min(su.x, 1.0 - su.x) * 4.0, min(su.y, 1.0 - su.y)));
+          float ft = 0.86 - wear * 0.22 - rim * 0.18;
+          float flake = smoothstep(ft, ft + 0.015, wFbm(sp * 9.0 + seed));
+          c = mix(c, vec3(0.3, 0.28, 0.25) * (0.85 + 0.25 * wNoise(sp * 30.0)), flake * smoothstep(0.35, 0.6, wear));
+          float top = smoothstep(0.55, 1.0, su.y);
+          float streak = smoothstep(0.45, 0.9, wNoise(vec2(sp.x * 5.0, seed))) * (1.0 - su.y * 0.5);
+          c *= 1.0 - wear * (0.25 * top + 0.35 * streak + 0.2 * smoothstep(0.4, 0.85, wFbm(sp * 1.5 + seed + 3.0)));
+          // rust running down from the two bolts near the top corners
+          float bolt = min(abs(su.x - 0.05), abs(su.x - 0.95));
+          float run = 0.45 + 0.35 * wNoise(vec2(su.x * 40.0, seed));
+          float rust = (1.0 - smoothstep(0.006, 0.016, bolt)) * smoothstep(run, 0.9, su.y) * step(su.y, 0.92);
+          c = mix(c, vec3(0.38, 0.17, 0.07), rust * smoothstep(0.4, 0.8, wear) * 0.85);
+          diffuseColor.rgb = c;
+        }`)
   }
   mat.customProgramCacheKey = () => 'shop-sign'
   return mat
@@ -906,6 +1001,7 @@ export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
       c: b.wall,
       more: [b.floors, b.balcony ? (b.nx > 0.5 ? 1 : b.nx < -0.5 ? 2 : b.nz > 0.5 ? 4 : 8) : 0, b.tile ? 1 : 0, (b.shutters ? 1 : 0) + (b.fence ? 2 : 0) + 4 * b.cladding],
       accent: colourArray(b.accent),
+      wear: wearAt(b.x, b.z, { seafront: !!b.ry, raw: b.styleId === STYLE.raw }),
     }
     if (b.inset) {
       // the set-back ground floor (reaching up into the floors above so no seam shows), then the floors above
@@ -917,12 +1013,12 @@ export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
     }
   }
   for (const p of details.penthouses) {
-    bodies.push({ ...p, info: [STYLE.penthouse, 15, 0, 0], more: [1, 0, 0, 0], accent: colourArray(p.c) })
+    bodies.push({ ...p, info: [STYLE.penthouse, 15, 0, 0], more: [1, 0, 0, 0], accent: colourArray(p.c), wear: 0 })
   }
 
   return [
     makeInstanced(boxGeo(), facadeMaterial(), bodies, {
-      attributes: { aInfo: [4, (it) => it.info], aMore: [4, (it) => it.more], aAccent: [3, (it) => it.accent] },
+      attributes: { aInfo: [4, (it) => it.info], aMore: [4, (it) => it.more], aAccent: [3, (it) => it.accent], aWear: [1, (it) => it.wear] },
     }),
     makeInstanced(boxGeo(), flatMat(), details.slabs, { cast: false }),
     makeInstanced(boxGeo(), flatMat({ roughness: 0.6 }), details.rails, { cast: false }),
@@ -930,7 +1026,7 @@ export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
     makeInstanced(new THREE.CylinderGeometry(0.5, 0.5, 1, 8).translate(0, 0.5, 0), flatMat({ roughness: 0.5 }), details.tanks, { cast: false }),
     makeInstanced(gableGeo(), flatMat({ side: THREE.DoubleSide }), details.roofs),
     makeInstanced(awningGeo(), awningMaterial(), details.awnings, { cast: false, attributes: { aStripes: [1, (it) => it.stripes] } }),
-    makeInstanced(new THREE.PlaneGeometry(1, 1), signMaterial(), details.signs, { cast: false, attributes: { aSlot: [1, (it) => it.slot] } }),
+    makeInstanced(new THREE.PlaneGeometry(1, 1), signMaterial(), details.signs, { cast: false, attributes: { aSlot: [1, (it) => it.slot], aWear: [1, (it) => wearAt(it.x, it.z)] } }),
     makeInstanced(new THREE.PlaneGeometry(1, 1), nameMaterial(), details.names, { cast: false, attributes: { aSlot: [1, (it) => it.slot] } }),
     makeInstanced(new THREE.PlaneGeometry(1, 1), fenceMaterial(), details.fences, { cast: false, attributes: { aGate: [1, (it) => it.gate] } }),
     makeInstanced(new THREE.IcosahedronGeometry(1, 0), flatMat(), details.bushes, { cast: false }),

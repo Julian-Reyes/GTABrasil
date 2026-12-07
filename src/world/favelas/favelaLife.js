@@ -29,6 +29,18 @@ export const FAVELA_SIGNS = [
   ['Mercadinho Bom Preço', 'shop'], ['Açougue Boi Gordo', 'shop'], ['Salão da Cris', 'shop'], ['Depósito de Gás', 'shop'], ['Lanchonete Sabor', 'shop'],
   ['Material de Construção', 'shop'], ['Barbearia Navalha', 'shop'], ['Padaria Pão Quente', 'shop'], ['Mercearia São Jorge', 'shop'], ['Assistência Celular', 'shop'],
 ]
+/**
+ * Lettering painted straight onto house fronts (invented, no phone numbers): small trades, rooms to let, a
+ * blessing, a warning. Each is [text, ink, outline or null].
+ */
+export const WALL_ADS = [
+  ['DISK GÁS', '#c1272d', '#f7c600'], ['FRETES E MUDANÇAS', '#1d4f91', null], ['VENDE-SE', '#c1272d', null], ['ALUGA-SE', '#1d1d1d', null],
+  ['CONSERTO DE GELADEIRA', '#1d4f91', null], ['BORRACHARIA', '#1d1d1d', '#f7c600'], ['CHAVEIRO', '#c1272d', null], ['SALGADOS · AÇAÍ', '#7a3fa0', null],
+  ['CORTE R$ 20', '#1d1d1d', null], ['JESUS TE AMA', '#1f6fb8', null], ['PROIBIDO JOGAR LIXO', '#c1272d', null], ['MOTO TÁXI', '#1f8a4c', '#ffe066'],
+  ['COSTUREIRA', '#a3324f', null], ['DEPÓSITO DE BEBIDAS', '#1d4f91', '#ffffff'], ['ALUGUEL DE MESAS', '#1f8a4c', null], ['MANICURE', '#d6336c', null],
+  ['PASTEL', '#c1272d', '#f7c600'], ['LAVA-JATO', '#1f6fb8', null], ['SE VENDE LAJE', '#1d1d1d', null], ['FAÇO CARRETO', '#c1272d', null],
+]
+export const WALL_AD_ASPECT = 8 // each is painted in a cell eight times as wide as it is tall
 const SIGN_OF = (kind) => FAVELA_SIGNS.map(([, k], i) => (k === kind ? i : -1)).filter((i) => i >= 0)
 
 /**
@@ -44,7 +56,7 @@ export function planFavelaLife(plan, houses, ground) {
   const pick = (list) => list[Math.floor(rnd() * list.length)]
   const out = {
     poles: [], lampPoles: [], transformers: [], motos: [], acs: [], dishes: [], roofWalls: [], awnings: [], signs: [],
-    tables: [], chairs: [], crates: [], clothes: [], gas: [], pots: [], bags: [], trees: [], solids: [], wires: [],
+    tables: [], chairs: [], crates: [], clothes: [], gas: [], pots: [], bags: [], trees: [], solids: [], wires: [], wallAds: [],
   }
   const wire = (a, b, sag, segments = 6) => {
     for (let i = 0; i < segments; i++) {
@@ -386,6 +398,16 @@ export function planFavelaLife(plan, houses, ground) {
       n++
     }
   }
-  out.stats = { poles: poles.length, bars, shops, lines }
+  // ---- lettering painted on the house fronts (its own stream, so nothing above moves) -------
+  const adRnd = mulberry32(6262)
+  for (const h of fronting) {
+    if (h.box?.front || adRnd() > 0.16) continue
+    // in the clear band over the ground floor's door and windows, under the first slab
+    const sy = Math.min(0.42, (h.w - 0.6) / WALL_AD_ASPECT)
+    const lx = (adRnd() - 0.5) * Math.max(0, h.w - 0.6 - sy * WALL_AD_ASPECT)
+    const [x, , z] = world(h, lx, 0, h.d / 2 + 0.03)
+    out.wallAds.push({ x, y: h.floor + 2.6, z, ry: h.ry, sx: sy * WALL_AD_ASPECT, sy, sz: 1, c: '#ffffff', slot: Math.floor(adRnd() * WALL_ADS.length), wear: 0.35 + adRnd() * 0.6 })
+  }
+  out.stats = { poles: poles.length, bars, shops, lines, wallAds: out.wallAds.length }
   return out
 }
