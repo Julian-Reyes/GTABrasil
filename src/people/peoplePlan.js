@@ -10,7 +10,7 @@ import { mulberry32 } from '../world/terrain.js'
 /** Pose kinds, as peopleMeshes.js's shader reads them (aPose.x). */
 export const POSE = { walk: 0, sit: 1, recline: 2, lieBack: 3, lieFront: 4, stand: 5, jog: 6, play: 7 }
 /** Pose flags (aPose.w, summed). */
-export const FLAG = { bottle: 1, lead: 2 }
+export const FLAG = { bottle: 1, lead: 2, glass: 4 } // glass: a small glass of beer, poured from the 600 on the table
 /** Tops (aStyle.y). */
 export const TOP = { shirt: 0, bare: 1, bikini: 2 }
 /** Shoes (aStyle.w): dark shoes, white trainers, barefoot or flip-flops. */
@@ -79,16 +79,16 @@ function person(x, y, z, ry, kind, rnd, setting, occupancy, extra = {}) {
  */
 export function planStaticPeople({ chairs = [], kioskChairs = [], benches = [], beachChairs = [], towels = [], nets = [], tents = [], waterline = [] }) {
   const out = []
-  const sit = (list, setting, occupancy, bottle) => {
+  const sit = (list, setting, occupancy, bottle, drink = FLAG.bottle) => {
     for (const c of list) {
       const rnd = placeRnd(c.x, c.z, 1)
       const fx = Math.sin(c.ry), fz = Math.cos(c.ry)
       // a little back on the seat
-      out.push(person(c.x - fx * 0.06, c.y, c.z - fz * 0.06, c.ry, POSE.sit, rnd, setting, occupancy, { flags: rnd() < bottle ? FLAG.bottle : 0 }))
+      out.push(person(c.x - fx * 0.06, c.y, c.z - fz * 0.06, c.ry, POSE.sit, rnd, setting, occupancy, { flags: rnd() < bottle ? drink : 0 }))
     }
   }
-  sit(chairs, 'bar', OCCUPANCY.bar, 0.85)
-  sit(kioskChairs, 'promenade', OCCUPANCY.kiosk, 0.6)
+  sit(chairs, 'bar', OCCUPANCY.bar, 0.85, FLAG.glass)
+  sit(kioskChairs, 'promenade', OCCUPANCY.kiosk, 0.6, FLAG.glass)
   for (const b of benches) {
     const fx = Math.sin(b.ry), fz = Math.cos(b.ry)
     for (const along of [-0.45, 0.45]) {
@@ -260,4 +260,48 @@ export function parkRoute({ x: cx, z: cz, type }, rnd, ground) {
     }
   }
   return makeRoute(pts)
+}
+
+/** The insulating sleeves a 600 ml bottle stands in on a bar table: silver, red, black, white, blue. */
+export const SLEEVES = [0xb8bcc0, 0xc8141c, 0x1a1a1a, 0xf0f0ec, 0x1f4fa8]
+const TABLE_TOP = 0.74 // a bar table's top, above its feet
+
+/**
+ * What's on the bar tables while someone sits at them: a 600 ml bottle in its insulating sleeve (two with
+ * three or more at the table), and a glass in front of each person, all only when someone is there.
+ * `tables` [{ x, y, z }], `statics` from planStaticPeople(). Returns [{ kind: 'bottle' | 'glass', x, y, z,
+ * ry, c (a bottle's sleeve), day, night }]. Hashes, not the city's streams.
+ */
+export function planTableware(tables, statics) {
+  const CELL = 2
+  const seated = new Map()
+  for (const p of statics) {
+    if (p.pose[0] !== POSE.sit) continue
+    const k = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`
+    if (!seated.has(k)) seated.set(k, [])
+    seated.get(k).push(p)
+  }
+  const out = []
+  for (const t of tables) {
+    const near = []
+    for (let i = Math.floor((t.x - 1) / CELL); i <= Math.floor((t.x + 1) / CELL); i++)
+      for (let j = Math.floor((t.z - 1) / CELL); j <= Math.floor((t.z + 1) / CELL); j++)
+        for (const p of seated.get(`${i},${j}`) || []) if (Math.hypot(p.x - t.x, p.z - t.z) < 0.85) near.push(p)
+    if (!near.length) continue
+    const rnd = placeRnd(t.x, t.z, 9)
+    const y = t.y + TABLE_TOP
+    const bottles = near.length >= 3 ? 2 : 1
+    for (let b = 0; b < bottles; b++) {
+      const a = rnd() * Math.PI * 2, r = bottles > 1 ? 0.1 : 0.04 + rnd() * 0.06
+      // there while enough are: the first with anyone, the second with three
+      const count = (key) => near.filter((p) => p[key]).length
+      out.push({ kind: 'bottle', x: t.x + Math.cos(a + b * Math.PI) * r, y, z: t.z + Math.sin(a + b * Math.PI) * r, ry: rnd() * 6.28,
+        c: SLEEVES[Math.floor(rnd() * SLEEVES.length)], day: count('day') > b * 2, night: count('night') > b * 2 })
+    }
+    for (const p of near) {
+      const dx = p.x - t.x, dz = p.z - t.z, l = Math.hypot(dx, dz) || 1
+      out.push({ kind: 'glass', x: t.x + (dx / l) * 0.23, y, z: t.z + (dz / l) * 0.23, ry: rnd() * 6.28, day: p.day, night: p.night })
+    }
+  }
+  return out
 }

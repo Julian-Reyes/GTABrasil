@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { game } from '../game.js'
 import { timeOfDay } from '../world/env.js'
-import { personGeometry, personMaterial, dogGeometry, dogMaterial, blobGeometry, blobMaterial } from './peopleMeshes.js'
+import { personGeometry, personMaterial, dogGeometry, dogMaterial, blobGeometry, blobMaterial, sleevedBottleGeometry, beerGlassGeometry } from './peopleMeshes.js'
+import { propMaterial } from '../world/propParts.js'
 import { POSE, FLAG } from './peoplePlan.js'
 import { Crowd } from './crowd.js'
 
@@ -17,6 +18,7 @@ import { Crowd } from './crowd.js'
 
 const MAX_PEOPLE = 1400
 const MAX_DOGS = 120
+const MAX_WARE = 1600 // bottles and glasses on the tables near the rider
 const STATIC_RADIUS = 150
 const REFILL = 10 // metres moved before the still ones are gathered again
 const CELL = 40
@@ -44,7 +46,7 @@ function instanced(geometry, material, max, attrs) {
 
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0)
 
-export default function People({ statics, world }) {
+export default function People({ statics, tableware = [], world }) {
   const clock = useMemo(() => ({ value: 0 }), [])
   const built = useMemo(() => {
     const people = instanced(personGeometry(), personMaterial(clock), MAX_PEOPLE, [['aPose', 4], ['aStyle', 4], ['aPants', 3], ['aSkin', 3], ['aHair', 3]])
@@ -67,13 +69,28 @@ export default function People({ statics, world }) {
       if (!cells.has(k)) cells.set(k, [])
       cells.get(k).push(p)
     }
+    // the bottles and glasses on the tables, by cell, drawn with the still ones
+    const wareCells = new Map()
+    for (const w of tableware) {
+      const k = `${Math.floor(w.x / CELL)},${Math.floor(w.z / CELL)}`
+      if (!wareCells.has(k)) wareCells.set(k, [])
+      wareCells.get(k).push(w)
+    }
+    const wareMat = propMaterial()
+    const ware = { bottle: new THREE.InstancedMesh(sleevedBottleGeometry(), wareMat, MAX_WARE), glass: new THREE.InstancedMesh(beerGlassGeometry(), wareMat, MAX_WARE) }
+    for (const m of Object.values(ware)) {
+      m.setColorAt(0, lin.set(0xffffff))
+      m.frustumCulled = false
+      m.count = 0
+      m.receiveShadow = true
+    }
     const crowd = new Crowd(world, { seed: 31 })
     if (import.meta.env.DEV) window.__people = { crowd, statics, people, dogs }
-    return { people, dogs, blobs, leads, cells, crowd, at: { x: Infinity, z: Infinity, night: null }, nStatic: 0, nStaticBlob: 0 }
-  }, [statics, world, clock])
+    return { people, dogs, blobs, leads, cells, wareCells, ware, crowd, at: { x: Infinity, z: Infinity, night: null }, nStatic: 0, nStaticBlob: 0 }
+  }, [statics, tableware, world, clock])
 
   useEffect(() => () => {
-    for (const o of [built.people, built.dogs, built.blobs, built.leads]) { o.geometry.dispose(); o.material.dispose() }
+    for (const o of [built.people, built.dogs, built.blobs, built.leads, built.ware.bottle, built.ware.glass]) { o.geometry.dispose(); o.material.dispose() }
   }, [built])
 
   // one figure into slot i of the people mesh
@@ -138,6 +155,26 @@ export default function People({ statics, world }) {
         }
       }
       built.nStatic = n
+      // and what's on their tables
+      const count = { bottle: 0, glass: 0 }
+      for (let i = Math.floor((px - r) / CELL); i <= Math.floor((px + r) / CELL); i++) {
+        for (let j = Math.floor((pz - r) / CELL); j <= Math.floor((pz + r) / CELL); j++) {
+          for (const w of built.wareCells.get(`${i},${j}`) || []) {
+            if (!(night ? w.night : w.day) || (w.x - px) ** 2 + (w.z - pz) ** 2 > r * r || count[w.kind] >= MAX_WARE) continue
+            const mesh = built.ware[w.kind], k = count[w.kind]++
+            q.setFromAxisAngle(UP, w.ry)
+            m4.compose(v.set(w.x, w.y, w.z), q, s3.set(1, 1, 1))
+            mesh.setMatrixAt(k, m4)
+            if (w.c != null) mesh.setColorAt(k, lin.set(w.c))
+          }
+        }
+      }
+      for (const kind of ['bottle', 'glass']) {
+        const mesh = built.ware[kind]
+        mesh.count = count[kind]
+        mesh.instanceMatrix.needsUpdate = true
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      }
     }
 
     // the walkers
@@ -203,5 +240,7 @@ export default function People({ statics, world }) {
     <primitive object={built.dogs} />
     <primitive object={built.blobs} />
     <primitive object={built.leads} />
+    <primitive object={built.ware.bottle} />
+    <primitive object={built.ware.glass} />
   </>
 }

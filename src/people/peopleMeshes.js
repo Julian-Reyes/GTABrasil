@@ -1,5 +1,25 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { part } from '../world/propParts.js'
+
+/** A 600 ml bottle standing in its insulating sleeve (the instance colour), the brown shoulder and neck out of the top. */
+export function sleevedBottleGeometry() {
+  const c = (r0, r1, h, seg) => new THREE.CylinderGeometry(r0, r1, h, seg)
+  return mergeGeometries([
+    part(c(0.047, 0.047, 0.2, 10), 0xffffff, 1, { y: 0.1 }),
+    part(c(0.049, 0.049, 0.022, 10), 0xe8e8e2, 0, { y: 0.19 }),
+    part(c(0.016, 0.034, 0.05, 8), 0x4a2208, 0, { y: 0.225 }),
+    part(c(0.014, 0.015, 0.06, 6), 0x4a2208, 0, { y: 0.28 }),
+    part(c(0.016, 0.016, 0.012, 6), 0xc8a030, 0, { y: 0.316 }),
+  ])
+}
+/** A copo americano: a short faceted glass of beer with a head of foam. */
+export function beerGlassGeometry() {
+  return mergeGeometries([
+    part(new THREE.CylinderGeometry(0.034, 0.028, 0.08, 8), 0xd89a28, 0, { y: 0.04 }),
+    part(new THREE.CylinderGeometry(0.035, 0.034, 0.016, 8), 0xf4efe0, 0, { y: 0.088 }),
+  ])
+}
 
 // The people and their dogs as instanced low-poly figures, posed and animated
 // in the vertex shader so a crowd costs one draw call each and no per-frame
@@ -98,7 +118,8 @@ const PERSON_POSE = /* glsl */ `
   float kind = floor(aPose.x + 0.5);
   float t = uTime * aPose.z + aPose.y;
   float flags = aPose.w;
-  bool hasBottle = mod(flags, 2.0) > 0.5;
+  bool hasGlass = mod(floor(flags / 4.0), 2.0) > 0.5; // a small glass instead of a bottle
+  bool hasBottle = mod(flags, 2.0) > 0.5 || hasGlass;
   bool hasLead = mod(floor(flags / 2.0), 2.0) > 0.5;
   float part = floor(aPart + 0.5);
   float side = position.x > 0.0 ? 1.0 : -1.0; // left is +x
@@ -157,6 +178,11 @@ const PERSON_POSE = /* glsl */ `
 
   vec3 p = position;
   if (part == 11.0 && !hasBottle) p = vec3(-0.235, 1.1, 0.0); // no bottle: folded away inside the arm
+  if (part == 11.0 && hasGlass) {
+    // the glass: the bottle's neck folded away, its body squat and a little wider
+    if ((aPart - part) * 4.0 < 0.75) p = vec3(-0.235, 1.1, 0.0);
+    else p = vec3(-0.235 + (p.x + 0.235) * 1.15, 0.8 + (p.y - 0.8) * 0.6, 0.045 + (p.z - 0.045) * 1.15);
+  }
   if (shin) p = turnX(p, vec3(p.x, 0.47, 0.0), kneeA);
   if (leg) p = turnX(p, vec3(p.x, 0.91, 0.0), hipA);
   if (fore) p = turnX(p, vec3(p.x, 1.16, 0.0), elA);
@@ -188,6 +214,7 @@ const PERSON_COLOR = /* glsl */ `
       c = top == 0.0 && y > 1.46 - sleeve ? shirt : aSkin;
     } else if (part == 11.0) {
       c = vec3(0.22, 0.09, 0.02); // amber glass
+      if (mod(floor(aPose.w / 4.0), 2.0) > 0.5) c = normal.y > 0.5 ? vec3(0.9, 0.86, 0.78) : vec3(0.7, 0.36, 0.05); // beer, a head of foam
     }
     vColor = c;
   }
