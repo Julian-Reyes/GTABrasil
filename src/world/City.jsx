@@ -6,6 +6,7 @@ import { addSolid, resetSolids, groundAt } from './collide.js'
 import { makeInstanced } from './instancing.js'
 import { planCity, planDetails, BUILD_HALF, districtAt } from './buildings.js'
 import { buildingMeshes } from './buildingMeshes.js'
+import { WEAR_GLSL, wearTexture } from './weathering.js'
 import { planStreetProps } from './streetProps.js'
 import StreetProps, { StreamedProps } from './StreetProps.jsx'
 import ParkedBikes from './ParkedBikes.jsx'
@@ -128,6 +129,32 @@ const FAVELA_FACADE = /* glsl */ `
           float tag = (1.0 - smoothstep(0.028, 0.028 + tagW * 1.5, abs(tv - tyy))) * step(0.0, tu) * step(tu, 1.8) * step(abs(tv), 0.35) * tagNear;
           vec3 tagC = s13 < 0.6 ? vec3(0.06, 0.06, 0.07) : (s13 < 0.8 ? vec3(0.12, 0.2, 0.55) : vec3(0.55, 0.1, 0.12));
           wall = mix(wall, tagC, tag * step(towerHash(vec2(vSeed * 3.0, xFace ? 1.0 : 2.0)), 0.3) * step(storey, 0.5) * 0.85);
+          // ---- age (weathering.js): every house worn, some very ----
+          float wear = 0.5 + 0.5 * fract(vSeed * 3.71);
+          {
+            vec2 wp = vec2(along + vSeed * 50.0 + (xFace ? 17.0 : 0.0), h);
+            float wpx = max(fwidth(along), fwidth(h));
+            float edge = wallW * 0.5 - abs(along);
+            // metres under the slab above, or under a sill
+            float below = min((1.0 - sy) * floorH, sy * floorH < 0.95 ? 0.95 - sy * floorH : 99.0);
+            if (finish < 0.5) wall = wFade(wall, wear);
+            // paint and render come away (painted storeys down to render then brick, rendered ones to brick),
+            // worst at the corners and low down: crumbling
+            if ((finish < 0.5 || finish > 1.5) && wpx < 0.12) {
+              float peel = wPeel(wp, wear * (finish > 1.5 ? 0.8 : 1.0), edge, h, vSeed * 13.0) * (1.0 - smoothstep(0.05, 0.12, wpx));
+              if (finish > 1.5) peel = min(2.0, peel * 2.0);
+              wall = wUnder(wall, peel, wp, wpx, vSeed * 5.0);
+            } else if (finish > 0.5 && finish < 1.5) {
+              // bare brick: chipped, the odd block broken out to the dark behind
+              float chip = step(0.93 - wear * 0.04, towerHash(floor(vec2(along / 0.39, h / 0.2)) + vSeed * 7.0)) * (1.0 - smoothstep(0.03, 0.08, wpx));
+              wall = mix(wall, vec3(0.2, 0.15, 0.12), chip * 0.8);
+            }
+            wall *= 1.0 - 0.7 * wCrack(wp, wear, wpx, vSeed * 3.0);
+            wall = wGrime(wall, wp, below, h, wear, wpx, vSeed * 7.0);
+            // pichação lettering along some ground floors
+            float tagRow = wTags(vec2(along + wallW * 0.5 - 0.3, h - 1.0 - 0.4 * s31), 0.5, wpx, floor(vSeed * 89.0));
+            wall = mix(wall, tagC, tagRow * step(towerHash(vec2(vSeed * 5.0, xFace ? 3.0 : 4.0)), 0.35) * step(storey, 0.5) * 0.9);
+          }
           if (h < 0.0) wall = vec3(0.42, 0.36, 0.32);
           wall *= mix(0.74, 1.0, smoothstep(0.0, 1.6, h));
 
@@ -214,8 +241,11 @@ const FAVELA_FACADE = /* glsl */ `
             color = mix(color, vec3(0.7, 0.68, 0.64), sill * (1.0 - inWin) * (1.0 - distFade));
             float g = mix(glass, 0.18, distFade);
             color = mix(color, distFade > 0.99 ? vec3(0.07, 0.08, 0.11) : pane, g);
-            // a dirty streak under the sill
+            // a dirty streak under the sill, rust bleeding from the bars
             color *= 1.0 - 0.12 * step(abs(bx), ww * 0.8) * step(by, y0 - 0.1) * step(y0 - 0.9, by) * (1.0 - distFade);
+            float rustRun = step(0.5, bars + step(k, 0.32)) * (1.0 - smoothstep(0.0, 0.5 + 0.6 * wNoise(vec2(bx * 9.0, vSeed)), y0 - 0.1 - by)) * step(by, y0 - 0.1)
+              * smoothstep(0.55, 0.85, wNoise(vec2(bx * 7.0 + vSeed * 3.0, 1.0))) * step(abs(bx), ww);
+            color = mix(color, vec3(0.36, 0.17, 0.08), rustRun * wear * 0.6 * (1.0 - distFade));
             winMask = g * isGlass;
             // a few lights already on at dusk; at night, more than half
             winGlint = winMask * mix(step(0.92, towerHash(id.yx + vSeed * 19.0)), 0.08, distFade) * 0.6;
@@ -239,6 +269,7 @@ function facadeMat(key, facade, house = false) {
     shader.uniforms.uSunDir = { value: SUN_DIR }
     shader.uniforms.uSunColor = { value: SUN_COLOR }
     shader.uniforms.uNight = NIGHT
+    shader.uniforms.uWearTex = { value: wearTexture() }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `#include <common>
         varying vec3 vBoxPos;
@@ -262,7 +293,8 @@ function facadeMat(key, facade, house = false) {
         varying vec3 vBoxNormal;
         varying float vSeed;
         ${house ? 'varying vec2 vHouse;' : ''}
-        float towerHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+        float towerHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        ${WEAR_GLSL}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + facade)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.5, winMask);`)

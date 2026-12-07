@@ -8,7 +8,8 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { part, box, cyl, WHITE, GLOW, tableGeo, chairGeo, propMaterial } from '../propParts.js'
 import { makeInstanced } from '../instancing.js'
-import { POLE, FAVELA_SIGNS } from './favelaLife.js'
+import { POLE, FAVELA_SIGNS, WALL_ADS, WALL_AD_ASPECT } from './favelaLife.js'
+import { WEAR_GLSL } from '../weathering.js'
 
 /** A concrete utility pole: tapered, a cross-arm with insulators, the low rack, a phone box and a coil of spare cable; `lamp` adds a street light reaching over the road (local +z). */
 function poleGeo(lamp) {
@@ -190,6 +191,78 @@ function signMaterial() {
   return mat
 }
 
+// ---- lettering painted on the walls ----------------------------------------------------
+const AD_W = 512, AD_H = AD_W / WALL_AD_ASPECT
+/**
+ * Brush lettering on nothing (alpha), one row per text: bold condensed capitals, each letter a little off its
+ * line and turned, as a sign painter's hand is; an outline under it on some; a short brush stroke under others.
+ */
+function wallAdAtlas() {
+  const canvas = document.createElement('canvas')
+  canvas.width = AD_W
+  canvas.height = AD_H * WALL_ADS.length
+  const ctx = canvas.getContext('2d')
+  ctx.textBaseline = 'middle'
+  WALL_ADS.forEach(([text, ink, outline], row) => {
+    const y = row * AD_H + AD_H / 2
+    let size = AD_H * 0.78
+    const font = (s) => `900 ${s}px Impact, "Arial Narrow", "Arial Black", sans-serif`
+    ctx.font = font(size)
+    const spacing = size * 0.06
+    const width = () => [...text].reduce((w, ch) => w + ctx.measureText(ch).width + spacing, 0)
+    while (width() > AD_W - 24 && size > 12) { size -= 2; ctx.font = font(size) }
+    let x = (AD_W - width()) / 2
+    if (row % 3 === 1) {
+      // a quick brush stroke underlining it
+      ctx.fillStyle = ink
+      ctx.fillRect(x, y + size * 0.42, width() - spacing, Math.max(2, size * 0.07))
+    }
+    ;[...text].forEach((ch, i) => {
+      const jitter = Math.sin(i * 12.9898 + row * 4.1) * 43758.5453
+      const r = jitter - Math.floor(jitter)
+      ctx.save()
+      ctx.translate(x, y + (r - 0.5) * size * 0.08)
+      ctx.rotate((r - 0.5) * 0.08)
+      if (outline) {
+        ctx.lineWidth = Math.max(2, size * 0.12)
+        ctx.strokeStyle = outline
+        ctx.lineJoin = 'round'
+        ctx.strokeText(ch, 0, 0)
+      }
+      ctx.fillStyle = ink
+      ctx.fillText(ch, 0, 0)
+      ctx.restore()
+      x += ctx.measureText(ch).width + spacing
+    })
+  })
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  return texture
+}
+/** The lettering, cut out of its atlas, faded by the sun and flaking off the wall (weathering.js) by its wear. */
+function wallAdMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ map: wallAdAtlas(), roughness: 0.95, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2 })
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSlot;\nattribute float aWear;\nvarying float vWear;\nvarying vec2 vAdP;')
+      .replace('#include <uv_vertex>', /* glsl */ `#include <uv_vertex>
+        vMapUv = vec2(uv.x, (${(WALL_ADS.length - 1).toFixed(1)} - aSlot + mix(0.04, 0.96, uv.y)) / ${WALL_ADS.length.toFixed(1)});
+        vWear = aWear;
+        vAdP = vec2(uv.x * ${WALL_AD_ASPECT.toFixed(1)}, uv.y) * length(instanceMatrix[1].xyz) + instanceMatrix[3].xz * 0.37;`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vWear;\nvarying vec2 vAdP;\n' + WEAR_GLSL)
+      .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
+        diffuseColor.rgb = wFade(diffuseColor.rgb, vWear * 1.2);
+        // flaked off: the wall shows through
+        float flake = wFbm(vAdP * 7.0) + 0.1 * (wNoise(vAdP * 30.0) - 0.5);
+        if (flake > 0.86 - vWear * 0.3) discard;
+        diffuseColor.rgb *= 1.0 - vWear * 0.3 * smoothstep(0.4, 0.8, wFbm(vAdP * 2.0 + 5.0));`)
+  }
+  mat.customProgramCacheKey = () => 'favela-wall-ad'
+  return mat
+}
+
 /** Cables: one line set, dark, fading out past ~200 m so a hillside of them doesn't turn to noise. */
 function wireMesh(wires) {
   const g = new THREE.BufferGeometry()
@@ -218,6 +291,7 @@ export function favelaLifeMeshes(life) {
     makeInstanced(boxGeo, wallMat, life.roofWalls, { cast: true }),
     makeInstanced(awningGeo(), propMaterial(), life.awnings, { cast: false }),
     makeInstanced(new THREE.BoxGeometry(1, 1, 1), signMaterial(), life.signs, { cast: false, attributes: { aSlot: [1, (s) => s.slot] } }),
+    makeInstanced(new THREE.PlaneGeometry(1, 1), wallAdMaterial(), life.wallAds, { cast: false, attributes: { aSlot: [1, (s) => s.slot], aWear: [1, (s) => s.wear] } }),
     wireMesh(life.wires),
   ]
 }
