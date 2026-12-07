@@ -15,7 +15,7 @@ import { BIKE_SCALE } from '../../bike/tuning.js'
 /** Utility poles: height above the ground, and where the lines hang on them. */
 export const POLE = { height: 9, arm: 8.5, armHalf: 0.85, low: 7.1, tel: 5.9, spacing: 26 }
 const FLOOR = 3
-const BAR_PLASTIC = ['#d9312b', '#f2c14e', '#f4f1ea', '#2a6fdb']
+const BAR_PLASTIC = ['#c8141c', '#bd1219', '#d21c22', '#c8141c'] // red bar plastic
 const AWNINGS = ['#1f9d55', '#d9472b', '#f2b632', '#2a6fdb', '#e8e2d0', '#7a3fa0']
 const MOTO = ['#d8d8d8', '#c0302a', '#1d1f22', '#2a5fb0', '#e0b020', '#3a3a3c', '#b8b8b8']
 const CLOTHES = ['#f7f4ec', '#e8553b', '#3b82f6', '#f2c14e', '#1d1f22', '#ff8fab', '#2a9d8f', '#9bc1e8', '#7a4fa0', '#e6e6e6']

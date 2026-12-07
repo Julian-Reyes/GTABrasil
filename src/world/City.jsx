@@ -31,7 +31,7 @@ import { parkMeshes } from './parkMeshes.js'
 import TreeField from './trees/TreeField.jsx'
 import Clouds from './Clouds.jsx'
 import People from '../people/People.jsx'
-import { planStaticPeople } from '../people/peoplePlan.js'
+import { planStaticPeople, planTableware } from '../people/peoplePlan.js'
 import { makePeopleWorld } from '../people/peopleWorld.js'
 import { planSoundscape } from '../audio/soundscape.js'
 import { ambience } from '../audio/ambience.js'
@@ -656,7 +656,7 @@ function JockeyStands() {
 }
 
 export default function City() {
-  const { objects, props, beach, favelaProps, trees, bikes, statics, peopleWorld, interiors } = useMemo(() => {
+  const { objects, props, beach, favelaProps, trees, bikes, statics, tableware, peopleWorld, interiors } = useMemo(() => {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
     const city = buildCity()
@@ -680,12 +680,13 @@ export default function City() {
     const peopleWorld = makePeopleWorld({ tables: [...city.props.tables, ...life.tables], chairs: [...city.props.chairs, ...life.chairs], kiosks: cp.kiosks, parks: squares })
     const statics = planStaticPeople({ chairs: [...city.props.chairs, ...life.chairs], kioskChairs: cp.chairs, benches: greenery.parks.benches,
       beachChairs: cp.beachChairs, towels: cp.towels, nets: cp.nets, tents: cp.tents, waterline: peopleWorld.waterline() })
-    if (import.meta.env.DEV) console.info(`People: ${statics.length} places to sit, lie or stand`)
+    const tableware = planTableware([...city.props.tables, ...life.tables, ...cp.tables], statics)
+    if (import.meta.env.DEV) console.info(`People: ${statics.length} places to sit, lie or stand; ${tableware.length} bottles and glasses on the tables`)
     // the world's sounds: where the sea is, how green it is (audio/)
     const t0 = performance.now()
     ambience.setMap(planSoundscape({ trees: [...greenery.trees, ...city.favelas.life.trees] }))
     if (import.meta.env.DEV) console.info(`Soundscape planned in ${(performance.now() - t0).toFixed(0)} ms`)
-    return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos], statics, peopleWorld, interiors: city.interiors }
+    return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos], statics, tableware, peopleWorld, interiors: city.interiors }
   }, [])
   return (
     <group>
@@ -698,7 +699,7 @@ export default function City() {
       <ParkedBikes bikes={bikes} />
       <TreeField trees={trees} />
       <Clouds />
-      <People statics={statics} world={peopleWorld} />
+      <People statics={statics} tableware={tableware} world={peopleWorld} />
       <Interiors rooms={interiors} />
       <CableCar />
       <HangGliders />

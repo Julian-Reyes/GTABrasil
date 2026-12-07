@@ -327,7 +327,7 @@ export const KIOSK = {
 }
 /** Invented kiosk names, painted on the roof signs. */
 export const KIOSK_NAMES = ['Maresia', 'Onda Azul', 'Coco Gelado', 'Pôr do Sol', 'Sereia', 'Brisa do Mar', 'Canto do Siri', 'Mar Aberto', 'Bossa', 'Cajueiro', 'Ponto 9', 'Água Viva']
-const PLASTIC = [0xf2c200, 0xeeeeee, 0xc62828]
+const PLASTIC = [0xc8141c, 0xbd1219, 0xd21c22] // red bar plastic
 const TREE = [0x3e7a2e, 0x4a8834, 0x35702a, 0x4a8834, 0xa8442a] // almond trees, the odd one turning red
 const PALM_GREEN = [0x3f8a3a, 0x4f9a3e, 0x2f7a36]
 const PALM_TRUNK = [0x8a745a, 0x7d6a52, 0x96806a]

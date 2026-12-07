@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { planStaticPeople, outfit, blockRoute, parkRoute, makeRoute, routeAt, placeRnd, POSE, FLAG, TOP, SHOES } from './peoplePlan.js'
+import { planStaticPeople, planTableware, outfit, blockRoute, parkRoute, makeRoute, routeAt, placeRnd, POSE, FLAG, TOP, SHOES } from './peoplePlan.js'
 import { Crowd, CROWD } from './crowd.js'
 import { mulberry32 } from '../world/terrain.js'
 
@@ -13,9 +13,29 @@ test('the same chair always has the same person, or nobody', () => {
   assert.equal(a.length, 2)
   for (const p of a) {
     assert.equal(p.pose[0], POSE.sit)
-    assert.ok(p.pose[3] === 0 || p.pose[3] === FLAG.bottle)
+    assert.ok(p.pose[3] === 0 || p.pose[3] === FLAG.glass) // a glass, poured from the 600 on the table
     assert.equal(p.y, 1)
     assert.equal(p.ry, chairs[a.indexOf(p)].ry)
+  }
+})
+
+test('a bar table has its 600 in a sleeve while anyone sits at it, and a glass at each place taken', () => {
+  const tables = [{ x: 0, y: 2, z: 0 }, { x: 30, y: 0, z: 0 }]
+  const chairs = []
+  for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2; chairs.push({ x: Math.sin(a) * 0.62, y: 2, z: Math.cos(a) * 0.62, ry: a + Math.PI }) }
+  chairs.push({ x: 30.62, y: 0, z: 0, ry: -Math.PI / 2 })
+  const statics = planStaticPeople({ chairs })
+  const ware = planTableware(tables, statics)
+  assert.deepEqual(ware, planTableware(tables, statics))
+  for (const time of ['day', 'night']) {
+    for (const t of tables) {
+      const near = statics.filter((p) => Math.hypot(p.x - t.x, p.z - t.z) < 0.85 && p[time])
+      const on = ware.filter((w) => Math.hypot(w.x - t.x, w.z - t.z) < 0.4 && w[time])
+      assert.equal(on.filter((w) => w.kind === 'glass').length, near.length, 'a glass for each one sitting there')
+      const bottles = on.filter((w) => w.kind === 'bottle')
+      assert.equal(bottles.length > 0, near.length > 0, 'a bottle only while someone is there')
+      for (const w of on) assert.ok(Math.abs(w.y - (t.y + 0.74)) < 1e-9, 'on the table top')
+    }
   }
 })
 
@@ -25,7 +45,7 @@ test('bars fill up at night, the beach empties', () => {
   const bars = planStaticPeople({ chairs: grid(800) })
   assert.ok(share(bars, 'night') > share(bars, 'day'))
   assert.ok(share(bars, 'day') > 0.35 && share(bars, 'day') < 0.55)
-  assert.ok(bars.filter((p) => p.pose[3] === FLAG.bottle).length / bars.length > 0.7, 'most at a bar have a beer')
+  assert.ok(bars.filter((p) => p.pose[3] === FLAG.glass).length / bars.length > 0.7, 'most at a bar have a beer')
   const beach = planStaticPeople({ beachChairs: grid(400), towels: grid(400).map((t) => ({ ...t, x: t.x + 500 })) })
   assert.ok(share(beach, 'day') > 0.5)
   assert.ok(share(beach, 'night') < 0.05)

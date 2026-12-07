@@ -118,7 +118,8 @@ export function cutBuilding(room) {
 const WOOD = 0x5a3418, DARK_WOOD = 0x3a2010, CHROME = 0xb8bcc0, WHITE = 0xeeeeea, STEEL = 0x8a8e92
 const CRATE = [0xe8b81a, 0xc8281e, 0x2a6a2e]
 const BOTTLE = [0x5a2a08, 0x1e4a1a, 0x6a3a0a]
-const PLASTIC = [0xf2c200, 0xe8e8e2, 0xd8281e]
+const PLASTIC = [0xc8141c, 0xbd1219, 0xd21c22] // red bar plastic
+const SLEEVES = [0xb8bcc0, 0xc8141c, 0x1a1a1a, 0xf0f0ec, 0x1f4fa8] // the insulating sleeves a 600 ml bottle stands in
 const BUNTING = [0xd8281e, 0xf2c200, 0x1f8a4c, 0x1f5fb8, 0xf4f4f0, 0xe86a1a]
 
 /**
@@ -230,11 +231,17 @@ export function roomLayout(room) {
     if (W >= 3.3 && counter.d0 >= 3.6 && tall > 3.7) {
       const tx = W - 0.55, td = 2.05, c = pick(PLASTIC)
       plasticTable(tx, td, c)
-      bottle(tx - 0.1, 0.73, td + 0.05, pick(BOTTLE))
-      glassOf(tx + 0.12, 0.73, td - 0.12)
-      glassOf(tx + 0.15, 0.73, td + 0.16)
-      if (rnd() < 0.7) person(tx, 0, td - 0.55, Math.PI, POSE.sit, 'bar', [0.3, 0.8], { flags: FLAG.bottle })
-      if (rnd() < 0.6) person(tx, 0, td + 0.55, 0, POSE.sit, 'bar', [0.25, 0.7], { flags: FLAG.bottle })
+      // a 600 in its insulating sleeve, a glass at each place
+      const sleeve = pick(SLEEVES)
+      cyl(tx - 0.08, 0.73, td + 0.02, 0.047, 0.2, sleeve)
+      cyl(tx - 0.08, 0.91, td + 0.02, 0.049, 0.02, 0xe8e8e2)
+      cyl(tx - 0.08, 0.93, td + 0.02, 0.026, 0.04, 0x4a2208)
+      cyl(tx - 0.08, 0.97, td + 0.02, 0.014, 0.06, 0x4a2208)
+      cyl(tx - 0.08, 1.03, td + 0.02, 0.016, 0.012, 0xc8a030)
+      glassOf(tx + 0.1, 0.73, td - 0.18)
+      glassOf(tx + 0.12, 0.73, td + 0.18)
+      if (rnd() < 0.7) person(tx, 0, td - 0.55, Math.PI, POSE.sit, 'bar', [0.3, 0.8], { flags: FLAG.glass })
+      if (rnd() < 0.6) person(tx, 0, td + 0.55, 0, POSE.sit, 'bar', [0.25, 0.7], { flags: FLAG.glass })
     }
     // the left wall: the chalkboard of the day, the old team photo, the samba night, a shelf of cachaça over it all
     const mDepth = Math.min(2.6, counter.d0 - 1.6)
