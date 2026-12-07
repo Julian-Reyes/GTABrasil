@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { planSoundscape, seaAt, greenAt, surfLevel, doppler, passLevel, pickVoices } from './soundscape.js'
-import { coastZ, LAGOA } from '../world/terrain.js'
+import { coastZ, lagoaEdge } from '../world/terrain.js'
 
 // a leafy patch inland in Copacabana: forty trees in one cell
 const leafy = Array.from({ length: 40 }, (_, i) => ({ x: 600 + (i % 8) * 2, z: -700 + Math.floor(i / 8) * 2 }))
@@ -17,7 +17,8 @@ test('the sea is close on the beach, toward the south, and far inland', () => {
 })
 
 test('the lagoon is calm: no surf on its shore', () => {
-  const shore = seaAt(map, LAGOA.x, LAGOA.z - LAGOA.b - 15)
+  const north = lagoaEdge(-Math.PI / 2, 15)
+  const shore = seaAt(map, north.x, north.z)
   assert.ok(shore.d > 300, `${shore.d.toFixed(0)} m from the open sea`)
 })
 

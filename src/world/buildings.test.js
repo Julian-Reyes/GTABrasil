@@ -46,9 +46,11 @@ test('buildings stay off the street and sidewalk, and never overlap', () => {
 
 test('every block is lined wall to wall along its north and south sides', () => {
   const byBlock = new Map()
+  const fringe = new Set(grid.filter((b) => b.edge === 'fringe').map((b) => `${blockOf(b)}:${b.nz}`))
   for (const b of grid) {
-    if (b.nz === 0) continue
+    if (b.nz === 0 || b.edge === 'spill') continue
     const key = `${blockOf(b)}:${b.nz}`
+    if (fringe.has(key)) continue // the city's last row at a hill's foot has gaps
     byBlock.set(key, (byBlock.get(key) || 0) + b.sx)
   }
   for (const [key, length] of byBlock) {

@@ -24,6 +24,7 @@ export function stepCargo(state, sample, spec, { par = Infinity } = {}) {
     if (spec.lean) damage('Hard lean', Math.max(0, Math.abs(sample.lean) - spec.lean.above) * spec.lean.per * dt)
   }
   if (spec.landing && sample.landing > 0) damage('Hard landing', Math.max(0, sample.landing - spec.landing.above) * spec.landing.per)
+  if (spec.crash && sample.crash > 0) damage('Crash', sample.crash * spec.crash)
   if (spec.pothole && sample.pothole > 0) damage('Pothole', sample.pothole * spec.pothole.per)
   if (spec.scrape) damage('Wall scrape', sample.scrape * Math.abs(sample.speed) * spec.scrape.per * dt)
   if (spec.melt) damage('Melting', (state.elapsed > par ? spec.melt.lateRate : spec.melt.rate) * dt)

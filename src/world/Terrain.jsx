@@ -11,6 +11,7 @@ import { toCoast } from './coastFrame.js'
 import { terrainColor } from './terrainColor.js'
 import { favelaWorld } from './favelas/favelaWorld.js'
 import { HOLE } from '../interiors/hole.js'
+import { JARDIM_GROUND_GLSL } from './jardim.js'
 
 
 // Ground detail is drawn in the fragment shader on top of the vertex colours:
@@ -320,6 +321,22 @@ const GROUND_FRAG = /* glsl */ `
     diffuseColor.rgb = mix(diffuseColor.rgb, jc, cityMask * smoothstep(-12.0, -9.0, jd));
   }
 
+  // Jardim Botânico (jardim.js): saibro paths (the garden's reddish gravel) through
+  // mown lawns, a granite edge round the lake, and a pavement round the wall
+  vec2 jp = jardimLocal(vXZ);
+  float jw = jardimDist(jp);
+  if (jw < 6.0) {
+    float jpd = jPath(jp), jl = jLake(jp);
+    vec3 lawn = GRASS * 1.08 * (0.82 + 0.3 * vnoise(vXZ * 0.3)) * (0.95 + 0.07 * step(0.5, fract(jp.x / 3.0)));
+    vec3 saibro = vec3(0.56, 0.40, 0.28) * (0.9 + 0.12 * vnoise(vXZ * 2.5)) * (0.96 + 0.08 * hash12(floor(vXZ * 9.0)));
+    vec3 jc = mix(saibro, lawn, smoothstep(-px * 0.5, px * 0.5, jpd));
+    // a little darker under the lawn's edge, where the gravel is kicked
+    jc *= 1.0 - 0.12 * band(jpd, -0.4, 0.0, px);
+    jc = mix(jc, vec3(0.52, 0.5, 0.46), 1.0 - smoothstep(0.6 - px, 0.6 + px, abs(jl - 0.3)));
+    jc = mix(jc, pavement(vXZ.x, 8.0 + mod(vXZ.y, 64.0), 3.0, px), smoothstep(-px, px, jw));
+    diffuseColor.rgb = mix(diffuseColor.rgb, jc, 1.0 - smoothstep(5.0, 6.0, jw));
+  }
+
   // Lagoa perimeter, by distance from the waterline: stone edge, park with a
   // reddish cycle path, the ring avenue, then a pavement where the city starts
   float ld = vLake.x;
@@ -330,7 +347,7 @@ const GROUND_FRAG = /* glsl */ `
     lg = mix(lg, vec3(0.42, 0.22, 0.15), 1.0 - smoothstep(1.5 - px, 1.5 + px, abs(ld - 10.5)));
     float avenue = smoothstep(28.0 - px, 28.0 + px, ld) * (1.0 - smoothstep(38.0 - px, 38.0 + px, ld));
     vec2 lc = vXZ - vec2(${LAGOA.x.toFixed(1)}, ${LAGOA.z.toFixed(1)});
-    float lap = atan(lc.y, lc.x) * 360.0; // roughly metres around the lake
+    float lap = atan(lc.y, lc.x) * ${LAGOA.rMean.toFixed(1)}; // roughly metres around the lake
     float ldash = (1.0 - smoothstep(0.18, 0.18 + px, abs(ld - 33.0))) * step(0.5, fract(lap / 7.0)) * fine;
     lg = mix(lg, mix(ASPHALT, YELLOW, ldash), avenue);
     lg = mix(lg, PAVING, smoothstep(38.0 - px, 38.0 + px, ld));
@@ -433,7 +450,7 @@ export default function Terrain() {
           .replace('#include <common>', '#include <common>\nattribute vec2 aGround;\nattribute vec2 aLake;\nattribute vec2 aCoast;\nvarying vec2 vGround;\nvarying vec2 vLake;\nvarying vec2 vCoast;\nvarying vec2 vXZ;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;\nvLake = aLake;\nvCoast = aCoast;\nvXZ = position.xz;')
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform vec4 uRoomFloor;\nuniform vec4 uRoomTurn;\n' + GROUND_FUNCS)
+          .replace('#include <common>', '#include <common>\nuniform vec4 uRoomFloor;\nuniform vec4 uRoomTurn;\n' + GROUND_FUNCS + JARDIM_GROUND_GLSL)
           .replace('#include <color_fragment>', '#include <color_fragment>\n' + GROUND_FRAG)
       }
       material.customProgramCacheKey = () => (cut ? `terrain-${cut}` : 'terrain')

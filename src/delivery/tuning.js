@@ -1,11 +1,12 @@
-// Delivery balance. Keep these numbers separate from the bike's handling.
+// Delivery balance. Keep these numbers separate from the bike's handling. `crash`: what coming off the bike
+// (bike/crash.js) takes off the cargo's condition, times how hard (0.55..1).
 export const CARGO = {
-  fragile: { landing: { above: 1.5, per: 0.10 }, brake: { above: 7, per: 0.006 }, scrape: { per: 0.03 }, pothole: { per: 0.035 }, par: 1 },
-  drinks: { lateral: { above: 3.5, per: 0.025 }, brake: { above: 6, per: 0.010 }, landing: { above: 1, per: 0.06 }, scrape: { per: 0.02 }, pothole: { per: 0.045 }, par: 1 },
-  pizza: { lean: { above: 0.30, per: 0.50 }, landing: { above: 2, per: 0.05 }, scrape: { per: 0.02 }, pothole: { per: 0.03 }, par: 1 },
-  frozen: { melt: { rate: 0.0008, lateRate: 0.0075 }, landing: { above: 2.5, per: 0.03 }, pothole: { per: 0.015 }, par: 0.9 },
-  parcel: { scrape: { per: 0.01 }, pothole: { per: 0.008 }, par: 0.75 },
-  groceries: { landing: { above: 2, per: 0.06 }, scrape: { per: 0.015 }, pothole: { per: 0.04 }, par: 1.1 },
+  fragile: { crash: 0.7, landing: { above: 1.5, per: 0.10 }, brake: { above: 7, per: 0.006 }, scrape: { per: 0.03 }, pothole: { per: 0.035 }, par: 1 },
+  drinks: { crash: 0.6, lateral: { above: 3.5, per: 0.025 }, brake: { above: 6, per: 0.010 }, landing: { above: 1, per: 0.06 }, scrape: { per: 0.02 }, pothole: { per: 0.045 }, par: 1 },
+  pizza: { crash: 0.55, lean: { above: 0.30, per: 0.50 }, landing: { above: 2, per: 0.05 }, scrape: { per: 0.02 }, pothole: { per: 0.03 }, par: 1 },
+  frozen: { crash: 0.3, melt: { rate: 0.0008, lateRate: 0.0075 }, landing: { above: 2.5, per: 0.03 }, pothole: { per: 0.015 }, par: 0.9 },
+  parcel: { crash: 0.15, scrape: { per: 0.01 }, pothole: { per: 0.008 }, par: 0.75 },
+  groceries: { crash: 0.55, landing: { above: 2, per: 0.06 }, scrape: { per: 0.015 }, pothole: { per: 0.04 }, par: 1.1 },
 }
 export const RING_RADIUS = 3
 // Pickups at the shops you can walk into (interiors/) are collected at the counter: a smaller ring, on foot, and

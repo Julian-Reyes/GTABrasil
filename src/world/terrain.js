@@ -46,17 +46,119 @@ export function coastZ(x) {
   return z
 }
 
-// Lagoa Rodrigo de Freitas (ellipse metric, <1 inside)
-export const LAGOA = { x: -450, z: -780, a: 430, b: 300 }
-export const lagoaE = (x, z) => ((x - LAGOA.x) / LAGOA.a) ** 2 + ((z - LAGOA.z) / LAGOA.b) ** 2
+// Lagoa Rodrigo de Freitas, traced from the real lagoon and squeezed like the
+// rest: the long straight western shore of the rowing course (Av. Borges de
+// Medeiros, the Jockey Club behind it), the south-west corner where the Jardim
+// de Alah canal leaves for the sea between Ipanema and Leblon, the south shore
+// behind Ipanema, the east shore bulging round under Cantagalo (Av. Epitácio
+// Pessoa), and the rounded top toward Humaitá in the north-east. Its radius
+// about a centre at every angle is a short Fourier series fitted to that
+// outline, so the shoreline is smooth and the shaders (LAGOA_GLSL) draw the
+// very same shape as JS. lagoaE() is 1 on the outline and grows as
+// (distance / radius)², as the ellipse metric it replaced did.
+const LAGOA_OUTLINE = [
+  [-865, -545], [-770, -488], [-600, -470], [-440, -466], [-300, -498], [-185, -575], [-95, -680], [-62, -800],
+  [-82, -925], [-150, -1040], [-255, -1128], [-380, -1150], [-500, -1102], [-640, -1032], [-760, -945], [-822, -820], [-850, -680],
+]
+const LAGOA_HARMONICS = 8
+export const LAGOA = (() => {
+  const cx = -460, cz = -810, N = 720
+  // the outline's radius along each ray from the centre (it is star-shaped about it)
+  const r = new Float64Array(N)
+  for (let i = 0; i < N; i++) {
+    const t = (i / N) * Math.PI * 2, dx = Math.cos(t), dz = Math.sin(t)
+    for (let k = 0; k < LAGOA_OUTLINE.length; k++) {
+      const [ax, az] = LAGOA_OUTLINE[k], [bx, bz] = LAGOA_OUTLINE[(k + 1) % LAGOA_OUTLINE.length]
+      const ex = bx - ax, ez = bz - az, ox = ax - cx, oz = az - cz
+      const den = dx * ez - dz * ex
+      if (Math.abs(den) < 1e-9) continue
+      const along = (ox * ez - oz * ex) / den, s = (ox * dz - oz * dx) / den
+      if (along > 0 && s >= 0 && s <= 1) { r[i] = along; break }
+    }
+  }
+  const a = [0], b = [0]
+  for (let i = 0; i < N; i++) a[0] += r[i] / N
+  for (let k = 1; k <= LAGOA_HARMONICS; k++) {
+    let sa = 0, sb = 0
+    for (let i = 0; i < N; i++) { const t = (i / N) * Math.PI * 2; sa += r[i] * Math.cos(k * t); sb += r[i] * Math.sin(k * t) }
+    a.push((2 * sa) / N); b.push((2 * sb) / N)
+  }
+  let rMax = 0
+  for (let i = 0; i < N; i++) rMax = Math.max(rMax, r[i])
+  return { x: cx, z: cz, a, b, rMean: a[0], rMax }
+})()
+/** The lagoon's radius (to where lagoaE is 1) at angle t = atan2(z - LAGOA.z, x - LAGOA.x). */
+export function lagoaR(t) {
+  let r = LAGOA.a[0]
+  for (let k = 1; k <= LAGOA_HARMONICS; k++) r += LAGOA.a[k] * Math.cos(k * t) + LAGOA.b[k] * Math.sin(k * t)
+  return r
+}
+function lagoaDR(t) {
+  let dr = 0
+  for (let k = 1; k <= LAGOA_HARMONICS; k++) dr += k * (LAGOA.b[k] * Math.cos(k * t) - LAGOA.a[k] * Math.sin(k * t))
+  return dr
+}
+export const lagoaE = (x, z) => {
+  const dx = x - LAGOA.x, dz = z - LAGOA.z
+  const r = lagoaR(Math.atan2(dz, dx))
+  return (dx * dx + dz * dz) / (r * r)
+}
 const LAGOA_SHELF = 1.8 // height of the flat ground around the lagoon
 const LAGOA_SHORE = 1.016 // sqrt(lagoaE) at the waterline
-// Approximate metres outward from the lagoon's waterline (negative = in the water).
+/** A point `out` metres beyond the waterline (negative: in the water) straight out from the centre at angle t. */
+export function lagoaEdge(t, out = 0) {
+  const r = lagoaR(t) * LAGOA_SHORE + out
+  return { x: LAGOA.x + Math.cos(t) * r, z: LAGOA.z + Math.sin(t) * r }
+}
+// Approximate metres outward from the lagoon's waterline (negative = in the water): the radial distance, turned
+// to the shore's normal by its slope against the ray.
 export function lagoaShoreDist(x, z) {
-  const ux = (x - LAGOA.x) / LAGOA.a, uz = (z - LAGOA.z) / LAGOA.b
-  const s = Math.hypot(ux, uz)
-  if (s < 1e-4) return -LAGOA.b
-  return ((s - LAGOA_SHORE) * s) / Math.hypot(ux / LAGOA.a, uz / LAGOA.b)
+  const dx = x - LAGOA.x, dz = z - LAGOA.z
+  const d = Math.hypot(dx, dz)
+  if (d < 1e-3) return -LAGOA.rMean
+  const t = Math.atan2(dz, dx), r = lagoaR(t), dr = lagoaDR(t)
+  return (d - r * LAGOA_SHORE) / Math.sqrt(1 + (dr / r) ** 2)
+}
+/** The same shape for the shaders: lagoaE(vec2 xz), and lagoaR(float angle). */
+export const LAGOA_GLSL = /* glsl */ `
+  float lagoaR(float t) {
+    return ${LAGOA.a[0].toFixed(3)}${LAGOA.a.slice(1).map((v, i) => ` + ${v.toFixed(3)} * cos(${i + 1}.0 * t) + ${LAGOA.b[i + 1].toFixed(3)} * sin(${i + 1}.0 * t)`).join('')};
+  }
+  float lagoaE(vec2 p) {
+    vec2 q = p - vec2(${LAGOA.x.toFixed(1)}, ${LAGOA.z.toFixed(1)});
+    float r = lagoaR(atan(q.y, q.x));
+    return dot(q, q) / (r * r);
+  }
+`.replace(/\+ -/g, '- ')
+
+// Jardim Botânico: the botanical garden at the foot of the hills north-west of
+// the lagoon, behind the Jockey Club, its gate on Rua Jardim Botânico facing the
+// lagoon. A rounded rectangle in its own frame: u along the avenue of imperial
+// palms from the gate (u = -hu) back toward the hills, v across it (+ north).
+// Its ground is levelled into a gentle rise toward the hills (heightAt), the
+// city keeps out of it (buildings.js), and jardim.js plans what is in it.
+const JARDIM_TURN = Math.atan2(-0.287, -0.958) // the palm avenue's direction, from the gate inland (west-north-west)
+export const JARDIM = { x: -1100, z: -1110, hu: 230, hv: 130, corner: 30, low: 12.5, rise: 1.2,
+  du: [Math.cos(JARDIM_TURN), Math.sin(JARDIM_TURN)], dv: [-Math.sin(JARDIM_TURN), Math.cos(JARDIM_TURN)] }
+export function jardimLocal(x, z) {
+  const dx = x - JARDIM.x, dz = z - JARDIM.z
+  return { u: dx * JARDIM.du[0] + dz * JARDIM.du[1], v: dx * JARDIM.dv[0] + dz * JARDIM.dv[1] }
+}
+export function jardimToWorld(u, v) {
+  return { x: JARDIM.x + u * JARDIM.du[0] + v * JARDIM.dv[0], z: JARDIM.z + u * JARDIM.du[1] + v * JARDIM.dv[1] }
+}
+/** Metres outside the garden's wall (negative inside). */
+export function jardimDist(x, z) {
+  const { u, v } = jardimLocal(x, z)
+  const c = JARDIM.corner
+  const qx = Math.abs(u) - (JARDIM.hu - c), qz = Math.abs(v) - (JARDIM.hv - c)
+  return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - c
+}
+/** The garden's levelled ground: rising gently from the gate side and the south toward the hills. */
+export function jardimFloor(x, z) {
+  const { u, v } = jardimLocal(x, z)
+  const k = Math.max(0, Math.min(1, 0.5 + 0.25 * (u / JARDIM.hu) + 0.25 * (v / JARDIM.hv)))
+  return JARDIM.low + JARDIM.rise * k
 }
 
 // Jockey Club racetrack, on the flat ground west of the lagoon (ellipse, <1 inside)
@@ -142,7 +244,14 @@ export function heightAt(x, z) {
   }
   // offset so gaussian tails fall below sea level and never flatten the ocean
   const m = mountains(x, z) * lagoaMask - 3
-  return Math.max(base, m)
+  const h = Math.max(base, m)
+  // the botanical garden, levelled, easing back into the hills round it
+  const jd = jardimDist(x, z)
+  if (jd < 70) {
+    const k = 1 - sstep(0, 70, jd)
+    return h * (1 - k) + jardimFloor(x, z) * k
+  }
+  return h
 }
 
 export function slopeAt(x, z) {
@@ -212,7 +321,9 @@ export const LANDMARKS = [
   { name: 'Arpoador', x: -130, z: -40, r: 150 },
   { name: 'Ipanema', x: -500, z: -60, r: 450 },
   { name: 'Leblon', x: -1300, z: -60, r: 330 },
-  { name: 'Lagoa Rodrigo de Freitas', x: -450, z: -780, r: 450 },
+  { name: 'Lagoa Rodrigo de Freitas', x: -460, z: -810, r: 450 },
+  { name: 'Jardim Botânico', x: -1100, z: -1110, r: 240 },
+  { name: 'Jockey Club', x: -1150, z: -800, r: 190 },
   { name: 'Morro Dois Irmãos', x: -1800, z: -230, r: 230 },
   { name: 'Vidigal', x: -1960, z: 10, r: 230 },
   { name: 'Vidigal', x: -1580, z: -150, r: 140 },
