@@ -60,7 +60,7 @@ function bake() {
     ctx.setTransform(1 / BAKE.mpp, 0, 0, 1 / BAKE.mpp, -BAKE.x0 / BAKE.mpp, -BAKE.z0 / BAKE.mpp)
     ctx.lineCap = ctx.lineJoin = 'round'
     for (const r of [...fw.plan.roads].sort((a, b) => a.rank - b.rank)) {
-      ctx.strokeStyle = r.kind === 'avenue' ? 'rgb(150,148,144)' : 'rgb(206,198,184)'
+      ctx.strokeStyle = r.kind === 'avenue' || r.kind === 'edge' ? 'rgb(150,148,144)' : 'rgb(206,198,184)'
       ctx.lineWidth = Math.max(r.half * 2, 1.6 * BAKE.mpp)
       ctx.beginPath()
       r.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z)))

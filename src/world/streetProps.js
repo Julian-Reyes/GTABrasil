@@ -62,7 +62,7 @@ class Occupancy {
   }
 }
 
-export function planStreetProps(plan, details, streets = null) {
+export function planStreetProps(plan, details, streets = null, edgeArms = null) {
   const rnd = mulberry32(9001)
   const out = { tables: [], chairs: [], crates: [], fruit: [], boards: [], motos: [], bins: [], kiosks: [], cars: [], lights: [], trees: [], solids: [] }
   const taken = new Occupancy()
@@ -76,7 +76,7 @@ export function planStreetProps(plan, details, streets = null) {
   }
   // traffic lights and street signs first: everything else keeps clear of their posts
   if (streets) {
-    const signs = planStreetSigns(streets, taken)
+    const signs = planStreetSigns(streets, taken, edgeArms)
     for (const k of ['signPoles', 'lightPoles', 'arms', 'heads', 'signs', 'plates', 'plaques']) out[k] = signs[k]
     out.solids.push(...signs.solids)
     out.streets = streets // the plaques are named from it

@@ -1,0 +1,66 @@
+// The landmarks you can go up (landmarks.js): their static meshes, and the cabins and the train, moved every
+// frame from `vehicles` (rides.js), which a ride drives and which otherwise runs on its own.
+import { useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import { game } from '../../game.js'
+import { landmarks, cabinPose, trackAt, TRAIN } from './landmarks.js'
+import { landmarkMeshes } from './landmarkMeshes.js'
+import { vehicles, ambient } from './rides.js'
+
+export default function Landmarks() {
+  const lm = landmarks()
+  const built = useMemo(() => {
+    const m = landmarkMeshes(lm)
+    const flat = m.flat(), glass = m.glass()
+    const cabins = []
+    for (let k = 0; k < 2; k++) for (const lane of [-1, 1]) {
+      const g = new THREE.Group()
+      const body = new THREE.Mesh(m.cabin[0], flat), pane = new THREE.Mesh(m.cabin[1], glass)
+      body.castShadow = true
+      g.add(body, pane)
+      cabins.push({ group: g, span: k, lane })
+    }
+    const cars = []
+    for (let i = 0; i < TRAIN.cars; i++) {
+      const g = new THREE.Group()
+      g.rotation.order = 'YXZ'
+      const body = new THREE.Mesh(m.car[0], flat), pane = new THREE.Mesh(m.car[1], glass)
+      body.castShadow = true
+      g.add(body, pane)
+      cars.push(g)
+    }
+    return { statics: m.statics, cabins, cars }
+  }, [lm])
+  const tmp = useRef({ a: {}, b: {}, c: {} }).current
+
+  useFrame((state, dt) => {
+    ambient(Math.min(dt, 0.1), lm, game.pos)
+    const t = state.clock.elapsedTime
+    for (const c of built.cabins) {
+      const span = lm.bondinho.spans[c.span]
+      const u = vehicles.cabins[c.span].u
+      cabinPose(span, c.lane, c.lane === lm.bondinho.lane ? u : 1 - u, tmp.c)
+      c.group.position.set(tmp.c.x, tmp.c.y, tmp.c.z)
+      c.group.rotation.set(0, tmp.c.heading, Math.sin(t * 0.9 + c.span * 2 + c.lane) * 0.012)
+    }
+    // the train: each car between its two bogies on the track, pitched with it
+    const s = vehicles.train.s
+    built.cars.forEach((g, i) => {
+      const mid = s - TRAIN.car / 2 - i * (TRAIN.car + TRAIN.gap)
+      trackAt(lm.trem, mid - TRAIN.car * 0.33, tmp.a)
+      trackAt(lm.trem, mid + TRAIN.car * 0.33, tmp.b)
+      const dx = tmp.b.x - tmp.a.x, dy = tmp.b.y - tmp.a.y, dz = tmp.b.z - tmp.a.z
+      g.position.set((tmp.a.x + tmp.b.x) / 2, (tmp.a.y + tmp.b.y) / 2 + 0.55, (tmp.a.z + tmp.b.z) / 2)
+      g.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0)
+    })
+  })
+
+  return (
+    <group>
+      {built.statics.map((o, i) => <primitive key={i} object={o} />)}
+      {built.cabins.map((c, i) => <primitive key={`c${i}`} object={c.group} />)}
+      {built.cars.map((g, i) => <primitive key={`t${i}`} object={g} />)}
+    </group>
+  )
+}

@@ -210,7 +210,7 @@ function patchGeometry(p, ground) {
 export function planGuardWalls(roads, ground) {
   const walls = []
   for (const r of roads) {
-    if (r.kind !== 'avenue') continue
+    if (r.kind !== 'avenue' && r.kind !== 'edge') continue
     for (let k = 2; k < r.pts.length - 2; k += 2) {
       const a = r.pts[k - 1], b = r.pts[k + 1], p = r.pts[k]
       const tx = b.x - a.x, tz = b.z - a.z, tl = Math.hypot(tx, tz)
@@ -244,7 +244,7 @@ export function favelaMeshes(world) {
     // the squares at the top of the main roads (and Niemeyer's) are asphalt, the dead ends' turning pads concrete
     const pads = plan.pads.filter((p) => (kind === 'main' ? p.r >= 8 : kind === 'lane' && p.r < 8))
     const geo = roadGeometry(roads, pads, ground)
-    const mat = roadMaterial(PAVING_OF[spec.surface], spec.rank, kind === 'avenue')
+    const mat = roadMaterial(PAVING_OF[spec.surface], spec.rank, kind === 'avenue' || kind === 'edge')
     for (const g of [geo.strip, geo.pads]) {
       if (!g.index.count) continue
       const m = new THREE.Mesh(g, mat)

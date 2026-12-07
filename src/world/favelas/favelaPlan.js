@@ -27,6 +27,7 @@ export const KINDS = {
   steep: { half: 3, grade: 0.24, surface: 0, rank: 2 }, // a steeper, more direct way up from the city
   ladeira: { half: 2.2, grade: 0.22, surface: 2, rank: 1 }, // climbing streets
   lane: { half: 1.8, grade: 0.2, surface: 1, rank: 0 }, // terrace lanes along the contours
+  edge: { half: 3.6, grade: 0.13, surface: 0, rank: 2 }, // the roads round the city's edge (edgeRoads.js)
 }
 /** Turning pads at dead ends, and the squares at the top of each main road. */
 export const PAD = 5
@@ -124,7 +125,7 @@ export function project(road, x, z) {
   return { d: best, y }
 }
 
-class Network {
+export class Network {
   constructor(field) {
     this.field = field
     this.roads = []
@@ -146,12 +147,13 @@ class Network {
    * and/or end to the roads given (`from` / `to`: { road, i } or a fixed
    * { y } height). Returns the road, or null if it can't be ridden.
    */
-  add(kind, name, path, { from = null, to = null, area, check = true, maxCut = 7 }) {
+  add(kind, name, path, { from = null, to = null, area, check = true, maxCut = 7, pinEnds = false }) {
+    this.failed = null
     const spec = KINDS[kind]
     const field = this.field
     const ground = (x, z) => field.sample(x, z)
     let pts = resample(smoothPath(path, 3), 2)
-    if (pts.length < 3) return null
+    if (pts.length < 3) { this.failed = 'short'; return null }
     // a road ends exactly on the road it joins
     if (to?.p) pts[pts.length - 1] = { x: to.p.x, z: to.p.z }
     if (from?.p) pts[0] = { x: from.p.x, z: from.p.z }
@@ -162,21 +164,26 @@ class Network {
     let a = 0, b = pts.length - 1
     if (from?.road) while (a < b && project(from.road, pts[a].x, pts[a].z).d < from.road.half + 0.5) { ys[a] = project(from.road, pts[a].x, pts[a].z).y; a++ }
     if (to?.road) while (b > a && project(to.road, pts[b].x, pts[b].z).d < to.road.half + 0.5) { ys[b] = project(to.road, pts[b].x, pts[b].z).y; b-- }
-    if (b - a < 3) return null
+    if (b - a < 3) { this.failed = 'short'; return null }
     const inner = pts.slice(a, b + 1)
     const startY = from?.road ? project(from.road, inner[0].x, inner[0].z).y : from ? from.p?.y ?? from.y : undefined
     const endY = to?.road ? project(to.road, inner.at(-1).x, inner.at(-1).z).y : to ? to.p?.y ?? to.y : undefined
     const level = { start: from?.road ? 2 : from?.level ?? 0, end: to?.road ? 2 : to?.level ?? 0 }
     fitProfile(inner, ground, spec.grade * 0.97, startY, endY, level).forEach((y, k) => { ys[a + k] = y })
     // up from a city kerb the first metres lie on the terrain mesh, not the favela's own ground: never under it
-    if (from?.p && !from.road) {
-      const cum = lengths(pts)
-      for (let i = 0; i < pts.length && cum[i] < 30; i++) ys[i] = Math.max(ys[i], ground(pts[i].x, pts[i].z) + 0.03)
+    // (and likewise down to one at the far end)
+    if ((from?.p && !from.road) || (to?.p && !to.road)) {
+      const cum = lengths(pts), L = cum.at(-1)
+      for (let i = 0; i < pts.length; i++) {
+        if ((from?.p && !from.road && cum[i] < 30) || (to?.p && !to.road && L - cum[i] < 30)) ys[i] = Math.max(ys[i], ground(pts[i].x, pts[i].z) + 0.03)
+      }
       // only ever raised, both ways, so it keeps to its grade
       const g = spec.grade * 0.97
       for (let i = 1; i < pts.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] - g * (cum[i] - cum[i - 1]))
       for (let i = pts.length - 2; i >= 0; i--) ys[i] = Math.max(ys[i], ys[i + 1] - g * (cum[i + 1] - cum[i]))
     }
+    // a road that must meet the city's streets at their own height
+    if (pinEnds && ((from?.p && !from.road && Math.abs(ys[0] - from.p.y) > 0.25) || (to?.p && !to.road && Math.abs(ys.at(-1) - to.p.y) > 0.25))) { this.failed = 'pin'; return null }
     // wherever its edge lies over the road it leaves or joins, it lies at that road's height (else one shows
     // through the other), and eases back to its own grade either side
     const hosts = [from?.road, to?.road].filter(Boolean)
@@ -193,8 +200,9 @@ class Network {
       }
     }
     if (check) {
-      if (steepest(pts, ys) > spec.grade * 1.1 || tightestRadius(pts) < 4.5) return null
-      for (let i = a; i <= b; i++) if (Math.abs(ys[i] - ground(pts[i].x, pts[i].z)) > maxCut) return null
+      if (steepest(pts, ys) > spec.grade * 1.1) { this.failed = 'grade'; return null }
+      if (tightestRadius(pts) < 4.5) { this.failed = 'bend'; return null }
+      for (let i = a; i <= b; i++) if (Math.abs(ys[i] - ground(pts[i].x, pts[i].z)) > maxCut) { this.failed = 'cut'; return null }
       // and nowhere else over another road (a bridge, or a road through a wall)
       const cum = lengths(pts)
       for (let i = a; i <= b; i++) {

@@ -64,6 +64,9 @@ export class ChaseCamera {
     this.eyeRotation = new THREE.Quaternion()
     this.eyeScale = new THREE.Vector3()
     this.lookTarget = new THREE.Vector3()
+    /** Something tall to look up at (the Christ, from its terrace): { x, y, z, w }, w 0–1 how much; eased. */
+    this.gaze = null
+    this.gazeT = 0
   }
 
   /** Put the camera's lens back to this view's settings (the title screen changes them). */
@@ -163,10 +166,21 @@ export class ChaseCamera {
     if (cameraY < top + GROUND_CLEARANCE) cameraY = Math.min(top + GROUND_CLEARANCE, cameraY + 3 + GROUND_CLEARANCE)
 
     camera.position.set(cameraX, cameraY, cameraZ)
-    camera.lookAt(
-      pose.x + Math.sin(pose.heading) * lookAhead * flip,
-      this.y + focusHeight - 0.1,
-      pose.z + Math.cos(pose.heading) * lookAhead * flip,
-    )
+    let lx = pose.x + Math.sin(pose.heading) * lookAhead * flip, ly = this.y + focusHeight - 0.1, lz = pose.z + Math.cos(pose.heading) * lookAhead * flip
+    // tilted up toward something tall the courier is facing, the camera dropping a little to look up at it
+    const w = this.gaze && !back ? this.gaze.w : 0
+    this.gazeT += (w - this.gazeT) * dampFactor(2.5, dt)
+    if (this.gazeT > 0.001) {
+      const g = this.gaze ?? this.lastGaze, k = this.gazeT
+      this.lastGaze = g
+      camera.position.y -= k * Math.min(1.2, cameraY - top - GROUND_CLEARANCE)
+      // aim along the line to it, at the same distance as the usual aim, so only the angle swings
+      const dx = g.x - camera.position.x, dy = g.y - camera.position.y, dz = g.z - camera.position.z
+      const dl = Math.hypot(dx, dy, dz) || 1, d0 = Math.hypot(lx - camera.position.x, ly - camera.position.y, lz - camera.position.z)
+      lx += (camera.position.x + (dx / dl) * d0 - lx) * k
+      ly += (camera.position.y + (dy / dl) * d0 - ly) * k
+      lz += (camera.position.z + (dz / dl) * d0 - lz) * k
+    }
+    camera.lookAt(lx, ly, lz)
   }
 }

@@ -1,10 +1,10 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { SUN_DIR, SUN_COLOR, NIGHT, onTimeChange } from './env.js'
+import { SUN_DIR, SUN_COLOR, NIGHT } from './env.js'
 import { addSolid, resetSolids, groundAt, solidTopAt } from './collide.js'
 import { makeInstanced } from './instancing.js'
-import { planCity, planDetails, BUILD_HALF, districtAt } from './buildings.js'
+import { planCity, planDetails, BUILD_HALF, districtAt, blockSites } from './buildings.js'
 import { buildingMeshes } from './buildingMeshes.js'
 import { WEAR_GLSL, wearTexture } from './weathering.js'
 import { planStreetProps } from './streetProps.js'
@@ -22,7 +22,9 @@ import { setInteriorRooms } from '../interiors/interiorsWorld.js'
 import { buildTrafficNet } from '../traffic/trafficNet.js'
 import { Traffic } from '../traffic/traffic.js'
 import { setTraffic } from '../traffic/trafficWorld.js'
-import { buildFavelaWorld } from './favelas/favelaWorld.js'
+import { buildFavelaWorld, favelaWorld } from './favelas/favelaWorld.js'
+import { landmarks, summitTrees, nearLandmark } from './landmarks/landmarks.js'
+import Landmarks from './landmarks/Landmarks.jsx'
 import { favelaMeshes, planGuardWalls } from './favelas/favelaMeshes.js'
 import { favelaLifeMeshes, favelaStreamed } from './favelas/favelaLifeMeshes.js'
 import { coastMeshes, coastStreamed } from './coastMeshes.js'
@@ -43,6 +45,7 @@ import Interiors from '../interiors/Interiors.jsx'
 import {
   heightAt, coastZ, lagoaShoreDist, fbm, mulberry32, FAVELAS,
   CITY, cityCols, cityTop, cityFoot, cityPlaza, JOCKEY, LAGOA,
+  landmarkGround,
 } from './terrain.js'
 
 const rand = mulberry32(42)
@@ -334,14 +337,17 @@ function buildCity() {
   const details = planDetails(plan.buildings)
   for (const s of details.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry || 0, s.top, 'fence') // lobby fences and planters
   const streets = planStreets(cityTop, cityPlaza)
-  const props = planStreetProps(plan, details, streets)
-  for (const s of props.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // kiosks, parked bikes and cars, crates, street trees and lights
   // the seafront: its kerbs open where the streets reach it, so it needs them first
   const coast = planCoast(streets)
-  for (const s of coast.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // its signal posts too
-  // the favelas with streets (Vidigal, with Avenida Niemeyer, and Cantagalo): their roads, ground and houses
-  const favelas = buildFavelaWorld(cityTop, streets)
+  // the favelas with streets (Vidigal, with Avenida Niemeyer, and Cantagalo): their roads, ground and houses; and the
+  // roads round the city's edge, which the street signs at the junctions they leave from need to know of
+  const favelas = buildFavelaWorld(cityTop, streets, { why: blockSites().why, buildings: plan.buildings })
   if (import.meta.env.DEV) window.__favelas = favelas
+  const props = planStreetProps(plan, details, streets, favelas.edgeArms)
+  for (const s of props.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // kiosks, parked bikes and cars, crates, street trees and lights
+  for (const s of coast.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // its signal posts too
+  // the landmarks you can go up: the stations' floors and walls, the terraces, their railings (landmarks/)
+  for (const r of landmarks().rides) for (const s of r.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, s.kind === 'wall' ? 'building' : 'prop')
   // the shops you can walk into (interiors/): their pickups are collected at the counter
   const interiors = planInteriors(details.storefronts, plan.buildings, (x, z) => groundAt(x, z))
   if (import.meta.env.DEV) console.info(`Interiors: ${interiors.length} shops to walk into`)
@@ -397,9 +403,14 @@ function buildTrees(coast, props) {
   const jardim = planJardim()
   for (const s of jardim.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, s.kind)
   // the belt of trees at the foot of the hills round the city (cityEdge.js), clear of the houses there
-  const clear = (x, z) => [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([dx, dz]) => solidTopAt(x + dx, z + dz) > groundAt(x + dx, z + dz) + 0.3)
+  const fg = favelaWorld().ground
+  const clear = (x, z) => fg.clearance(x, z) < 3 || nearLandmark(x, z) || [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([dx, dz]) => solidTopAt(x + dx, z + dz) > groundAt(x + dx, z + dz) + 0.3)
   const fringe = fringeTrees(clear)
   for (const t of fringe) addSolid(t.x, t.z, 0.6, 0.6, 0, t.y + 3, 'tree')
+  // and a few on Sugarloaf's summit
+  const summit = summitTrees()
+  for (const t of summit) addSolid(t.x, t.z, 0.6, 0.6, 0, t.y + 3, 'tree')
+  fringe.push(...summit)
   trees.push(...parks.trees, ...jardim.trees, ...fringe, ...coast.props.trees, ...(props.trees || []))
   return { meshes: [...parkMeshes(parks), ...jardimMeshes(jardim)], trees, parkLamps: parks.lamps, parks, jardim }
 }
@@ -430,6 +441,7 @@ function buildFavelas(favelas) {
         if (edge > 0.93 || fr() < 0.06) continue
         const h = heightAt(x, z)
         if (h < f.hMin || h > f.hMax) continue
+        if (landmarkGround(x, z)) continue // the landmarks' grounds (Praia Vermelha, Cosme Velho, the summit)
         const e = 4
         const sx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e)
         const sz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e)
@@ -518,36 +530,6 @@ function buildBoats() {
   return [makeInstanced(boxGeo, flatMat(), hulls), makeInstanced(sailGeo, flatMat(), sails)]
 }
 
-function CableCar() {
-  const car1 = useRef(), car2 = useRef()
-  const pts = useMemo(() => {
-    const p = (x, z, o) => new THREE.Vector3(x, heightAt(x, z) + o, z)
-    return [p(1600, -250, 12), p(1790, -150, 8), p(2050, -72, 10)]
-  }, [])
-  const line = useMemo(() => {
-    const g = new THREE.BufferGeometry().setFromPoints(pts)
-    return new THREE.Line(g, new THREE.LineBasicMaterial({ color: '#222' }))
-  }, [pts])
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime
-    const k1 = 0.5 + 0.5 * Math.sin(t * 0.12)
-    const k2 = 0.5 + 0.5 * Math.sin(t * 0.1 + 2)
-    car1.current.position.lerpVectors(pts[0], pts[1], k1).y -= 3
-    car2.current.position.lerpVectors(pts[1], pts[2], k2).y -= 3
-  })
-  return (
-    <group>
-      <primitive object={line} />
-      {[car1, car2].map((r, i) => (
-        <mesh key={i} ref={r}>
-          <boxGeometry args={[5, 4, 7]} />
-          <meshStandardMaterial color="#e84a2a" flatShading />
-        </mesh>
-      ))}
-    </group>
-  )
-}
-
 function HangGliders() {
   const ref = useRef()
   const gliders = useMemo(
@@ -571,56 +553,6 @@ function HangGliders() {
           <meshStandardMaterial color={g.c} flatShading />
         </mesh>
       ))}
-    </group>
-  )
-}
-
-function CristoRedentor() {
-  // Christ the Redeemer on the Corcovado summit: a few flat-shaded primitives,
-  // arms spread north-south, facing east toward Pão de Açúcar. Drawn at about
-  // twice true size so it reads from across the city; the top is ~55 m above the
-  // summit, and the Corcovado ring in game.js (88 m up, radius 20) clears it.
-  const y = heightAt(340, -1480)
-  // floodlit at night, glowing white over the city
-  const statue = useMemo(() => {
-    const m = new THREE.MeshStandardMaterial({ color: '#f1ede2', emissive: '#ffd9a8', emissiveIntensity: 0.3, flatShading: true })
-    onTimeChange((t) => {
-      m.emissive.set(t === 'night' ? '#e8eeff' : '#ffd9a8')
-      m.emissiveIntensity = t === 'night' ? 1.25 : 0.3
-    })
-    return m
-  }, [])
-  return (
-    <group position={[340, y, -1480]} rotation={[0, Math.PI / 2, 0]}>
-      {/* lookout platform, sunk into the peak so its rim never floats */}
-      <mesh position={[0, -1, 0]} castShadow>
-        <cylinderGeometry args={[7, 9, 14, 8]} />
-        <meshStandardMaterial color="#ddd6c8" flatShading />
-      </mesh>
-      {/* pedestal + figure, scaled up from the platform top (y = 6) */}
-      <group position={[0, 6, 0]} scale={1.9}>
-      <group position={[0, -6, 0]}>
-      <mesh position={[0, 9, 0]} castShadow>
-        <cylinderGeometry args={[2.6, 3.4, 6, 6]} />
-        <meshStandardMaterial color="#cfc8ba" flatShading />
-      </mesh>
-        {/* robe */}
-        <mesh position={[0, 20.5, 0]} castShadow>
-          <cylinderGeometry args={[1.5, 2.7, 17, 6]} />
-          <primitive object={statue} attach="material" />
-        </mesh>
-        {/* outstretched arms */}
-        <mesh position={[0, 26.4, 0]} castShadow>
-          <boxGeometry args={[21, 1.5, 1.6]} />
-          <primitive object={statue} attach="material" />
-        </mesh>
-        {/* head */}
-        <mesh position={[0, 30.4, 0.1]} castShadow>
-          <icosahedronGeometry args={[1.35, 0]} />
-          <primitive object={statue} attach="material" />
-        </mesh>
-      </group>
-      </group>
     </group>
   )
 }
@@ -712,9 +644,8 @@ export default function City() {
       <Clouds />
       <People statics={statics} tableware={tableware} world={peopleWorld} />
       <Interiors rooms={interiors} />
-      <CableCar />
+      <Landmarks />
       <HangGliders />
-      <CristoRedentor />
       <JockeyStands />
     </group>
   )

@@ -24,7 +24,7 @@ import { currentTraffic } from '../traffic/trafficWorld.js'
 import { Flame, CARGO_LABEL, clockText, distanceText, percent, Trophy, AchievementList, Reaction } from './deliveryText.jsx'
 import Phone, { APPS } from './Phone.jsx'
 import RadioDisplay from './RadioDisplay.jsx'
-import MapView, { drawRooms } from './MapView.jsx'
+import MapView, { drawRooms, drawRides } from './MapView.jsx'
 import { radio } from '../radio/radio.js'
 import { levelOf, xpToNext, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
 
@@ -56,7 +56,8 @@ function Minimap() {
       ctx.fillStyle = '#2e6f7a'
       ctx.fillRect(0, 0, MM, MM)
       ctx.drawImage(bg, cx - span / 2, cz - span / 2, span, span, 0, 0, MM, MM)
-      // the shops you can walk into, as dots in their kind's colour
+      // the cable car and the rack railway, their stations; the shops you can walk into, as dots in their kind's colour
+      drawRides(ctx, (x) => MM / 2 + (x - game.pos.x) * MM / VIEW, (z) => MM / 2 + (z - game.pos.z) * MM / VIEW, MM / VIEW, MM, MM)
       drawRooms(ctx, (x) => MM / 2 + (x - game.pos.x) * MM / VIEW, (z) => MM / 2 + (z - game.pos.z) * MM / VIEW, MM / VIEW, MM, MM, 0)
       // the traffic, as small dark dots
       const traffic = currentTraffic()
@@ -625,6 +626,13 @@ export default function HUD({ quality, level, onQuality }) {
           {walkIn && !(g.onFoot && g.nearBike) && g.messageT <= 0 && <div className={g.onFoot ? 'foot-prompt walk-in' : 'foot-prompt walk-in over-gauges'}>
             {!g.onFoot && (touch ? 'Tap Get off · ' : <><kbd>F</kbd></>)}{walkIn}</div>}
           {g.onFoot && g.nearBike && g.messageT <= 0 && <div className="foot-prompt">{touch ? 'Tap Ride to get on' : <><kbd>F</kbd> Get on</>}</div>}
+          {g.onFoot && g.board && !g.nearBike && !g.riding && g.messageT <= 0 && <div className="foot-prompt board">
+            {touch ? 'Tap Ride' : <kbd>F</kbd>} Take the {g.board.ride.short} to {g.board.end.to}</div>}
+          {g.riding && <div className="ride-film">
+            <div className="ride-bar top" /><div className="ride-bar bottom" />
+            <div className="ride-title"><b>{g.riding.name}</b><span>to {g.riding.to}</span></div>
+            <button className="ride-skip" onClick={() => { g.rideSkip = true }}>{touch ? 'Skip' : <><kbd>Enter</kbd> Skip</>}</button>
+          </div>}
           {!g.onFoot && <div className="gauges">
             <div className="g"><label>Speed</label><b>{Math.round(Math.abs(g.speed) * 3.6)}</b><i>km/h</i></div>
             <div className="g"><label>Gear</label><b>{g.speed < -0.05 ? 'R' : g.gear}</b></div>
