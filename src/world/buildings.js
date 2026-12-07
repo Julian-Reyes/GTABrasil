@@ -19,7 +19,7 @@
 //  - Botafogo / Humaitá and Gávea / Jardim Botânico: towers mixed with older
 //    two-storey shops and tile-roofed houses.
 //  - Next to the favelas: unfinished brick and concrete, blue water tanks.
-import { heightAt, coastZ, favelaAt, lagoaE, jockeyE, jardimDist, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
+import { heightAt, coastZ, favelaAt, lagoaE, lagoaShoreDist, jockeyE, jardimDist, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
 import { onSeafront, toCoast, spanAt, coastPoint, coastAxes, SPANS, N } from './coast.js'
 import { SIDEWALK, BUILD_HALF, blockEdges, roadHalfNS } from './streetGrid.js'
 
@@ -172,6 +172,95 @@ const between = (rnd, [a, b]) => a + Math.floor(rnd() * (b - a + 1))
 /** Metres inland from the shoreline a block's middle must be to be a square: past the avenue and the first two rows of blocks. */
 const SQUARE_INLAND = 220
 
+/** Why a block of the city grid isn't built on (blockSites().why). */
+export const WHY = { built: 0, sea: 1, park: 2, favela: 3, hill: 4, seafront: 5 }
+let SITES = null
+/**
+ * Which blocks of the city grid are built on: { kind: Uint8Array (1 built), why: Uint8Array (WHY) }, worked out once
+ * from the terrain alone, so the ground's colours (terrainColor.js, before City plans anything) can follow the city.
+ * Each block is taken where the ground is low and gentle enough, clear of the beach, the lagoon's park, the
+ * Jockey Club, the botanical garden and the favelas. Then, so the city reads as one place and not a grid with
+ * holes: a hole a block wide in the middle of the city is built on where the ground is only a little steeper or
+ * higher (as Rio builds), and a lone block, or one that only touches the rest at a corner, out on the hillside is
+ * left to the forest.
+ */
+export function blockSites() {
+  if (SITES) return SITES
+  const n = cityCols * cityRows
+  const kind = new Uint8Array(n), why = new Uint8Array(n), soft = new Uint8Array(n)
+  for (let r = 0; r < cityRows; r++) {
+    for (let c = 0; c < cityCols; c++) {
+      const i = r * cityCols + c
+      const x = CITY.x0 + (c + 0.5) * CITY.cell
+      const z = CITY.z0 + (r + 0.5) * CITY.cell
+      const d = coastZ(x) - z
+      why[i] = d < 88 ? WHY.sea
+        : lagoaShoreDist(x, z) < 62 || jockeyE(x, z) < 1.5 || jardimDist(x, z) < 40 ? WHY.park
+        : favelaAt(x, z, 40) ? WHY.favela : WHY.built
+      if (why[i] !== WHY.built) continue
+      const h = heightAt(x, z), slope = slopeAt(x, z)
+      if (h < 0.5) { why[i] = WHY.sea; continue }
+      if (onSeafrontBlock(x, z, blockEdges(c, r))) { why[i] = WHY.seafront; continue } // the beach and avenue come first
+      if (h > 16 || slope > 0.12) {
+        why[i] = WHY.hill
+        soft[i] = h <= 24 && slope <= 0.2 ? 1 : 0
+        continue
+      }
+      kind[i] = 1
+    }
+  }
+  const at = (c, r) => (c >= 0 && r >= 0 && c < cityCols && r < cityRows ? kind[r * cityCols + c] : 0)
+  const n4 = (c, r) => at(c - 1, r) + at(c + 1, r) + at(c, r - 1) + at(c, r + 1)
+  const n8 = (c, r) => n4(c, r) + at(c - 1, r - 1) + at(c + 1, r - 1) + at(c - 1, r + 1) + at(c + 1, r + 1)
+  // fill the holes
+  for (let pass = 0; pass < 2; pass++) {
+    const add = []
+    for (let r = 0; r < cityRows; r++) {
+      for (let c = 0; c < cityCols; c++) {
+        const i = r * cityCols + c
+        if (kind[i] || !soft[i]) continue
+        const across = (at(c - 1, r) && at(c + 1, r)) || (at(c, r - 1) && at(c, r + 1))
+        if (n4(c, r) >= 3 || (across && n8(c, r) >= 5)) add.push(i)
+      }
+    }
+    for (const i of add) { kind[i] = 1; why[i] = WHY.built }
+  }
+  // and prune the strays
+  for (let pass = 0; pass < 2; pass++) {
+    const drop = []
+    for (let r = 0; r < cityRows; r++) {
+      for (let c = 0; c < cityCols; c++) {
+        const i = r * cityCols + c
+        if (!kind[i]) continue
+        const k = n4(c, r)
+        if ((k === 0 || (k === 1 && n8(c, r) <= 2)) && hillBeside(c, r) && !byTheSea(c, r)) drop.push(i)
+      }
+    }
+    for (const i of drop) { kind[i] = 0; why[i] = WHY.hill }
+  }
+  // (the odd block between the beach and the rocks, at Arpoador or Posto 6, stays)
+  function byTheSea(c, r) {
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        const cc = c + dc, rr = r + dr
+        if (cc < 0 || rr < 0 || cc >= cityCols || rr >= cityRows) continue
+        const w = why[rr * cityCols + cc]
+        if (w === WHY.sea || w === WHY.seafront) return true
+      }
+    }
+    return false
+  }
+  function hillBeside(c, r) {
+    for (const [dc, dr] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const cc = c + dc, rr = r + dr
+      if (cc >= 0 && rr >= 0 && cc < cityCols && rr < cityRows && why[rr * cityCols + cc] === WHY.hill) return true
+    }
+    return false
+  }
+  SITES = { kind, why }
+  return SITES
+}
+
 /**
  * Plan every building in the city. Deterministic: block (r, c) always draws
  * from the same random stream, so the city is identical on every load.
@@ -183,28 +272,23 @@ export function planCity() {
   const buildings = []
   const blocks = []
   const plazas = []
+  const { kind: built, why } = blockSites()
   const taken = new Set()
   // first which blocks are built on and which are leafy squares; then the buildings
   const sites = new Map()
   for (let r = 0; r < cityRows; r++) {
     for (let c = 0; c < cityCols; c++) {
+      const i = r * cityCols + c
+      if (!built[i]) continue
       const x = CITY.x0 + (c + 0.5) * CITY.cell
       const z = CITY.z0 + (r + 0.5) * CITY.cell
       const d = coastZ(x) - z
-      if (d < 88) continue
-      if (lagoaE(x, z) < 1.45) continue
-      if (jockeyE(x, z) < 1.5) continue
-      if (jardimDist(x, z) < 40) continue // the botanical garden
-      if (favelaAt(x, z, 40)) continue
-      const h = heightAt(x, z)
-      if (h < 0.5 || h > 16) continue
-      if (slopeAt(x, z) > 0.12) continue
       const edges = blockEdges(c, r)
-      if (onSeafrontBlock(x, z, edges)) continue // the beach and avenue come first
       const rnd = mulberry32(r * 7919 + c * 104729 + 17) // one stream per block
-      const i = r * cityCols + c
+      // which sides face the hills (a row there is the city's fringe: lower, houses, the odd empty lot)
+      const hill = (cc, rr) => cc >= 0 && rr >= 0 && cc < cityCols && rr < cityRows && why[rr * cityCols + cc] === WHY.hill
       taken.add(i)
-      sites.set(i, { x, z, d, edges, rnd, square: rnd() < 0.12 })
+      sites.set(i, { x, z, d, edges, rnd, square: rnd() < 0.12, hill: { n: hill(c, r - 1), s: hill(c, r + 1), w: hill(c - 1, r), e: hill(c + 1, r) } })
     }
   }
   // The blocks behind the beach are all buildings, as in Rio: a square that
@@ -220,13 +304,13 @@ export function planCity() {
       }
     }
   }
-  for (const [i, { x, z, d, edges, rnd, square }] of sites) {
+  for (const [i, { x, z, d, edges, rnd, square, hill }] of sites) {
     if (square) {
       plazas.push(i)
       continue
     }
     const start = buildings.length
-    planBlock(buildings, rnd, x, z, edges, d < 175)
+    planBlock(buildings, rnd, x, z, edges, d < 175, hill)
     let top = 0
     for (let k = start; k < buildings.length; k++) top = Math.max(top, buildings[k].floorY + buildings[k].height)
     blocks.push({ i, top })
@@ -242,6 +326,7 @@ export function planCity() {
       forecourts.push(i)
     }
   }
+  planSpill(buildings, built, why, plazas)
   const kind = new Uint8Array(cityCols * cityRows) // 1 built, 2 square, 3 forecourt
   for (const { i } of blocks) kind[i] = 1
   for (const i of plazas) kind[i] = 2
@@ -459,7 +544,49 @@ function onSeafrontBlock(cx, cz, { w, e, n, s }) {
 }
 
 /** Line block (cx, cz) with buildings out to its building lines `edges` ({ w, e, n, s }, metres from its middle). */
-function planBlock(out, rnd, cx, cz, edges, beachfront) {
+/**
+ * Where the city meets the hills it doesn't stop at a grid line: across the last street, on hillside still
+ * gentle enough, a broken row of houses and small shops faces back at the city, set into the slope, with gaps
+ * where the forest comes down to the sidewalk (as in Gávea, Jardim Botânico, Humaitá). Each such block has its
+ * own stream, so nothing else moves.
+ */
+const SPILL = { mix: { house: 0.55, raw: 0.15, shop: 0.3 }, floors: [2, 4], spread: 1, shops: 0.4, marquise: 0, balcony: 0.2, glass: 0, ac: 0.15, tile: 0.3, penthouse: 0, fence: 0.3, tall: 0,
+  height: 30, slope: 0.3, gap: 0.35 }
+function planSpill(out, built, why, plazas) {
+  const squares = new Set(plazas)
+  const city = (c, r) => c >= 0 && r >= 0 && c < cityCols && r < cityRows && built[r * cityCols + c] && !squares.has(r * cityCols + c)
+  for (let r = 0; r < cityRows; r++) {
+    for (let c = 0; c < cityCols; c++) {
+      if (why[r * cityCols + c] !== WHY.hill) continue
+      const sides = { n: city(c, r - 1), s: city(c, r + 1), w: city(c - 1, r), e: city(c + 1, r) }
+      if (!sides.n && !sides.s && !sides.w && !sides.e) continue
+      const cx = CITY.x0 + (c + 0.5) * CITY.cell, cz = CITY.z0 + (r + 0.5) * CITY.cell
+      if (heightAt(cx, cz) > SPILL.height || slopeAt(cx, cz) > SPILL.slope) continue
+      const rnd = mulberry32(r * 7919 + c * 104729 + 9001)
+      const { w, e, n, s } = blockEdges(c, r)
+      const block = { prof: SPILL, blockFloors: 3, seafront: false, spill: true }
+      // a stretch of each side facing the city, never the whole of it
+      const part = (len) => {
+        const take = len * (0.45 + rnd() * 0.55)
+        return [rnd() * (len - take), take]
+      }
+      const depth = [7, 10]
+      if (sides.s) { const [o, l] = part(w + e); row(out, rnd, block, cx - w + o, cz + s, 1, 0, l, 0, 1, depth, false) }
+      if (sides.n) { const [o, l] = part(w + e); row(out, rnd, block, cx - w + o, cz - n, 1, 0, l, 0, -1, depth, false) }
+      // the east and west rows keep clear of the corners the others may take
+      const sl = n + s - 22
+      if (sl > 6) {
+        if (sides.w) { const [o, l] = part(sl); row(out, rnd, block, cx - w, cz - n + 11 + o, 0, 1, l, -1, 0, depth, false) }
+        if (sides.e) { const [o, l] = part(sl); row(out, rnd, block, cx + e, cz - n + 11 + o, 0, 1, l, 1, 0, depth, false) }
+      }
+    }
+  }
+}
+
+/** The city's last row at the foot of a hill: lower, more houses and small shops, the odd lot left empty. */
+const FRINGE = { mix: { house: 0.4, shop: 0.3, apartment: 0.3 }, gap: 0.2, floors: 0.5 }
+
+function planBlock(out, rnd, cx, cz, edges, beachfront, hill = {}) {
   const district = districtAt(cx, cz)
   const prof = DISTRICTS[district]
   const seafront = beachfront && (district === 'copacabana' || district === 'ipanema' || district === 'leblon')
@@ -477,13 +604,15 @@ function planBlock(out, rnd, cx, cz, edges, beachfront) {
     dN = n
     sideL = 0
   }
+  const fringe = { prof: { ...prof, mix: FRINGE.mix }, blockFloors: Math.max(3, Math.round(blockFloors * FRINGE.floors)), seafront: false, fringe: true }
+  const by = (side, b) => (hill[side] ? fringe : b)
   // south row (faces the sea side), north row; both own their corners
-  row(out, rnd, { ...block, seafront }, cx - w, cz + s, 1, 0, across, 0, 1, [dS, dS], true)
-  row(out, rnd, block, cx - w, cz - n, 1, 0, across, 0, -1, [dN, dN], true)
+  row(out, rnd, by('s', { ...block, seafront }), cx - w, cz + s, 1, 0, across, 0, 1, [dS, dS], true)
+  row(out, rnd, by('n', block), cx - w, cz - n, 1, 0, across, 0, -1, [dN, dN], true)
   if (sideL > 0) {
     const most = Math.min(across / 2, 11)
-    row(out, rnd, block, cx - w, cz - n + dN, 0, 1, sideL, -1, 0, [7, most], false)
-    row(out, rnd, block, cx + e, cz - n + dN, 0, 1, sideL, 1, 0, [7, most], false)
+    row(out, rnd, by('w', block), cx - w, cz - n + dN, 0, 1, sideL, -1, 0, [7, most], false)
+    row(out, rnd, by('e', block), cx + e, cz - n + dN, 0, 1, sideL, 1, 0, [7, most], false)
   }
 }
 
@@ -509,8 +638,11 @@ function row(out, rnd, block, x0, z0, ax, az, length, nx, nz, depthRange, corner
     const sz = ax ? depth : width
 
     let mask = faceBit(nx, nz)
-    if (corners && s < 0.01) mask |= faceBit(-ax, -az)
-    if (corners && s + width > length - 0.01) mask |= faceBit(ax, az)
+    const first = s < 0.01, last = s + width > length - 0.01
+    if (corners && first) mask |= faceBit(-ax, -az)
+    if (corners && last) mask |= faceBit(ax, az)
+    if (block.fringe && !first && !last && rnd() < FRINGE.gap) { s += width; continue } // an empty lot
+    if (block.spill && rnd() < SPILL.gap) { s += width; continue } // the forest down to the sidewalk
 
     let lowest = Infinity
     for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) lowest = Math.min(lowest, heightAt(bx + ox * sx / 2, bz + oz * sz / 2))
@@ -520,6 +652,8 @@ function row(out, rnd, block, x0, z0, ax, az, length, nx, nz, depthRange, corner
       x: bx, z: bz, sx, sz, nx, nz, mask,
       floorY, baseY: Math.min(lowest, floorY) - 0.6,
     }))
+    if (block.fringe) out[out.length - 1].edge = 'fringe' // the city's last row at a hill's foot
+    else if (block.spill) out[out.length - 1].edge = 'spill' // over the last street, on the hillside
     s += width
   }
 }

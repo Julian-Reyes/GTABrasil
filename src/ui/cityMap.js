@@ -1,8 +1,9 @@
-import { coastZ, favelaAt } from '../world/terrain.js'
+import { coastZ, favelaAt, lagoaShoreDist } from '../world/terrain.js'
 import { terrainAt, allSolids } from '../world/collide.js'
 import { favelaWorld } from '../world/favelas/favelaWorld.js'
 import { coastKindAt } from '../world/coast.js'
 import { jardimGround } from '../world/jardim.js'
+import { cityEdge } from '../world/cityEdge.js'
 
 // A street map of the whole ridable area (terrain, sea, beach and seafront,
 // favelas, every building, the favelas' streets), baked once into a canvas at
@@ -28,13 +29,18 @@ function bake() {
       const z = BAKE.z0 + (j + 0.5) * BAKE.mpp
       const y = terrainAt(x, z)
       const coast = Math.abs(coastZ(x) - z) < 130 ? coastKindAt(x, z) : ''
-      let r, g, b, jg
+      let r, g, b, jg, ld
       if (coast && y > -0.2) [r, g, b] = COAST_COLORS[coast]
       else if (y < 0) { const k = Math.min(1, -y / 30); r = 40 - 20 * k; g = 150 - 60 * k; b = 170 - 30 * k }
       else if (coastZ(x) - z < 60.5 && y < 5) { r = 236; g = 214; b = 162 }
       else if (favelaAt(x, z, 0, y)) { r = 176; g = 120; b = 88 }
       else if ((jg = jardimGround(x, z)) !== 'outside') [r, g, b] = JARDIM_COLORS[jg] // the botanical garden
-      else if (y < 22) { r = 196; g = 190; b = 178 } // streets: everything not built on
+      else if (y < 22 && (ld = lagoaShoreDist(x, z)) > 28 && ld < 38) { r = 150; g = 148; b = 144 } // the lagoon's ring avenue
+      else if (y < 22) {
+        // streets (everything not built on), giving way past the city's edge to green as on the ground
+        const k = Math.max(0, Math.min(1, (cityEdge(x, z) - 7) / 5))
+        r = 196 - 96 * k; g = 190 - 40 * k; b = 178 - 98 * k
+      }
       else { const k = Math.min(1, y / 800); r = 60 + 120 * k; g = 105 + 90 * k; b = 55 + 110 * k }
       const o = (j * w + i) * 4
       img.data[o] = r; img.data[o + 1] = g; img.data[o + 2] = b; img.data[o + 3] = 235
