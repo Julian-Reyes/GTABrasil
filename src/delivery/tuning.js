@@ -8,6 +8,10 @@ export const CARGO = {
   groceries: { landing: { above: 2, per: 0.06 }, scrape: { per: 0.015 }, pothole: { per: 0.04 }, par: 1.1 },
 }
 export const RING_RADIUS = 3
+// Pickups at the shops you can walk into (interiors/) are collected at the counter: a smaller ring, on foot, and
+// the par allows for the walk back out to the bike.
+export const INSIDE_RADIUS = 1.1
+export const WALK_OUT = 10
 export const STOP_SPEED = 1.5
 export const HOLD_TIME = 1.2
 export const OFFER_REFRESH = 45

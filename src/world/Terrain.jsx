@@ -10,6 +10,7 @@ import { PARK, parkType } from './parks.js'
 import { toCoast } from './coastFrame.js'
 import { terrainColor } from './terrainColor.js'
 import { favelaWorld } from './favelas/favelaWorld.js'
+import { HOLE } from '../interiors/hole.js'
 
 
 // Ground detail is drawn in the fragment shader on top of the vertex colours:
@@ -121,6 +122,13 @@ const GROUND_FUNCS = /* glsl */ `
 `
 
 const GROUND_FRAG = /* glsl */ `
+  // a shop's room you can walk into (interiors/): its floor is there, not the ground
+  #if defined(COAST_CUT) || defined(ROOM_CUT)
+  {
+    vec2 rd = vXZ - uRoomFloor.xy;
+    if (abs(rd.x * uRoomTurn.x - rd.y * uRoomTurn.y) < uRoomFloor.z && abs(rd.x * uRoomTurn.y + rd.y * uRoomTurn.x) < uRoomFloor.w) discard;
+  }
+  #endif
   // the seafront's own meshes cover this
   #ifdef COAST_CUT
   if (vCoast.y > ${f(N.sea + 0.5)} && vCoast.y < ${f(N.end - 0.02)} && (${SPANS.map((sp) => `(vCoast.x > ${f(sp.t0)} && vCoast.x < ${f(sp.t1)})`).join(' || ')})) discard;
@@ -410,8 +418,11 @@ export default function Terrain() {
     const junctionMap = tex(cityCols + 1, cityRows + 1)
     const make = (cut) => {
       const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 })
-      if (cut) material.defines = { COAST_CUT: '' }
+      if (cut === 'coast') material.defines = { COAST_CUT: '' }
+      if (cut === 'room') material.defines = { ROOM_CUT: '' }
       material.onBeforeCompile = (shader) => {
+        shader.uniforms.uRoomFloor = HOLE.floor
+        shader.uniforms.uRoomTurn = HOLE.floorTurn
         shader.uniforms.uCityMap = { value: cityMap }
         shader.uniforms.uStreets = { value: streetMap }
         shader.uniforms.uJunctions = { value: junctionMap }
@@ -422,13 +433,13 @@ export default function Terrain() {
           .replace('#include <common>', '#include <common>\nattribute vec2 aGround;\nattribute vec2 aLake;\nattribute vec2 aCoast;\nvarying vec2 vGround;\nvarying vec2 vLake;\nvarying vec2 vCoast;\nvarying vec2 vXZ;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;\nvLake = aLake;\nvCoast = aCoast;\nvXZ = position.xz;')
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\n' + GROUND_FUNCS)
+          .replace('#include <common>', '#include <common>\nuniform vec4 uRoomFloor;\nuniform vec4 uRoomTurn;\n' + GROUND_FUNCS)
           .replace('#include <color_fragment>', '#include <color_fragment>\n' + GROUND_FRAG)
       }
-      material.customProgramCacheKey = () => (cut ? 'terrain-cut' : 'terrain')
+      material.customProgramCacheKey = () => (cut ? `terrain-${cut}` : 'terrain')
       return material
     }
-    const material = [make(false), make(true)]
+    const material = [make(null), make('coast'), make('room')]
     return { material, cityMap, streetMap, junctionMap }
   }, [])
 
@@ -454,6 +465,42 @@ export default function Terrain() {
       geometry.clearGroups()
       let start = 0
       groups.forEach((tris, m) => { geometry.addGroup(start, tris.length, m); start += tris.length })
+    }
+    // a shop's room you can walk into: the plain triangles under its floor move to the end of the plain group, into
+    // a third group whose material cuts the ground away inside the room (the rest keep their early depth test)
+    if (!geometry.userData.baseIndex) {
+      geometry.userData.baseIndex = geometry.index.array.slice()
+      geometry.userData.plain = geometry.groups[0].count
+    }
+    HOLE.cutTerrain = (box) => {
+      const base = geometry.userData.baseIndex, P = geometry.userData.plain
+      const index = geometry.index.array
+      index.set(base)
+      let end = P
+      if (box) {
+        HOLE.floor.value.set(box.x, box.z, box.hx, box.hz)
+        HOLE.floorTurn.value.set(box.c, box.s, 0, 0)
+        const r = Math.hypot(box.hx, box.hz)
+        const pos = geometry.attributes.position.array
+        for (let k = 0; k < end; k += 3) {
+          let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+          for (let j = 0; j < 3; j++) {
+            const v = index[k + j] * 3
+            x0 = Math.min(x0, pos[v]); x1 = Math.max(x1, pos[v]); z0 = Math.min(z0, pos[v + 2]); z1 = Math.max(z1, pos[v + 2])
+          }
+          if (x1 < box.x - r || x0 > box.x + r || z1 < box.z - r || z0 > box.z + r) continue
+          // swap this one to the end of the plain group, and look at what came in its place
+          end -= 3
+          for (let j = 0; j < 3; j++) { const t = index[k + j]; index[k + j] = index[end + j]; index[end + j] = t }
+          k -= 3
+        }
+      } else HOLE.floor.value.set(0, 0, 0, 0)
+      const [, coast] = geometry.groups
+      geometry.clearGroups()
+      geometry.addGroup(0, end, 0)
+      geometry.addGroup(P, coast.count, 1)
+      geometry.addGroup(end, P - end, 2)
+      geometry.index.needsUpdate = true
     }
     const data = cityMap.image.data
     for (let i = 0; i < cityCols * cityRows; i++) {

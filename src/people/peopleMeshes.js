@@ -193,7 +193,11 @@ const PERSON_COLOR = /* glsl */ `
   }
 `
 
-export function personMaterial(clock) {
+/**
+ * The people's material. `indoor`: lit by a shop's strip lights (interiors/), the same by day and night, the
+ * tops of things brightest, instead of by the sun or moon.
+ */
+export function personMaterial(clock, indoor = false) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock
@@ -202,8 +206,13 @@ export function personMaterial(clock) {
       // color_vertex comes before begin_vertex: pose and colour there, then use the posed point
       .replace('#include <color_vertex>', PERSON_POSE + PERSON_COLOR)
       .replace('#include <begin_vertex>', 'vec3 transformed = personPos;')
+    if (indoor) {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+        `outgoingLight = diffuseColor.rgb * vec3(1.0, 0.97, 0.92) * (0.72 + 0.28 * normal.y + 0.06 * normal.x);
+        #include <opaque_fragment>`)
+    }
   }
-  mat.customProgramCacheKey = () => 'person'
+  mat.customProgramCacheKey = () => (indoor ? 'person-indoor' : 'person')
   return mat
 }
 

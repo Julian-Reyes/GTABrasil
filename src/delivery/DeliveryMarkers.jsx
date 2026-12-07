@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { game } from '../game.js'
 import { groundAt } from '../world/collide.js'
-import { currentTarget } from './delivery.js'
+import { currentTarget, stopPoint } from './delivery.js'
 import { HOLD_TIME } from './tuning.js'
 
 // Three shadow-free draws: the stop ring, its hold fill, and a fading beam.
@@ -43,8 +43,11 @@ export default function DeliveryMarkers() {
     group.current.visible = !!target && game.shift.phase !== 'result'
     if (!group.current.visible) return
     const color = target.kind === 'pickup' ? PICKUP : DROPOFF
-    const y = groundAt(target.stop.x, target.stop.z) + 0.05
-    group.current.position.set(target.stop.x, y, target.stop.z)
+    // at the counter inside a shop you can walk into (a small ring on its floor), else at the kerb
+    const at = stopPoint(target)
+    const y = (target.inside ? target.inside.y : groundAt(at.x, at.z)) + 0.05
+    group.current.position.set(at.x, y, at.z)
+    group.current.scale.setScalar(target.inside ? 0.37 : 1)
     ring.current.material.color.copy(color)
     ring.current.material.opacity = 0.55 + 0.25 * Math.sin(state.clock.elapsedTime * 3)
     const holding = game.shift.phase === 'loading' || game.shift.phase === 'handover'
@@ -52,10 +55,10 @@ export default function DeliveryMarkers() {
     fill.current.scale.setScalar(Math.max(0.001, game.shift.hold / HOLD_TIME))
     fill.current.material.color.copy(color)
     beamMat.uniforms.uColor.value.copy(color)
-    const distance = Math.hypot(game.pos.x - target.stop.x, game.pos.z - target.stop.z)
+    const distance = Math.hypot(game.pos.x - at.x, game.pos.z - at.z)
     // Keep the beam a few pixels wide from several blocks away.
     const width = Math.min(3, Math.max(1, distance / 100))
-    beam.current.scale.set(width, 1, width)
+    beam.current.scale.set(width, target.inside ? 2.7 : 1, width)
     beamMat.uniforms.uOpacity.value = 0.8 * Math.min(1, Math.max(0, (distance - 15) / 25))
   })
 
