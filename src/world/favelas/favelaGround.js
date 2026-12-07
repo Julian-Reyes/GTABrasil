@@ -49,6 +49,7 @@ export function buildFavelaGround(plan, blocked) {
       cells.add(key)
     }
     for (const part of parts) {
+      if (part.edge) continue // an edge road: only the corridor along it
       const R = part.r + 75
       const [ax0, az0] = cellOf(part.x - R, part.z - R), [ax1, az1] = cellOf(part.x + R, part.z + R)
       for (let iz = az0; iz <= az1; iz++) for (let ix = ax0; ix <= ax1; ix++) {

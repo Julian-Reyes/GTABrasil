@@ -125,7 +125,8 @@ export function signalPost(out, x, y, z, face, reach, rdx, rdz, group, offset, h
  * Plan every junction's signs and lights. `taken` (optional) is the props'
  * occupancy record, so later props keep clear of the posts.
  */
-export function planStreetSigns(streets, taken = null) {
+/** `extra`: arms (`c,r,k`) where a road that isn't on the grid (an edge road, two-way) leaves the junction. */
+export function planStreetSigns(streets, taken = null, extra = null) {
   const out = { signPoles: [], lightPoles: [], arms: [], heads: [], signs: [], plates: [], plaques: [], solids: [] }
   const { arms, ns, ew, width: W, height: H } = streets
   const post = (x, z, height) => {
@@ -139,12 +140,14 @@ export function planStreetSigns(streets, taken = null) {
     for (let c = 0; c < W; c++) {
       const base = (r * W + c) * 4
       const has = [0, 1, 2, 3].map((k) => arms[base + k] > 0)
-      if (has.filter(Boolean).length < 3) continue
+      const off = [0, 1, 2, 3].map((k) => !has[k] && !!extra?.has(`${c},${r},${k}`)) // an edge road out along arm k
+      if (has.filter(Boolean).length + off.filter(Boolean).length < 3) continue
       const jx = CITY.x0 + c * CITY.cell, jz = CITY.z0 + r * CITY.cell
       const N = ns[c], E = ew[r]
       const streetOf = (k) => (k % 2 === 0 ? N : E)
       // can traffic leave the junction along arm k?
       const canExit = (k) => {
+        if (off[k]) return true
         if (!has[k]) return false
         const s = streetOf(k)
         return !s.oneWay || s.dir === (k % 2 === 0 ? ARM[k][1] : ARM[k][0])

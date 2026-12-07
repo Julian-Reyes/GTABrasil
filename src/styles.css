@@ -81,6 +81,20 @@ kbd {
 .foot-prompt kbd { margin-right: 6px; }
 .foot-prompt.walk-in { background: rgba(20, 90, 50, 0.7); }
 .foot-prompt.over-gauges { bottom: 100px; }
+.foot-prompt.board { background: rgba(200, 70, 30, 0.75); }
+/* a ride up a landmark (world/landmarks/rides.js): widescreen bars, the title, skip */
+.ride-film { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.ride-bar { position: absolute; left: 0; right: 0; height: 9vh; background: #000; animation: ride-bars 0.6s ease-out; }
+.ride-bar.top { top: 0; } .ride-bar.bottom { bottom: 0; }
+@keyframes ride-bars { from { height: 0; } }
+.ride-title { position: absolute; left: 4vw; bottom: calc(9vh + 18px); display: flex; flex-direction: column; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  animation: ride-title 6s ease-out forwards; }
+.ride-title b { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: 26px; font-weight: 600; }
+.ride-title span { font-size: 14px; opacity: 0.85; letter-spacing: 0.08em; text-transform: uppercase; }
+@keyframes ride-title { 0% { opacity: 0; transform: translateY(8px); } 12%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.ride-skip { position: absolute; right: 3vw; bottom: calc(9vh + 14px); pointer-events: auto; background: rgba(12, 22, 40, 0.6); color: #fff;
+  border: 0; border-radius: 10px; padding: 8px 14px; font: 700 14px 'DM Sans', system-ui, sans-serif; cursor: pointer; }
+.ride-skip kbd { margin-right: 6px; }
 .gauges { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
 .g { background: rgba(12, 22, 40, 0.55); border-radius: 12px; padding: 8px 14px; min-width: 104px; }
 .g label { display: block; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.7; }

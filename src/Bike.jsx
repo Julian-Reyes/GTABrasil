@@ -19,6 +19,8 @@ import { deliveryWorld } from './delivery/deliveryWorld.js'
 import { currentTraffic, syncMovers } from './traffic/trafficWorld.js'
 import { syncHead } from './world/headlight.js'
 import { ambience } from './audio/ambience.js'
+import { landmarks } from './world/landmarks/landmarks.js'
+import { Ride, boardingAt, vehicles, gazeAt } from './world/landmarks/rides.js'
 
 // The player's motorcycle: reads input, runs the rider at a fixed 60 Hz step
 // with interpolated rendering (as delivery-game does), drives the chase camera
@@ -87,7 +89,7 @@ export default function Bike() {
     return c
   }, [])
   const sim = useRef({ acc: 0, input: { throttle: 0, brake: 0, steer: 0 }, wasTitle: true, view: null, back: false,
-    foot: false, park: 0, crash: null, fallen: false, camPose: { x: 0, y: 0, z: 0, heading: 0 }, footInput: { forward: 0, turn: 0, run: false, held: 0 },
+    foot: false, park: 0, crash: null, fallen: false, ride: null, gaze: { x: 0, y: 0, z: 0, w: 0 }, camPose: { x: 0, y: 0, z: 0, heading: 0 }, footInput: { forward: 0, turn: 0, run: false, held: 0 },
     // the parked bike as the traffic sees it, and as a solid to the courier
     footPlayer: { x: 0, z: 0, heading: 0, also: { x: 0, z: 0 } },
     bikeBox: { x: 0, z: 0, hx: 0.24, hz: 0.8, c: 1, s: 0, top: 0, kind: 'bike', seen: 0 } })
@@ -174,6 +176,26 @@ export default function Bike() {
     game.onFoot = true
   }
 
+  // up (or down) a landmark: the cable car or the train, played as a film (world/landmarks/rides.js)
+  const startRide = (board) => {
+    const s = sim.current
+    s.ride = new Ride(board.ride, board.end.at)
+    courier.setFirstPerson(false)
+    game.riding = { name: board.ride.name, to: board.end.to }
+    game.board = null
+  }
+  const endRide = () => {
+    const s = sim.current, ex = s.ride.to.exit
+    s.ride = null
+    vehicles.riding = false
+    game.riding = null
+    walker.place(ex.x, ex.z, ex.heading, ex.y)
+    walker.savePrevious()
+    chase.applyLens()
+    chase.snap()
+    s.wasFoot = null
+  }
+
   const syncShiftEvent = () => {
     if (!game.shift || game.shift.eventId === game.lastShiftEventId) return
     game.lastShiftEventId = game.shift.eventId
@@ -182,8 +204,16 @@ export default function Bike() {
     if (game.shift.message) { game.message = game.shift.message; game.messageT = 2.5 }
   }
 
+  // Enter skips a ride up a landmark (a keydown, so a quick tap between frames still counts)
+  useEffect(() => {
+    const onKey = (e) => { if ((e.code === 'Enter' || e.code === 'NumpadEnter') && game.riding) game.rideSkip = true }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   useEffect(() => {
     game.teleport = (x, z, heading = 0) => {
+      if (sim.current.ride) endRide()
       if (sim.current.crash) getOn(true) // mid-crash, back on the bike and away
       if (sim.current.foot) walker.place(x, z, heading) // on foot, the courier goes; the bike stays
       else rider.teleport(x, z, heading)
@@ -260,6 +290,7 @@ export default function Bike() {
     }
     if (game.respawn) {
       game.respawn = false
+      if (s.ride) endRide()
       if (s.foot || s.crash) getOn(true)
       if (game.mode === 'shift' && game.shift && game.shift.order) penalizeRespawn(game.shift)
       rider.respawn()
@@ -268,7 +299,8 @@ export default function Bike() {
     }
     if (game.footToggle) {
       game.footToggle = false
-      if (s.crash) { /* still picking themselves up */ }
+      if (s.crash || s.ride) { /* still picking themselves up; or on the way up a mountain */ }
+      else if (s.foot && game.board && Math.hypot(walker.x - rider.x, walker.z - rider.z) > FOOT.reach) startRide(game.board)
       else if (s.foot) getOn()
       else getOff()
     }
@@ -277,6 +309,8 @@ export default function Bike() {
     bikeAudio.setLevel(game.muted ? 0 : 1)
     radio.update()
 
+    if (s.ride && game.rideSkip) s.ride.skip()
+    game.rideSkip = false
     if (s.foot) readFoot(s.footInput, dt)
     else readInput(s.input)
     s.acc += dt
@@ -285,7 +319,7 @@ export default function Bike() {
     while (s.acc >= STEP) {
       // the traffic first, so the rider collides with where the cars are this step
       const off = s.foot || !!s.crash // the player is the courier, the bike is left where it lies or stands
-      const me = s.crash || (s.foot ? walker : rider)
+      const me = s.ride ? s.ride.pose : s.crash || (s.foot ? walker : rider)
       if (off) {
         player.x = me.x; player.z = me.z; player.heading = me.heading
         player.also.x = rider.x; player.also.z = rider.z
@@ -300,7 +334,9 @@ export default function Bike() {
       }
       // (mid-crash the bike isn't a solid to the courier: they start on top of it)
       if (traffic || off) syncMovers(traffic, me.x, me.z, s.foot ? bikeBox : null)
-      if (s.crash) {
+      if (s.ride) {
+        s.ride.step(STEP)
+      } else if (s.crash) {
         s.crash.step(STEP)
         if (s.crash.done) endCrash()
         else if (s.crash.y < LOST_Y) getOn(true)
@@ -319,10 +355,19 @@ export default function Bike() {
       if (rider.crash && !off) startCrash()
       s.acc -= STEP
     }
+    if (s.ride?.done) endRide()
     if (!s.foot && !s.crash && !traffic) setMovers([])
     game.simAlpha = s.acc / STEP // how far between fixed steps this frame is drawn, for TrafficView
     let pose, eye
-    if (s.crash) {
+    if (s.ride) {
+      // in the cabin (seen through its glass) or the train (not seen); the camera filming the ride
+      rider.renderParked(1, PARKED_LEAN, PARKED_STEER)
+      pose = s.ride.pose
+      courier.object.visible = !!pose.inCabin
+      courier.update({ x: pose.x, y: pose.y, z: pose.z, heading: pose.heading, gait: pose.walking ? pose.gait : 0, speed: pose.walking ? 1.4 : 0, running: 0 })
+      eye = courier.eye
+      game.nearBike = false
+    } else if (s.crash) {
       // the bike sliding on its side; the courier tumbling, the camera following them
       rider.render(s.acc / STEP)
       const cp = s.crash.render(s.acc / STEP)
@@ -341,7 +386,12 @@ export default function Bike() {
       courier.update(pose)
       eye = courier.eye
       game.nearBike = Math.hypot(walker.x - rider.x, walker.z - rider.z) < FOOT.reach
+      // at a landmark's station: F rides up (or down)
+      game.board = boardingAt(landmarks(), walker.x, walker.y, walker.z)
+      chase.gaze = gazeAt(walker, s.gaze)
     } else {
+      game.board = null
+      chase.gaze = null
       rider.render(s.acc / STEP)
       pose = rider.pose
       eye = rider.eye
@@ -349,7 +399,7 @@ export default function Bike() {
     // looking back (held C, or the touch button): just the camera, so it lives here and not in the fixed step
     const back = any('KeyC') || touchInput.lookBack
     const first = game.view === 'first' && !back
-    if (s.crash) { s.wasFoot = null } // tumbling: the chase view, whatever the view (below)
+    if (s.crash || s.ride) { s.wasFoot = null } // tumbling, or riding up: the chase view, whatever the view (below)
     else if (back !== s.back || first !== s.first || s.foot !== s.wasFoot) {
       s.back = back
       s.first = first
@@ -360,7 +410,13 @@ export default function Bike() {
     }
     // inside a shop you can walk into, a shorter, lower arm
     if (s.foot) chase.setRig(inRoom(pose.x, pose.z) ? 'indoor' : 'foot')
-    if (s.crash && chase.view === 'first') {
+    if (s.ride) {
+      const c = s.ride.camera()
+      camera.position.set(c.x, c.y, c.z)
+      camera.up.set(0, 1, 0)
+      camera.lookAt(c.lx, c.ly, c.lz)
+      if (camera.fov !== c.fov) { camera.fov = c.fov; camera.updateProjectionMatrix() }
+    } else if (s.crash && chase.view === 'first') {
       chase.view = 'near'
       chase.update(dt, pose, eye, back)
       chase.view = 'first'

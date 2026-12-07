@@ -30,6 +30,19 @@ export function resample(pts, spacing = SPACING) {
   return out
 }
 
+/** A path relaxed into long curves: resampled every 4 m and averaged with its neighbours, its first `hold` metres (and last `end`) kept. */
+export function relax(path, end, hold, passes = 40) {
+  const p = resample(path, 4)
+  const cum = lengths(p), L = cum.at(-1)
+  for (let k = 0; k < passes; k++) {
+    for (let i = 1; i < p.length - 1; i++) {
+      if (cum[i] <= hold || L - cum[i] <= end) continue
+      p[i] = { x: (p[i - 1].x + p[i].x + p[i + 1].x) / 3, z: (p[i - 1].z + p[i].z + p[i + 1].z) / 3 }
+    }
+  }
+  return p
+}
+
 /** Chaikin corner cutting, ends held: rounds a lattice path into curves. */
 export function smoothPath(pts, passes = 3) {
   let p = pts
@@ -240,7 +253,7 @@ export class Field {
  * instead of at `to`. Returns lattice points, or null.
  */
 export function searchPath(field, from, to, opt) {
-  const { maxGrade, clear = 0, free = 10, mask = null, near: limit = null, goal = null, maxNodes = 200000, turnCost = 0.6, startDir = null, greed = 1.15 } = opt
+  const { maxGrade, clear = 0, free = 10, mask = null, near: limit = null, goal = null, maxNodes = 200000, turnCost = 0.6, startDir = null, endDir = null, dirSlack = 0.5, greed = 1.15, maxTurn = 2, turnGrade = 3 } = opt
   const { cols, rows, cell, h } = field
   const N = cols * rows
   const idx = (x, z) => [Math.round((x - field.box.x0) / cell), Math.round((z - field.box.z0) / cell)]
@@ -258,10 +271,16 @@ export function searchPath(field, from, to, opt) {
   // a local search stays within `limit.r` cells of `limit` (a point)
   const li = limit ? (limit.x - field.box.x0) / cell : 0, lj = limit ? (limit.z - field.box.z0) / cell : 0
   const lr2 = limit ? (limit.r / cell) ** 2 : 0
+  // arriving heading within `dirSlack` of endDir, if given (and leaving within it of startDir)
+  const arrive = new Uint8Array(16).fill(1)
+  if (endDir) for (let k = 0; k < 16; k++) {
+    const a = Math.atan2(DIRS[k][1], DIRS[k][0]), b = Math.atan2(endDir.z, endDir.x)
+    arrive[k] = Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < dirSlack ? 1 : 0
+  }
   for (let k = 0; k < 16; k++) {
     if (startDir) {
       const a = Math.atan2(DIRS[k][1], DIRS[k][0]), b = Math.atan2(startDir.z, startDir.x)
-      if (Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) > 0.5) continue
+      if (Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) > dirSlack) continue
     }
     const s = (sj * cols + si) * 16 + k
     best[s] = 0
@@ -275,10 +294,10 @@ export function searchPath(field, from, to, opt) {
     const i = c % cols, j = (c - i) / cols
     const g = best[s]
     if (i !== si || j !== sj) {
-      if (goal ? goal(c) : Math.abs(i - ti) <= 1 && Math.abs(j - tj) <= 1) { found = s; break }
+      if (goal ? goal(c) : arrive[k] && Math.abs(i - ti) <= 1 && Math.abs(j - tj) <= 1) { found = s; break }
     }
     const fromStart = Math.hypot(i - si, j - sj) * cell
-    for (let dk = -2; dk <= 2; dk++) {
+    for (let dk = -maxTurn; dk <= maxTurn; dk++) {
       const k2 = (k + dk + 16) % 16
       const di = DIRS[k2][0], dj = DIRS[k2][1]
       const i2 = i + di, j2 = j + dj
@@ -290,12 +309,12 @@ export function searchPath(field, from, to, opt) {
       const grade = Math.abs(h[c2] - h[c]) / len
       // a turn may cross the slope steeper than the grade (a hairpin swings
       // through the fall line); the profile evens it out with a little cut and fill
-      if (grade > maxGrade * (dk === 0 ? 1 : 3)) continue
+      if (grade > maxGrade * (dk === 0 ? 1 : turnGrade)) continue
       // the knight's moves pass between cells: check the ground under their middle too
       if (Math.abs(di) + Math.abs(dj) === 3) {
         const mi = i + Math.sign(di) * (Math.abs(di) > 1 ? 1 : 0), mj = j + Math.sign(dj) * (Math.abs(dj) > 1 ? 1 : 0)
         const hm = h[mj * cols + mi]
-        if (Math.abs(hm - (h[c] + h[c2]) / 2) / (len / 2) > maxGrade * 3) continue
+        if (Math.abs(hm - (h[c] + h[c2]) / 2) / (len / 2) > maxGrade * turnGrade) continue
       }
       let cost = len * (1 + 0.6 * Math.min(1, grade / maxGrade) ** 2) + Math.abs(dk) * turnCost * cell
       if (grade > maxGrade) cost += len * 25 * (grade / maxGrade - 1)

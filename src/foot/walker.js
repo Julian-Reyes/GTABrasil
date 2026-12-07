@@ -46,12 +46,12 @@ export class Walker {
     this.savePrevious()
   }
 
-  /** Stand at a point, still. */
-  place(x, z, heading) {
+  /** Stand at a point, still (on whatever is there up to `y` + 0.5, if given: a platform, a terrace). */
+  place(x, z, heading, y = null) {
     this.x = x
     this.z = z
     this.heading = heading
-    this.y = surfaceAt(x, z, groundAt(x, z) + 0.5, this.ground)
+    this.y = surfaceAt(x, z, (y ?? groundAt(x, z)) + 0.5, this.ground)
     this.speed = this.turnRate = this.vy = 0
     this.grounded = true
     this.running = 0

@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { game } from '../game.js'
 import { LANDMARKS } from '../world/terrain.js'
+import { landmarks } from '../world/landmarks/landmarks.js'
 import { BAKE, cityMapImage } from './cityMap.js'
 import { interiorRooms, ROOM_MARK } from '../interiors/interiorsWorld.js'
 
@@ -44,6 +45,50 @@ export function drawRooms(ctx, X, Y, scale, w, h, minScale = 0.7) {
     any = true
   }
   return any
+}
+
+/** The landmarks you can go up: the cable car's line, the rack railway, and a badge at each station. */
+export function drawRides(ctx, X, Y, scale, w, h) {
+  const lm = landmarks()
+  ctx.lineCap = 'round'
+  // the cable car: a dark line between its stations
+  ctx.strokeStyle = 'rgba(16, 36, 58, 0.85)'
+  ctx.lineWidth = Math.max(1.5, Math.min(3, scale * 4))
+  ctx.setLineDash([4, 3])
+  ctx.beginPath()
+  lm.bondinho.stations.forEach((s, i) => (i ? ctx.lineTo(X(s.x), Y(s.z)) : ctx.moveTo(X(s.x), Y(s.z))))
+  ctx.stroke()
+  ctx.setLineDash([])
+  // the railway: red sleepers on a dark line
+  const t = lm.trem.track
+  for (const [colour, width, dash] of [['rgba(16, 36, 58, 0.85)', 3, []], ['#d8463a', 1.6, [3, 3]]]) {
+    ctx.strokeStyle = colour
+    ctx.lineWidth = Math.max(width * 0.6, Math.min(width * 1.4, width * scale * 2))
+    ctx.setLineDash(dash)
+    ctx.beginPath()
+    for (let i = 0; i < t.length; i += 4) (i ? ctx.lineTo(X(t[i].x), Y(t[i].z)) : ctx.moveTo(X(t[i].x), Y(t[i].z)))
+    ctx.lineTo(X(t.at(-1).x), Y(t.at(-1).z))
+    ctx.stroke()
+  }
+  ctx.setLineDash([])
+  // the stations you board at
+  const r = scale >= 0.5 ? 7 : 5
+  ctx.font = `${Math.round(r * 1.3)}px system-ui, sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  for (const ride of lm.rides) for (const end of ride.ends) {
+    const x = X(end.board.x), y = Y(end.board.z)
+    if (x < -r || y < -r || x > w + r || y > h + r) continue
+    ctx.fillStyle = '#e3742d'
+    ctx.strokeStyle = INK
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#fff'
+    ctx.fillText(ride.id === 'bondinho' ? '🚡' : '🚞', x, y + 0.5)
+  }
 }
 
 function pin(ctx, x, y, colour, text, r = 8, alpha = 1) {
@@ -117,6 +162,7 @@ export default function MapView({ zoom = 0.5, compact = false }) {
         ctx.drawImage(img, X(BAKE.x0), Y(BAKE.z0), (BAKE.x1 - BAKE.x0) * v.scale, (BAKE.z1 - BAKE.z0) * v.scale)
       }
 
+      drawRides(ctx, X, Y, v.scale, w, h)
       // names: the big places always, the small ones once there's room
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'

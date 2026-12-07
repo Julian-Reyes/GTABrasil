@@ -222,7 +222,7 @@ function mountains(x, z) {
   return m
 }
 
-export function heightAt(x, z) {
+export function heightAt(x, z, raw = false) {
   const d = coastZ(x) - z // >0 inland
   let base
   if (d < 0) base = Math.max(-45, -1.2 + d * 0.07)
@@ -245,6 +245,10 @@ export function heightAt(x, z) {
   // offset so gaussian tails fall below sea level and never flatten the ocean
   const m = mountains(x, z) * lagoaMask - 3
   const h = Math.max(base, m)
+  if (raw) return h
+  // the landmarks' grounds
+  const lh = landmarkHeight(x, z, h)
+  if (lh !== h) return lh
   // the botanical garden, levelled, easing back into the hills round it
   const jd = jardimDist(x, z)
   if (jd < 70) {
@@ -253,6 +257,58 @@ export function heightAt(x, z) {
   }
   return h
 }
+
+// ---- the landmarks' ground (landmarks/landmarks.js builds on it) ------------------------------
+/**
+ * Praia Vermelha: the low neck between Babilônia and Morro da Urca, carved down to a level plaza from the Botafogo
+ * side (a, by the city) to the little beach facing the sea (b), where the cable car to Pão de Açúcar leaves. Capsule
+ * a→b of radius r, level at y (ya at a, yb at b), banks of `bank` metres back up to the hills.
+ */
+export const PRAIA_VERMELHA = { ax: 1560, az: -505, bx: 1632, bz: 150, r: 36, bank: 46, ya: 4.6, yb: 3.0 }
+/** The foot station of the Corcovado rack railway (Cosme Velho), on a level forecourt off the city's edge. */
+export const COSME_VELHO = { x: 856, z: -868, r: 30, bank: 30 }
+/** Corcovado's needle, levelled at the top into the terrace the Christ stands on. */
+export const CORCOVADO = { x: 340, z: -1480, top: 712, r: 34 }
+
+/** Distance from the Praia Vermelha capsule's axis, and how far along it (0 at a, 1 at b). */
+export function praiaVermelha(x, z) {
+  const p = PRAIA_VERMELHA, sx = p.bx - p.ax, sz = p.bz - p.az
+  const t = Math.max(0, Math.min(1, ((x - p.ax) * sx + (z - p.az) * sz) / (sx * sx + sz * sz)))
+  return { d: Math.hypot(x - p.ax - sx * t, z - p.az - sz * t), t, y: p.ya + (p.yb - p.ya) * t }
+}
+
+/** True in a landmark's grounds, where the favelas' houses don't go. */
+export function landmarkGround(x, z) {
+  const pv = praiaVermelha(x, z)
+  if (pv.d < PRAIA_VERMELHA.r + PRAIA_VERMELHA.bank + 10) return true
+  if (Math.hypot(x - COSME_VELHO.x, z - COSME_VELHO.z) < COSME_VELHO.r + COSME_VELHO.bank) return true
+  return Math.hypot(x - CORCOVADO.x, z - CORCOVADO.z) < CORCOVADO.r + 60
+}
+
+function landmarkHeight(x, z, h) {
+  // the plaza and its beach: level (filling the sea too, at the beach end), easing back to the hills
+  const pv = praiaVermelha(x, z), P = PRAIA_VERMELHA
+  if (pv.d < P.r + P.bank) {
+    const k = sstep(P.r, P.r + P.bank, pv.d)
+    // past the beach end the sand runs on down into the sea
+    const beyond = Math.max(0, (x - P.bx) * (P.bx - P.ax) + (z - P.bz) * (P.bz - P.az)) / Math.hypot(P.bx - P.ax, P.bz - P.az)
+    h = (pv.y - beyond * 0.14) * (1 - k) + h * k
+  }
+  const cd = Math.hypot(x - COSME_VELHO.x, z - COSME_VELHO.z)
+  if (cd < COSME_VELHO.r + COSME_VELHO.bank) {
+    const k = sstep(COSME_VELHO.r, COSME_VELHO.r + COSME_VELHO.bank, cd)
+    if (cosmeVelhoY === null) cosmeVelhoY = heightAt(COSME_VELHO.x, COSME_VELHO.z, true)
+    h = cosmeVelhoY * (1 - k) + h * k
+  }
+  // the summit: never above the terrace, rounded off into it
+  const sd = Math.hypot(x - CORCOVADO.x, z - CORCOVADO.z)
+  if (sd < CORCOVADO.r + 80 && h > CORCOVADO.top - 6) {
+    const u = h - (CORCOVADO.top - 6)
+    h = CORCOVADO.top - 6 + 6 * (1 - Math.exp(-u / 6))
+  }
+  return h
+}
+let cosmeVelhoY = null
 
 export function slopeAt(x, z) {
   const e = 4
