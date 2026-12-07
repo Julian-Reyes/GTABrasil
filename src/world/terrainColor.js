@@ -2,7 +2,7 @@
 // (Terrain.jsx) and the favelas' finer ground (favelaMeshes.js), so the two
 // match where they meet. The ground shader draws the streets and the rest on top.
 import * as THREE from 'three'
-import { coastZ, favelaAt, lagoaE, fbm, sstep, lagoaShoreDist } from './terrain.js'
+import { coastZ, favelaAt, lagoaE, fbm, sstep, lagoaShoreDist, jardimDist } from './terrain.js'
 
 const C = (hex) => new THREE.Color(hex)
 const SAND = C('#ecd6a2'), WET = C('#b9a47a'), SEABED = C('#6f7f6a')
@@ -34,6 +34,9 @@ export function terrainColor(x, z, y, slope, col) {
     // parkland around the lagoon, thinning out into the city
     const park = 1 - sstep(70, 150, lagoaShoreDist(x, z))
     if (park > 0) col.lerp(tmp.copy(FOREST2).lerp(FOREST1, 0.5 + 0.5 * n), park * 0.85)
+    // the botanical garden's lawns (the ground shader paints its paths)
+    const jd = jardimDist(x, z)
+    if (jd < 20) col.lerp(tmp.copy(FOREST2).lerp(FOREST1, 0.3 + 0.4 * n), 1 - sstep(0, 20, jd))
   } else {
     col.copy(FOREST1).lerp(FOREST2, 0.5 + 0.5 * n)
     col.lerp(tmp.copy(FOREST3), Math.min(0.6, y / 900))

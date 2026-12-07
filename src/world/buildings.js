@@ -19,7 +19,7 @@
 //  - Botafogo / Humaitá and Gávea / Jardim Botânico: towers mixed with older
 //    two-storey shops and tile-roofed houses.
 //  - Next to the favelas: unfinished brick and concrete, blue water tanks.
-import { heightAt, coastZ, favelaAt, lagoaE, jockeyE, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
+import { heightAt, coastZ, favelaAt, lagoaE, jockeyE, jardimDist, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
 import { onSeafront, toCoast, spanAt, coastPoint, coastAxes, SPANS, N } from './coast.js'
 import { SIDEWALK, BUILD_HALF, blockEdges, roadHalfNS } from './streetGrid.js'
 
@@ -194,6 +194,7 @@ export function planCity() {
       if (d < 88) continue
       if (lagoaE(x, z) < 1.45) continue
       if (jockeyE(x, z) < 1.5) continue
+      if (jardimDist(x, z) < 40) continue // the botanical garden
       if (favelaAt(x, z, 40)) continue
       const h = heightAt(x, z)
       if (h < 0.5 || h > 16) continue

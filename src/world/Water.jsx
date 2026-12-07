@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { heightAt, MAP_SIZE, LAGOA } from './terrain.js'
+import { heightAt, MAP_SIZE, LAGOA_GLSL } from './terrain.js'
 import { SUN_DIR, SUN_COLOR, HORIZON, ZENITH, NIGHT } from './env.js'
 
 // Faceted low-poly ocean: vertex waves, depth-based colour from a baked
@@ -9,6 +9,7 @@ import { SUN_DIR, SUN_COLOR, HORIZON, ZENITH, NIGHT } from './env.js'
 // sky gradient, and a sun glint with twinkling sparkles.
 const vert = /* glsl */ `
   uniform float uTime;
+  ${LAGOA_GLSL}
   varying vec3 vWorld;
   #include <fog_pars_vertex>
   void main() {
@@ -17,8 +18,7 @@ const vert = /* glsl */ `
             + sin(wp.z * 0.025 - uTime * 0.9) * 0.6
             + sin((wp.x + wp.z) * 0.043 + uTime * 1.7) * 0.3;
     // the lagoon is sheltered: barely any swell
-    vec2 lq = (wp.xz - vec2(${LAGOA.x.toFixed(1)}, ${LAGOA.z.toFixed(1)})) / vec2(${LAGOA.a.toFixed(1)}, ${LAGOA.b.toFixed(1)});
-    wp.y += w * mix(0.1, 1.0, smoothstep(1.15, 1.6, dot(lq, lq)));
+    wp.y += w * mix(0.1, 1.0, smoothstep(1.15, 1.6, lagoaE(wp.xz)));
     vWorld = wp.xyz;
     vec4 mvPosition = viewMatrix * wp;
     gl_Position = projectionMatrix * mvPosition;
@@ -28,6 +28,7 @@ const vert = /* glsl */ `
 
 const frag = /* glsl */ `
   uniform float uTime;
+  ${LAGOA_GLSL}
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
   uniform vec3 uHorizon;
@@ -91,8 +92,7 @@ const frag = /* glsl */ `
     wave(normalize(vec2(0.85, -0.50)), 4.1, 0.06, warp * 3.7, xz, dist, slope, crest);
     float calm = 0.35 + 0.65 * smoothstep(0.3, 6.0, depth); // gentler in the shallows
     // the lagoon: sheltered flat water, darker and greener than the sea, no surf
-    vec2 lq = (xz - vec2(${LAGOA.x.toFixed(1)}, ${LAGOA.z.toFixed(1)})) / vec2(${LAGOA.a.toFixed(1)}, ${LAGOA.b.toFixed(1)});
-    float lagoon = 1.0 - smoothstep(1.15, 1.5, dot(lq, lq));
+    float lagoon = 1.0 - smoothstep(1.15, 1.5, lagoaE(xz));
     calm *= mix(1.0, 0.3, lagoon);
     slope *= calm;
     crest *= calm / 0.49; // roughly -1..1

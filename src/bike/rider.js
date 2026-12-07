@@ -4,6 +4,7 @@ import { createEngine, stepEngine } from './engine.js'
 import { RIDE, BIKE_SCALE, POTHOLE } from './tuning.js'
 import { bikeById } from './bikes.js'
 import { slideRider, surfaceAt, groundAt } from '../world/collide.js'
+import { CRASH } from './crash.js'
 import { potholeAt } from '../world/potholeWorld.js'
 
 // The rider's handling, ported from delivery-game (src/bike/rider.ts): arcade
@@ -46,11 +47,15 @@ export class Rider {
     }
     // Reused by the delivery simulation: no per-step object allocation.
     this.sample = { dt: 0, speed: 0, accel: 0, yawRate: 0, lateral: 0, lean: 0,
-      grounded: true, airtime: 0, landing: 0, scrape: 0, pothole: 0 }
+      grounded: true, airtime: 0, landing: 0, scrape: 0, pothole: 0, crash: 0 }
     /** The pothole each wheel (front, rear) is in, or -1; and the body's bounce after a jolt (height, pitch, and their rates). */
     this.wheelHole = [-1, -1]
     this.bumpY = this.bumpV = this.bumpPitch = this.bumpPitchV = 0
     this.skipSample = true
+    /** How hard it has hit things lately (m/s of speed taken off it, fading over CRASH.window); and, set by a step
+     * that hit or landed hard enough to throw the rider off, { impact, speed } until Bike.jsx takes it. */
+    this.hit = 0
+    this.crash = null
     /** Which bike (bikes.js), its handling numbers, and its revs, gear and load, for the engine sound. */
     this.bike = bikeById('cg')
     this.ride = this.bike.ride
@@ -140,6 +145,9 @@ export class Rider {
     this.sample.accel = this.sample.yawRate = this.sample.lateral = this.sample.landing = this.sample.pothole = 0
     this.wheelHole[0] = this.wheelHole[1] = -1
     this.bumpY = this.bumpV = this.bumpPitch = this.bumpPitchV = 0
+    this.hit = 0
+    this.crash = null
+    this.feetDown = 1
     this.savePrevious()
   }
 
@@ -195,6 +203,7 @@ export class Rider {
     const dz = cos * this.speed * dt
 
     let scrape = 0
+    this.hit *= Math.exp(-dt / CRASH.window)
     if (slideRider(this.x, this.y, this.z, dx, dz, this.moved)) {
       // Keep only the speed that still points where the wall let us go, and
       // bleed some off for the scrape.
@@ -202,6 +211,7 @@ export class Rider {
       const along = wanted > 1e-6 ? (this.moved.x * dx + this.moved.z * dz) / (wanted * wanted) : 0
       const kept = Math.max(0, Math.min(1, along))
       scrape = Math.min(1, (Math.abs(this.speed) / 12) * (1 - kept * 0.5))
+      this.hit += Math.abs(this.speed) * (1 - kept) // what the wall took, head on
       this.speed *= kept * Math.pow(R.scrapeKeep, dt)
     }
     this.x += this.moved.x
@@ -238,6 +248,12 @@ export class Rider {
     }
     this.pitch += (targetPitch - this.pitch) * Math.min(1, 10 * dt)
     if (this.y < LOST_Y) this.respawn()
+    // hit or landed hard enough to come off (Bike.jsx starts the Crash)
+    let crashed = 0
+    if (!this.crash && !this.skipSample && (this.hit > CRASH.wall || landing > CRASH.landing)) {
+      crashed = Math.min(1, 0.55 + Math.max(this.hit, landing) / 40)
+      this.crash = { impact: Math.max(this.hit, landing), speed: Math.max(prevSpeed, Math.abs(this.speed)), landing: landing > CRASH.landing }
+    }
 
     // Potholes: each wheel drops into one once, jolting the bike (it loses a
     // little speed, the body bounces and pitches), the cargo and the ears.
@@ -283,6 +299,7 @@ export class Rider {
     sample.landing = this.skipSample ? 0 : landing
     sample.scrape = scrape
     sample.pothole = this.skipSample ? 0 : jolt
+    sample.crash = crashed // the box hitting the ground with the bike (0..1)
     this.skipSample = false
     stepEngine(this.engine, { speed: this.speed, throttle: input.throttle, grounded: this.grounded }, dt)
 

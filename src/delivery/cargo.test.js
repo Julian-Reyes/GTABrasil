@@ -47,3 +47,11 @@ test('groceries lose condition on a landing; parcels only slightly on a scrape',
   assert.ok(Math.abs(groceries.condition - 0.88) < 0.001)
   assert.ok(parcel.condition < 1 && parcel.condition > 0.9)
 })
+
+test('coming off the bike knocks the cargo hard: a pizza far worse than a parcel', () => {
+  const pizza = ride('pizza', 1 / 60, sample({ crash: 1 }))
+  const parcel = ride('parcel', 1 / 60, sample({ crash: 1 }))
+  assert.ok(pizza.condition < 0.5, `pizza ${pizza.condition}`)
+  assert.ok(parcel.condition > 0.8, `parcel ${parcel.condition}`)
+  assert.equal(pizza.events[0].what, 'Crash')
+})

@@ -2,6 +2,7 @@ import { coastZ, favelaAt } from '../world/terrain.js'
 import { terrainAt, allSolids } from '../world/collide.js'
 import { favelaWorld } from '../world/favelas/favelaWorld.js'
 import { coastKindAt } from '../world/coast.js'
+import { jardimGround } from '../world/jardim.js'
 
 // A street map of the whole ridable area (terrain, sea, beach and seafront,
 // favelas, every building, the favelas' streets), baked once into a canvas at
@@ -11,6 +12,7 @@ import { coastKindAt } from '../world/coast.js'
 
 export const BAKE = { x0: -3300, x1: 2500, z0: -2300, z1: 1000, mpp: 4 } // metres per pixel
 const SOLID_COLORS = { building: '#6b655c', house: '#9a5a3c', wall: '#55504a' }
+const JARDIM_COLORS = { lawn: [132, 170, 104], path: [196, 160, 128], lake: [60, 120, 120] }
 const COAST_COLORS = { sand: [236, 214, 162], calcadao: [222, 220, 212], bike: [190, 90, 70], road: [150, 148, 144], median: [130, 165, 110], sidewalk: [214, 208, 196] }
 function bake() {
   const w = Math.round((BAKE.x1 - BAKE.x0) / BAKE.mpp)
@@ -26,11 +28,12 @@ function bake() {
       const z = BAKE.z0 + (j + 0.5) * BAKE.mpp
       const y = terrainAt(x, z)
       const coast = Math.abs(coastZ(x) - z) < 130 ? coastKindAt(x, z) : ''
-      let r, g, b
+      let r, g, b, jg
       if (coast && y > -0.2) [r, g, b] = COAST_COLORS[coast]
       else if (y < 0) { const k = Math.min(1, -y / 30); r = 40 - 20 * k; g = 150 - 60 * k; b = 170 - 30 * k }
       else if (coastZ(x) - z < 60.5 && y < 5) { r = 236; g = 214; b = 162 }
       else if (favelaAt(x, z, 0, y)) { r = 176; g = 120; b = 88 }
+      else if ((jg = jardimGround(x, z)) !== 'outside') [r, g, b] = JARDIM_COLORS[jg] // the botanical garden
       else if (y < 22) { r = 196; g = 190; b = 178 } // streets: everything not built on
       else { const k = Math.min(1, y / 800); r = 60 + 120 * k; g = 105 + 90 * k; b = 55 + 110 * k }
       const o = (j * w + i) * 4

@@ -60,6 +60,20 @@ export class CourierModel {
     this.elbowBend = v(0, 0, 0)
     this.pivot = BODY_PIVOT.clone()
     this.tmp = v(0, 0, 0)
+    this.flailT = 0
+  }
+
+  /**
+   * Thrown off the bike (crash.js): `pose` = { x, y (the body's middle), z, heading, spin (rad tumbled forward:
+   * π/2 face down), flat (0 thrown .. 1 lying) }. The standing figure turned about its middle, limbs flung out.
+   */
+  updateCrash(pose, dt, centre) {
+    this.flailT += dt
+    const flat = pose.flat
+    this.update({ x: pose.x, y: pose.y, z: pose.z, heading: pose.heading, gait: 0, speed: 0, running: 0, flail: 1 - 0.75 * flat })
+    this.figure.rotation.x = pose.spin
+    this.figure.position.set(0, -centre, 0).applyAxisAngle(X, pose.spin)
+    this.shadow.visible = false
   }
 
   /** The thermal backpack: worn on the sport bike, which has no box. */
@@ -76,6 +90,10 @@ export class CourierModel {
   update(pose) {
     this.object.position.set(pose.x, pose.y, pose.z)
     this.object.rotation.y = pose.heading
+    this.figure.rotation.x = 0
+    this.figure.position.set(0, 0, 0)
+    this.shadow.visible = true
+    const flail = pose.flail || 0
     const gait = pose.gait
     const amp = Math.min(1, Math.abs(pose.speed) / 0.6) // standing still, feet together
     const run = pose.running
@@ -133,7 +151,10 @@ export class CourierModel {
       this.shoulder.set(side * 0.178, 1.395, -0.08).applyMatrix4(this.torso.matrix)
       const swing = -Math.cos(gait + (side > 0 ? 0 : Math.PI)) * amp * (0.32 + 0.5 * run) * dir
       // hanging nearly straight walking, bent at the elbow running
-      this.wrist.set(side * (0.075 - 0.035 * run), -0.555 + 0.22 * run, 0.02 + 0.13 * run).applyAxisAngle(X, -swing).add(this.shoulder)
+      this.wrist.set(side * (0.075 - 0.035 * run), -0.555 + 0.22 * run, 0.02 + 0.13 * run).applyAxisAngle(X, -swing)
+      // thrown off the bike: arms flung out and up
+      if (flail > 0) this.wrist.lerp(this.tmp.set(side * 0.5, 0.05 + 0.2 * Math.sin(this.flailT * 9 + side), 0.22), flail)
+      this.wrist.add(this.shoulder)
       this.elbowBend.set(side * 0.25, -0.1, -1)
       joint(this.shoulder, this.wrist, UPPER_ARM, FOREARM, this.elbowBend, this.elbow)
       L.pathStart().pathBones(this.shoulder, this.elbow, this.wrist, 0.06, 6)

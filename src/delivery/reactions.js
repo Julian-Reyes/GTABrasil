@@ -49,6 +49,13 @@ const RUINED = {
     pizza: [L('A pizza pulou dentro da caixa a viagem toda 😩', 'The pizza bounced around the box the whole way')],
     any: [L('Passou em todos os buracos da rua, né? 😩', 'Hit every pothole on the street, huh?'), L('Chacoalhou tanto que desmontou tudo…', 'Shook so much it all fell apart…')],
   },
+  Crash: {
+    pizza: [L('A pizza tá colada na lateral da caixa… caiu, né? 😩', 'The pizza is stuck to the side of the box… you fell, right?')],
+    drinks: [L('Chegou só a sacola molhada 💦', 'Only the soaked bag arrived')],
+    groceries: [L('Que tombo foi esse? Os ovos viraram omelete 🍳', 'What a fall! The eggs turned into an omelette')],
+    fragile: [L('Caiu da moto, né? Tá em pedaços…', 'Fell off the bike, right? It’s in pieces…')],
+    any: [L('Você tá bem? Porque meu pedido não tá… 🤕', 'Are you okay? Because my order isn’t…'), L('Levou um tombo com meu pedido, hein?', 'Took a tumble with my order, huh?')],
+  },
   Melting: {
     frozen: [L('Virou sopa de açaí 🫠', 'It turned into açaí soup'), L('O sorvete chegou líquido…', 'The ice cream arrived as a liquid…')],
     any: [L('Chegou tudo derretido…', 'It all arrived melted…')],

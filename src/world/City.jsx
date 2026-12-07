@@ -28,6 +28,8 @@ import { favelaLifeMeshes, favelaStreamed } from './favelas/favelaLifeMeshes.js'
 import { coastMeshes, coastStreamed } from './coastMeshes.js'
 import { planParks } from './parks.js'
 import { parkMeshes } from './parkMeshes.js'
+import { planJardim } from './jardim.js'
+import { jardimMeshes } from './jardimMeshes.js'
 import TreeField from './trees/TreeField.jsx'
 import Clouds from './Clouds.jsx'
 import People from '../people/People.jsx'
@@ -375,8 +377,9 @@ function buildTrees(coast, props) {
   const trees = []
   // lagoon: jittered grid over its bounding box, kept where it falls in the tree band
   const STEP = 10
-  for (let z = LAGOA.z - LAGOA.b - 60; z < LAGOA.z + LAGOA.b + 60; z += STEP) {
-    for (let x = LAGOA.x - LAGOA.a - 60; x < LAGOA.x + LAGOA.a + 60; x += STEP) {
+  const reach = LAGOA.rMax + 60
+  for (let z = LAGOA.z - reach; z < LAGOA.z + reach; z += STEP) {
+    for (let x = LAGOA.x - reach; x < LAGOA.x + reach; x += STEP) {
       const px = x + (tr() - 0.5) * STEP, pz = z + (tr() - 0.5) * STEP
       const d = lagoaShoreDist(px, pz)
       if (d < 15 || d > 25 || tr() < 0.3 || heightAt(px, pz) > 4) continue
@@ -389,8 +392,11 @@ function buildTrees(coast, props) {
   for (let i = 0; i < cityPlaza.length; i++) if (cityPlaza[i] === CELL.square) squares.push(i)
   const parks = planParks(squares)
   for (const s of parks.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'tree')
-  trees.push(...parks.trees, ...coast.props.trees, ...(props.trees || []))
-  return { meshes: parkMeshes(parks), trees, parkLamps: parks.lamps, parks }
+  // the botanical garden: its trees, the imperial palms and the rest (jardim.js)
+  const jardim = planJardim()
+  for (const s of jardim.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, s.kind)
+  trees.push(...parks.trees, ...jardim.trees, ...coast.props.trees, ...(props.trees || []))
+  return { meshes: [...parkMeshes(parks), ...jardimMeshes(jardim)], trees, parkLamps: parks.lamps, parks, jardim }
 }
 
 // The scattered favela layout this replaced drew this many numbers from the
