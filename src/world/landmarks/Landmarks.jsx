@@ -12,6 +12,11 @@ import { port } from './port.js'
 import { portMeshes } from './portMeshes.js'
 import { historic } from './historic.js'
 import { historicMeshes } from './historicMeshes.js'
+import { lapa } from './lapa.js'
+import { cinelandia } from './cinelandia.js'
+import { cinelandiaMeshes } from './cinelandiaMeshes.js'
+import { lapaMeshes, tramGeometry } from './lapaMeshes.js'
+import { TRAM } from './bonde.js'
 import Halls from './Halls.jsx'
 import { vehicles, ambient } from './rides.js'
 
@@ -37,7 +42,10 @@ export default function Landmarks() {
       g.add(body, pane)
       cars.push(g)
     }
-    return { statics: [...m.statics, ...fortMeshes(fort()), ...portMeshes(port()), ...historicMeshes(historic())], cabins, cars }
+    const tram = new THREE.Group()
+    tram.rotation.order = 'YXZ'
+    tram.add(tramGeometry())
+    return { statics: [...m.statics, ...fortMeshes(fort()), ...portMeshes(port()), ...historicMeshes(historic()), ...lapaMeshes(lapa(), lm.bonde), ...cinelandiaMeshes(cinelandia())], cabins, cars, tram }
   }, [lm])
   const tmp = useRef({ a: {}, b: {}, c: {} }).current
 
@@ -61,6 +69,15 @@ export default function Landmarks() {
       g.position.set((tmp.a.x + tmp.b.x) / 2, (tmp.a.y + tmp.b.y) / 2 + 0.55, (tmp.a.z + tmp.b.z) / 2)
       g.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0)
     })
+    // the bonde: between its bogies on its track
+    const mid = vehicles.tram.s - TRAM.car / 2
+    trackAt(lm.bonde, mid - TRAM.car * 0.3, tmp.a)
+    trackAt(lm.bonde, mid + TRAM.car * 0.3, tmp.b)
+    {
+      const dx = tmp.b.x - tmp.a.x, dy = tmp.b.y - tmp.a.y, dz = tmp.b.z - tmp.a.z
+      built.tram.position.set((tmp.a.x + tmp.b.x) / 2, (tmp.a.y + tmp.b.y) / 2, (tmp.a.z + tmp.b.z) / 2)
+      built.tram.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0)
+    }
   })
 
   return (
@@ -68,6 +85,7 @@ export default function Landmarks() {
       {built.statics.map((o, i) => <primitive key={i} object={o} />)}
       {built.cabins.map((c, i) => <primitive key={`c${i}`} object={c.group} />)}
       {built.cars.map((g, i) => <primitive key={`t${i}`} object={g} />)}
+      <primitive object={built.tram} />
       <Halls />
     </group>
   )

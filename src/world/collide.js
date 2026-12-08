@@ -52,8 +52,8 @@ export function groundAt(x, z, out) {
     return FORT.y
   }
   onFort = false
-  // the downtown squares' paving (Praça Mauá and Praça XV level with the quays, Candelária's island)
-  const sq = x > 2870 ? squareAt(x, z) : null
+  // the downtown squares' paving (Praça Mauá and Praça XV level with the quays, Candelária's island, Cinelândia, Lapa)
+  const sq = x > 2440 ? squareAt(x, z) : null
   if (sq) {
     onQuay = true
     onFavela = false

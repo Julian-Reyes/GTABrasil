@@ -79,8 +79,8 @@ const LEGACY_NS_LINES = 79 // north–south lines in the grid before it grew
 // Praça XV to Candelária as Primeiro de Março does, Ouvidor passes the Colombo's block and Gonçalves Dias its front,
 // Luís de Camões the Real Gabinete's, and the avenue Presidente Vargas comes in from the west to Candelária's island.
 const REAL_NAMES = {
-  ns: { 2912: 'R. Primeiro de Março', 2702: 'R. Gonçalves Dias' },
-  ew: { [-2148]: 'R. do Ouvidor', [-2232]: 'R. Luís de Camões', [-2190]: 'Av. Presidente Vargas' },
+  ns: { 2912: 'R. Primeiro de Março', 2702: 'R. Gonçalves Dias', 2744: 'Av. Rio Branco', 2660: 'R. Senador Dantas', 2576: 'R. do Lavradio', 2450: 'R. Joaquim Silva' },
+  ew: { [-2148]: 'R. do Ouvidor', [-2232]: 'R. Luís de Camões', [-2190]: 'Av. Presidente Vargas', [-1812]: 'Av. Mem de Sá', [-1938]: 'Av. Rep. do Paraguai', [-1854]: 'R. Evaristo da Veiga' },
 }
 const realName = (axis, at) => REAL_NAMES[axis][Math.round(at)]
 

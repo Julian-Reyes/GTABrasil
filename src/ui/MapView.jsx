@@ -60,8 +60,7 @@ export function drawRides(ctx, X, Y, scale, w, h) {
   ctx.stroke()
   ctx.setLineDash([])
   // the railway: red sleepers on a dark line
-  const t = lm.trem.track
-  for (const [colour, width, dash] of [['rgba(16, 36, 58, 0.85)', 3, []], ['#d8463a', 1.6, [3, 3]]]) {
+  for (const [t, red] of [[lm.trem.track, '#d8463a'], [lm.bonde.track, '#e8b923']]) for (const [colour, width, dash] of [['rgba(16, 36, 58, 0.85)', 3, []], [red, 1.6, [3, 3]]]) {
     ctx.strokeStyle = colour
     ctx.lineWidth = Math.max(width * 0.6, Math.min(width * 1.4, width * scale * 2))
     ctx.setLineDash(dash)
@@ -87,7 +86,7 @@ export function drawRides(ctx, X, Y, scale, w, h) {
     ctx.fill()
     ctx.stroke()
     ctx.fillStyle = '#fff'
-    ctx.fillText(ride.id === 'bondinho' ? '🚡' : '🚞', x, y + 0.5)
+    ctx.fillText(ride.id === 'bondinho' ? '🚡' : ride.id === 'bonde' ? '🚋' : '🚞', x, y + 0.5)
   }
 }
 

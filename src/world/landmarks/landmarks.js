@@ -6,9 +6,10 @@
 // steps off), and rides.js plays the trip between them as a short film. Everything that stands is here too: the
 // stations' walls and floors, the terraces and their railings (solids the courier walks on and along), the cables,
 // the track. landmarkMeshes.js draws them, Landmarks.jsx moves the cabins and the train.
-import { mulberry32, favelaAt, PRAIA_VERMELHA, COSME_VELHO, CORCOVADO } from '../terrain.js'
+import { mulberry32, favelaAt, landmarkSite, PRAIA_VERMELHA, COSME_VELHO, CORCOVADO } from '../terrain.js'
 import { terrainAt } from '../terrainGrid.js'
 import { Field, makeMask, searchPath, resample, smoothPath, lengths, fitProfile, relax } from '../favelas/roadDesign.js'
+import { planBonde } from './bonde.js'
 
 /** The bondinho's glass cabin (metres); it hangs `hang` under its cable, two cables to a span, `lane` either side. */
 export const CABIN = { w: 3.2, l: 4.4, h: 2.7, hang: 2.6, lane: 2.6 }
@@ -287,9 +288,9 @@ let plan = null
 /** Both landmarks, planned once. */
 export function landmarks() {
   if (!plan) {
-    const bondinho = planBondinho(), trem = planTrem()
+    const bondinho = planBondinho(), trem = planTrem(), bonde = planBonde()
     plan = {
-      rides: [bondinho, trem], bondinho, trem,
+      rides: [bondinho, trem, bonde], bondinho, trem, bonde,
       // the roads up to the stations from the city's edge (edgeRoads.js lays them)
       routes: [
         { name: 'Avenida Pasteur', near: { x: PRAIA_VERMELHA.ax - 60, z: PRAIA_VERMELHA.az }, to: { x: PRAIA_VERMELHA.ax + (PRAIA_VERMELHA.bx - PRAIA_VERMELHA.ax) * 0.82, z: PRAIA_VERMELHA.az + (PRAIA_VERMELHA.bz - PRAIA_VERMELHA.az) * 0.82 } },
@@ -302,12 +303,13 @@ export function landmarks() {
 
 /** True near the track or a station, where roads and trees keep off. */
 export function nearLandmark(x, z, pad = 6) {
-  const { trem, bondinho } = landmarks()
+  if (landmarkSite(x, z, pad)) return true
+  const { trem, bondinho, bonde } = landmarks()
   for (const s of bondinho.stations) if (inBox(s, x, z, pad)) return true
   if (Math.hypot(x - trem.baseHall.x, z - trem.baseHall.z) < 16 + pad) return true
   if (!trackHash) {
     trackHash = new Map()
-    for (const p of trem.track) {
+    for (const p of [...trem.track, ...bonde.track]) {
       const k = `${Math.floor(p.x / 16)},${Math.floor(p.z / 16)}`
       if (!trackHash.has(k)) trackHash.set(k, [])
       trackHash.get(k).push(p)
