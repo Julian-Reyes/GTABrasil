@@ -10,6 +10,9 @@ import { fort } from './fort.js'
 import { fortMeshes } from './fortMeshes.js'
 import { port } from './port.js'
 import { portMeshes } from './portMeshes.js'
+import { historic } from './historic.js'
+import { historicMeshes } from './historicMeshes.js'
+import Halls from './Halls.jsx'
 import { vehicles, ambient } from './rides.js'
 
 export default function Landmarks() {
@@ -34,7 +37,7 @@ export default function Landmarks() {
       g.add(body, pane)
       cars.push(g)
     }
-    return { statics: [...m.statics, ...fortMeshes(fort()), ...portMeshes(port())], cabins, cars }
+    return { statics: [...m.statics, ...fortMeshes(fort()), ...portMeshes(port()), ...historicMeshes(historic())], cabins, cars }
   }, [lm])
   const tmp = useRef({ a: {}, b: {}, c: {} }).current
 
@@ -65,6 +68,7 @@ export default function Landmarks() {
       {built.statics.map((o, i) => <primitive key={i} object={o} />)}
       {built.cabins.map((c, i) => <primitive key={`c${i}`} object={c.group} />)}
       {built.cars.map((g, i) => <primitive key={`t${i}`} object={g} />)}
+      <Halls />
     </group>
   )
 }

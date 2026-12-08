@@ -19,7 +19,7 @@
 //  - Botafogo / Humaitá and Gávea / Jardim Botânico: towers mixed with older
 //    two-storey shops and tile-roofed houses.
 //  - Next to the favelas: unfinished brick and concrete, blue water tanks.
-import { heightAt, coastZ, inland, cityAllowed, rowKey, rioAt, runwayDist, SANTOS_DUMONT, portSite, favelaAt, lagoaE, lagoaShoreDist, jockeyE, jardimDist, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
+import { heightAt, coastZ, inland, cityAllowed, rowKey, rioAt, runwayDist, SANTOS_DUMONT, landmarkBlock, favelaAt, lagoaE, lagoaShoreDist, jockeyE, jardimDist, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
 import { onSeafront, toCoast, spanAt, coastPoint, coastAxes, SPANS, N } from './coast.js'
 import { SIDEWALK, BUILD_HALF, blockEdges, roadHalfNS } from './streetGrid.js'
 
@@ -223,7 +223,7 @@ export function blockSites() {
       const d = inland(x, z)
       why[i] = d < 88 ? WHY.sea
         : !cityAllowed(x, z) ? WHY.hill
-        : runwayDist(x, z) < SANTOS_DUMONT.reach || portSite(x, z, 21) || lagoaShoreDist(x, z) < 62 || jockeyE(x, z) < 1.5 || jardimDist(x, z) < 40 ? WHY.park
+        : runwayDist(x, z) < SANTOS_DUMONT.reach || landmarkBlock(x, z) || lagoaShoreDist(x, z) < 62 || jockeyE(x, z) < 1.5 || jardimDist(x, z) < 40 ? WHY.park
         : favelaAt(x, z, 40) ? WHY.favela : WHY.built
       if (why[i] !== WHY.built) continue
       const h = heightAt(x, z), slope = slopeAt(x, z)

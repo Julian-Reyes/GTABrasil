@@ -470,12 +470,46 @@ export const MAUA = {
   x0: 2928, x1: 2992, z0: -2558, z1: -2468, y: QUAY_Y + 0.03, bank: 14,
   sites: [[2878, 2996, -2562, -2452], [2696, 2772, -2590, -2528]],
 }
-/** On Praça Mauá's paving. */
-export const onMauaPlaza = (x, z) => x > MAUA.x0 && x < MAUA.x1 && z > MAUA.z0 && z < MAUA.z1
-/** A port landmark's site (no city block on it). */
-export function portSite(x, z, pad = 0) {
-  for (const [x0, x1, z0, z1] of MAUA.sites) if (x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad) return true
-  return false
+/**
+ * The historic core round Praça XV (landmarks/historic.js, colombo.js, gabinete.js). Its blocks are grid cells
+ * (x0..x1, z0..z1 on the grid lines), so the streets along them run on where a built block faces them and stop
+ * where two landmarks face each other: Praça XV and the Arco do Teles' block meet with no street between, and
+ * Rua Primeiro de Março (the grid line at x 2912) breaks round Candelária's island.
+ */
+export const CORE = {
+  praca: { x0: 2912, x1: 3040, z0: -2106, z1: -2010 }, // Praça XV: the Paço, the fountain, the ferry station on the quay
+  teles: { x0: 2912, x1: 2954, z0: -2148, z1: -2106 }, // the Arco do Teles and the Travessa do Comércio behind it
+  carmo: { x0: 2870, x1: 2912, z0: -2106, z1: -2064 }, // the Carmo churches across Primeiro de Março from the Paço
+  candelaria: { x0: 2870, x1: 2954, z0: -2232, z1: -2148 }, // Candelária on its island, closing Presidente Vargas (z -2190)
+  colombo: { x0: 2702, x1: 2744, z0: -2148, z1: -2106 }, // the Confeitaria Colombo's block, its front on Gonçalves Dias (x 2702)
+  gabinete: { x0: 2618, x1: 2660, z0: -2232, z1: -2190 }, // the Real Gabinete's block, its front on Luís de Camões (z -2232)
+}
+/** Praça XV's paving, from Primeiro de Março's kerb to the quay's deck, at the deck's height. */
+export const PRACA_XV = { x0: 2917, x1: 3032, z0: -2104, z1: -2028, y: QUAY_Y + 0.03, bank: 10 }
+/** Candelária's island, kerb to kerb, level at the ground's height in its middle. */
+export const CANDELARIA = { x0: 2875, x1: 2947.5, z0: -2227, z1: -2143, y: null, bank: 8 }
+/** The level paved squares: the terrain is kept just under each and eases back to the ground round it. */
+export const SQUARES = [MAUA, PRACA_XV, CANDELARIA]
+/** A square's level (Candelária's from the natural ground, worked out once). */
+export function squareY(sq) {
+  if (sq.y === null) sq.y = heightAt((sq.x0 + sq.x1) / 2, (sq.z0 + sq.z1) / 2, true)
+  return sq.y
+}
+/** The square whose paving (x, z) is on, or null. */
+export function squareAt(x, z) {
+  if (x < 2870) return null
+  for (const s of SQUARES) if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return s
+  return null
+}
+const CORE_SITES = Object.values(CORE).map((r) => [r.x0, r.x1, r.z0, r.z1])
+const within = (list, x, z, pad) => list.some(([x0, x1, z0, z1]) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad)
+/** Within `pad` metres of a landmark's site downtown: the port's, the historic core's. */
+export function landmarkSite(x, z, pad = 0) {
+  return x > 2500 && (within(MAUA.sites, x, z, pad) || within(CORE_SITES, x, z, pad))
+}
+/** Whether the block centred at (x, z) is left to a landmark: any touching a port site, the core's own cells. */
+export function landmarkBlock(x, z) {
+  return x > 2500 && (within(MAUA.sites, x, z, 21) || within(CORE_SITES, x, z, 0))
 }
 
 /** Distance from the Praia Vermelha capsule's axis, and how far along it (0 at a, 1 at b). */
@@ -495,11 +529,16 @@ export function landmarkGround(x, z) {
 }
 
 function landmarkHeight(x, z, h) {
-  // Praça Mauá, level (the terrain just under its paving), easing back into the ground round it
-  if (x > MAUA.x0 - MAUA.bank && x < MAUA.x1 + MAUA.bank && z > MAUA.z0 - MAUA.bank && z < MAUA.z1 + MAUA.bank) {
-    const out = Math.hypot(Math.max(MAUA.x0 - x, 0, x - MAUA.x1), Math.max(MAUA.z0 - z, 0, z - MAUA.z1))
-    const k = sstep(0, MAUA.bank, out)
-    if (h > 0) h = (MAUA.y - 0.25) * (1 - k) + h * k
+  // the downtown squares (Praça Mauá, Praça XV, Candelária's island), level (the terrain just under their paving),
+  // easing back into the ground round them
+  if (x > 2860) {
+    for (const S of SQUARES) {
+      if (x > S.x0 - S.bank && x < S.x1 + S.bank && z > S.z0 - S.bank && z < S.z1 + S.bank) {
+        const out = Math.hypot(Math.max(S.x0 - x, 0, x - S.x1), Math.max(S.z0 - z, 0, z - S.z1))
+        const k = sstep(0, S.bank, out)
+        if (h > 0) h = (squareY(S) - 0.25) * (1 - k) + h * k
+      }
+    }
   }
   // the fort's square, level with its grounds; under the grounds (drawn by fortMeshes.js) the terrain kept just below
   const fp = FORT.plaza, pd = Math.hypot(x - fp.x, z - fp.z)
@@ -633,6 +672,12 @@ export const LANDMARKS = [
   { name: 'Praça XV', x: 2970, z: -2050, r: 90 },
   { name: 'Praça Mauá', x: 2960, z: -2500, r: 90 },
   { name: 'Museu do Amanhã', x: 3110, z: -2525, r: 85 },
+  { name: 'Paço Imperial', x: 2932, z: -2064, r: 32 },
+  { name: 'Arco do Teles', x: 2934, z: -2126, r: 24 },
+  { name: 'Estação das Barcas', x: 3036, z: -2018, r: 24 },
+  { name: 'Igreja da Candelária', x: 2908, z: -2190, r: 48 },
+  { name: 'Confeitaria Colombo', x: 2722, z: -2123, r: 22 },
+  { name: 'Real Gabinete Português de Leitura', x: 2639, z: -2212, r: 22 },
   { name: 'Museu de Arte do Rio', x: 2896, z: -2510, r: 34 },
   { name: 'Pedra do Sal', x: 2738, z: -2553, r: 42 },
   { name: 'Boulevard Olímpico', x: 2810, z: -2660, r: 75 },

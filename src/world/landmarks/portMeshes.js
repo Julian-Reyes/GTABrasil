@@ -5,72 +5,13 @@
 import * as THREE from 'three'
 import { MAUA } from '../terrain.js'
 import { terrainAt } from '../terrainGrid.js'
-import { NIGHT } from '../env.js'
+import { builder, nightMaterial, sobrado } from './build.js'
 import { skyEnvironment } from '../skyEnvironment.js'
 import { makeInstanced } from '../instancing.js'
 import { propMaterial, tableGeo, chairGeo } from '../propParts.js'
 import { benchGeo, parkLampGeo } from '../parkMeshes.js'
 import { deckMaterial } from '../quayMeshes.js'
 import { MUSEUM, MAR, A_NOITE, STATUE, PEDRA_DO_SAL, roofAt } from './port.js'
-
-const col = new THREE.Color(), lit = new THREE.Color()
-
-/** Collects geometry by material: each piece's triangles, its colour, and its colour when lit at night. */
-function builder() {
-  const pos = [], cols = [], lits = []
-  const self = {
-    add(geom, color, light = null) {
-      const g = geom.index ? geom.toNonIndexed() : geom
-      const p = g.attributes.position
-      col.set(color)
-      if (light) lit.set(light)
-      for (let i = 0; i < p.count; i++) {
-        pos.push(p.getX(i), p.getY(i), p.getZ(i))
-        cols.push(col.r, col.g, col.b)
-        if (light) lits.push(lit.r, lit.g, lit.b)
-        else lits.push(0, 0, 0)
-      }
-      return self
-    },
-    /** A box from y0 to y1, centred on (x, z), turned ry. */
-    box(x, z, sx, sz, y0, y1, ry, color, light) {
-      return self.add(new THREE.BoxGeometry(sx, y1 - y0, sz).translate(0, (y1 - y0) / 2, 0).rotateY(ry).translate(x, y0, z), color, light)
-    },
-    /** Triangles from flat [x, y, z, ...] (front faces counter-clockwise). */
-    tris(flat, color, light) {
-      const g = new THREE.BufferGeometry()
-      g.setAttribute('position', new THREE.Float32BufferAttribute(flat, 3))
-      return self.add(g, color, light)
-    },
-    mesh(material, { cast = true } = {}) {
-      const g = new THREE.BufferGeometry()
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-      g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3))
-      g.setAttribute('aLit', new THREE.Float32BufferAttribute(lits, 3))
-      g.computeVertexNormals()
-      const m = new THREE.Mesh(g, material)
-      m.castShadow = cast
-      m.receiveShadow = true
-      return m
-    },
-  }
-  return self
-}
-
-/** Flat-shaded, vertex-coloured; `aLit` glows at night (windows, the floodlit museum). */
-function nightMaterial(extra = {}) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, ...extra })
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uNight = NIGHT
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aLit;\nvarying vec3 vLit;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = aLit;')
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying vec3 vLit;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vLit * uNight * 1.6;')
-  }
-  return mat
-}
 
 // ---- the mural: big portraits made of coloured facets, in the spirit of the boulevard's (not a copy of it) ----
 function muralTexture() {
@@ -378,25 +319,7 @@ export function portMeshes(P) {
   }
 
   // ---- the old houses round the largo and up the hill ----
-  for (const h of P.houses) {
-    const c = Math.cos(h.ry), s = Math.sin(h.ry)
-    const at = (dx, dz) => [h.x + c * dx + s * dz, h.z - s * dx + c * dz]
-    matte.box(h.x, h.z, h.w, h.d, h.y - 3, h.y + h.h, h.ry, h.paint)
-    matte.box(h.x, h.z, h.w + 0.3, h.d + 0.3, h.y + h.h - 0.5, h.y + h.h, h.ry, WHITE)
-    matte.box(h.x, h.z, h.w + 0.1, h.d + 0.1, h.y - 3, h.y + 0.6, h.ry, '#9a9186')
-    if (h.roof) matte.add(new THREE.ConeGeometry(Math.hypot(h.w, h.d) / 2 + 0.4, 2.4, 4, 1).rotateY(Math.PI / 4).scale(1, 1, h.d / h.w).rotateY(h.ry).translate(h.x, h.y + h.h + 1.2, h.z), '#b4532a')
-    // the front: a door and windows with shutters on each storey
-    for (let f = 0; f < h.floors; f++) {
-      for (const k of [-1, 0, 1]) {
-        const [x, z] = at(k * (h.w / 3), h.d / 2 + 0.06)
-        const y = h.y + f * 3.6 + (f === 0 ? 0 : 0.9)
-        const door = f === 0 && k === 0
-        glass.box(x, z, door ? 1.4 : 1.1, 0.12, y, y + (door ? 2.6 : 1.8), h.ry, door ? '#4a3527' : GLASS, !door && (Math.floor(x * 3 + y) % 3 === 0) ? WARM : null)
-        if (!door) for (const side of [-1, 1]) { const [sx2, sz2] = at(k * (h.w / 3) + side * 0.85, h.d / 2 + 0.1); matte.box(sx2, sz2, 0.55, 0.08, y, y + 1.8, h.ry, h.shutter) }
-        matte.box(x, z, door ? 1.8 : 1.5, 0.14, y - 0.15, y, h.ry, WHITE)
-      }
-    }
-  }
+  for (const h of P.houses) sobrado(matte, glass, h)
 
   const env = skyEnvironment()
   const objects = [
