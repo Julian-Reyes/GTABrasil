@@ -4,6 +4,7 @@ import { favelaWorld } from '../world/favelas/favelaWorld.js'
 import { coastKindAt } from '../world/coast.js'
 import { jardimGround } from '../world/jardim.js'
 import { cityEdge } from '../world/cityEdge.js'
+import { fort } from '../world/landmarks/fort.js'
 
 // A street map of the whole ridable area (terrain, sea, beach and seafront,
 // favelas, every building, the favelas' streets), baked once into a canvas at
@@ -46,6 +47,21 @@ function bake() {
       img.data[o] = r; img.data[o + 1] = g; img.data[o + 2] = b; img.data[o + 3] = 235
     }
   ctx.putImageData(img, 0, 0)
+  // Forte de Copacabana: its lawns out over the sea, the road down them, the fortress
+  const F = fort()
+  ctx.setTransform(1 / BAKE.mpp, 0, 0, 1 / BAKE.mpp, -BAKE.x0 / BAKE.mpp, -BAKE.z0 / BAKE.mpp)
+  const poly = (pts, fill) => {
+    ctx.fillStyle = fill
+    ctx.beginPath()
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z)))
+    ctx.closePath()
+    ctx.fill()
+  }
+  poly(F.outline.map(([x, z]) => ({ x, z })), 'rgb(120,160,92)')
+  const road = F.paths[0]
+  poly([F.at(road.u0, road.v0), F.at(road.u1, road.v0), F.at(road.u1, road.v1), F.at(road.u0, road.v1)], 'rgb(214,208,192)')
+  poly(F.fortress.corners, 'rgb(150,142,124)')
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
   for (const s of allSolids()) {
     const fill = SOLID_COLORS[s.kind]
     if (!fill) continue // trees and poles are too small to show
