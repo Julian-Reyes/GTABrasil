@@ -32,6 +32,7 @@ const WINDOW_SHUTTER = [0x2f6b4f, 0x24507a, 0x6b4a2f, 0xf3f0e8, 0x8a3b2c].map(li
 export const WEAR = {
   leblon: [0.02, 0.18], ipanema: [0.03, 0.22], lagoa: [0.02, 0.16], gavea: [0.1, 0.38],
   copacabana: [0.3, 0.78], botafogo: [0.28, 0.75], hillside: [0.55, 0.95],
+  flamengo: [0.25, 0.65], centro: [0.3, 0.8], lapa: [0.5, 0.92], saude: [0.45, 0.9],
 }
 const wearHash = (x, z) => {
   const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453
@@ -996,10 +997,61 @@ const colourArray = (hex) => {
   return [c.r, c.g, c.b]
 }
 
-/** The meshes for a plan from buildings.js planCity() and its planDetails(). */
+/**
+ * The meshes for a plan from buildings.js planCity() and its planDetails(): one set per REGION-metre square of the
+ * city, so the renderer leaves out the squares behind the camera and out of view (one set for the whole city drew
+ * all of it, always); the materials are shared, so the shaders compile once.
+ */
+export const REGION = 1000
+/**
+ * Past this many metres from the camera a region's small parts (balconies, rails, AC units, signs, shopfronts,
+ * fences, awnings, names, bushes) are left out: a pixel spans more than they do, and the whole city's drew a fifth
+ * of the frame from three kilometres off. The buildings themselves (their windows are in the shader), their roofs
+ * and tanks, always draw.
+ */
+export const DETAIL_FAR = 700
+const detailed = [] // [mesh, x0, z0] for each region's small parts
+export function updateBuildingDetail(x, z) {
+  for (const [mesh, x0, z0] of detailed) {
+    const dx = Math.max(x0 - x, 0, x - x0 - REGION), dz = Math.max(z0 - z, 0, z - z0 - REGION)
+    mesh.visible = dx * dx + dz * dz < DETAIL_FAR * DETAIL_FAR
+  }
+}
 export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
+  const mats = {
+    facade: facadeMaterial(), flat: flatMat(), rail: flatMat({ roughness: 0.6 }), tank: flatMat({ roughness: 0.5 }), roof: flatMat({ side: THREE.DoubleSide }),
+    awning: awningMaterial(), sign: signMaterial(), name: nameMaterial(), fence: fenceMaterial(), storefront: storefrontMaterial(),
+  }
+  const regions = new Map()
+  const region = (x, z) => {
+    const key = `${Math.floor(x / REGION)},${Math.floor(z / REGION)}`
+    let r = regions.get(key)
+    if (!r) regions.set(key, (r = { buildings: [], details: {}, x0: Math.floor(x / REGION) * REGION, z0: Math.floor(z / REGION) * REGION }))
+    return r
+  }
+  for (const b of plan.buildings) region(b.x, b.z).buildings.push(b)
+  for (const [kind, list] of Object.entries(details)) {
+    if (kind === 'solids') continue
+    for (const it of list) {
+      const d = region(it.x, it.z).details
+      ;(d[kind] || (d[kind] = [])).push(it)
+    }
+  }
+  const out = []
+  detailed.length = 0
+  for (const r of regions.values()) {
+    for (const m of regionMeshes(r.buildings, r.details, mats)) {
+      out.push(m)
+      if (m.userData.detail) detailed.push([m, r.x0, r.z0])
+    }
+  }
+  return out
+}
+
+function regionMeshes(buildings, details, mats) {
+  const list = (k) => details[k] || []
   const bodies = []
-  for (const b of plan.buildings) {
+  for (const b of buildings) {
     const common = {
       ry: b.ry || 0, // the seafront row is turned to face the sea
       c: b.wall,
@@ -1016,27 +1068,33 @@ export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
       bodies.push({ ...common, x: b.x, y: b.baseY, z: b.z, sx: b.sx, sy: b.floorY + b.height - b.baseY, sz: b.sz, info: [b.styleId, b.mask, b.floorY - b.baseY, b.ground] })
     }
   }
-  for (const p of details.penthouses) {
+  for (const p of list('penthouses')) {
     bodies.push({ ...p, info: [STYLE.penthouse, 15, 0, 0], more: [1, 0, 0, 0], accent: colourArray(p.c), wear: 0 })
   }
 
-  return [
-    makeInstanced(boxGeo(), facadeMaterial(), bodies, {
+  const meshes = [
+    [bodies, () => makeInstanced(boxGeo(), mats.facade, bodies, {
       attributes: { aInfo: [4, (it) => it.info], aMore: [4, (it) => it.more], aAccent: [3, (it) => it.accent], aWear: [1, (it) => it.wear] },
-    }),
-    makeInstanced(boxGeo(), flatMat(), details.slabs, { cast: false }),
-    makeInstanced(boxGeo(), flatMat({ roughness: 0.6 }), details.rails, { cast: false }),
-    makeInstanced(boxGeo(), flatMat(), details.fixtures, { cast: false }),
-    makeInstanced(new THREE.CylinderGeometry(0.5, 0.5, 1, 8).translate(0, 0.5, 0), flatMat({ roughness: 0.5 }), details.tanks, { cast: false }),
-    makeInstanced(gableGeo(), flatMat({ side: THREE.DoubleSide }), details.roofs),
-    makeInstanced(awningGeo(), awningMaterial(), details.awnings, { cast: false, attributes: { aStripes: [1, (it) => it.stripes] } }),
-    makeInstanced(new THREE.PlaneGeometry(1, 1), signMaterial(), details.signs, { cast: false, attributes: { aSlot: [1, (it) => it.slot], aWear: [1, (it) => wearAt(it.x, it.z)] } }),
-    makeInstanced(new THREE.PlaneGeometry(1, 1), nameMaterial(), details.names, { cast: false, attributes: { aSlot: [1, (it) => it.slot] } }),
-    makeInstanced(new THREE.PlaneGeometry(1, 1), fenceMaterial(), details.fences, { cast: false, attributes: { aGate: [1, (it) => it.gate] } }),
-    makeInstanced(new THREE.IcosahedronGeometry(1, 0), flatMat(), details.bushes, { cast: false }),
-    makeInstanced(new THREE.PlaneGeometry(1, 1), storefrontMaterial(), details.storefronts, {
+    })],
+    [list('slabs'), (l) => makeInstanced(boxGeo(), mats.flat, l, { cast: false })],
+    [list('rails'), (l) => makeInstanced(boxGeo(), mats.rail, l, { cast: false })],
+    [list('fixtures'), (l) => makeInstanced(boxGeo(), mats.flat, l, { cast: false })],
+    [list('tanks'), (l) => makeInstanced(new THREE.CylinderGeometry(0.5, 0.5, 1, 8).translate(0, 0.5, 0), mats.tank, l, { cast: false })],
+    [list('roofs'), (l) => makeInstanced(gableGeo(), mats.roof, l)],
+    [list('awnings'), (l) => makeInstanced(awningGeo(), mats.awning, l, { cast: false, attributes: { aStripes: [1, (it) => it.stripes] } })],
+    [list('signs'), (l) => makeInstanced(new THREE.PlaneGeometry(1, 1), mats.sign, l, { cast: false, attributes: { aSlot: [1, (it) => it.slot], aWear: [1, (it) => wearAt(it.x, it.z)] } })],
+    [list('names'), (l) => makeInstanced(new THREE.PlaneGeometry(1, 1), mats.name, l, { cast: false, attributes: { aSlot: [1, (it) => it.slot] } })],
+    [list('fences'), (l) => makeInstanced(new THREE.PlaneGeometry(1, 1), mats.fence, l, { cast: false, attributes: { aGate: [1, (it) => it.gate] } })],
+    [list('bushes'), (l) => makeInstanced(new THREE.IcosahedronGeometry(1, 0), mats.flat, l, { cast: false })],
+    [list('storefronts'), (l) => makeInstanced(new THREE.PlaneGeometry(1, 1), mats.storefront, l, {
       cast: false,
       attributes: { aShop: [4, (it) => [it.slot === PIZZA_SLOT ? 9 : it.kind, it.closed ? 1 : 0, it.depth, it.seed]] },
-    }),
+    })],
   ]
+  const always = new Set([bodies, list('roofs'), list('tanks')])
+  return meshes.filter(([l]) => l.length).map(([l, make]) => {
+    const m = make(l)
+    m.userData.detail = !always.has(l)
+    return m
+  })
 }

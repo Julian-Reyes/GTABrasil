@@ -5,7 +5,7 @@
 // Grid lines: north–south line c runs along x = CITY.x0 + c * CITY.cell,
 // east–west line r along z = CITY.z0 + r * CITY.cell. A junction (c, r) is
 // where they cross; its four arms are N (-z), E (+x), S (+z), W (-x).
-import { mulberry32, CITY, cityCols, cityRows } from './terrain.js'
+import { mulberry32, CITY, cityCols, cityRows, rowKey } from './terrain.js'
 import { districtAt } from './buildings.js'
 import { ROAD, PARKING, majorNS, majorEW, roadHalfNS, roadHalfEW } from './streetGrid.js'
 
@@ -24,10 +24,27 @@ export const CROSSWALK = { from: 1.4, to: 4.4, stop: 5.2 }
 // stones. Copacabana borders its with geometric bands, Ipanema and Leblon lay
 // black diamonds; Lagoa, Gávea and the hills have gone over to concrete.
 export const PAVING = { pedra: 0, copacabana: 1, ipanema: 2, concrete: 3 }
-const DISTRICT_PAVING = { copacabana: 1, ipanema: 2, leblon: 2, botafogo: 0, lagoa: 3, gavea: 3, hillside: 3 }
+const DISTRICT_PAVING = { copacabana: 1, ipanema: 2, leblon: 2, botafogo: 0, flamengo: 0, centro: 0, lapa: 0, saude: 3, lagoa: 3, gavea: 3, hillside: 3 }
 export const pavingAt = (x, z) => DISTRICT_PAVING[districtAt(x, z)] ?? PAVING.pedra
 
 const CROSSWALK_CHANCE = 0.3 // at a junction of two side streets
+// The roll for each arm of each junction: the grid before it grew drew them in order from one stream, and its
+// junctions keep those draws; the new ones hash theirs.
+const LEGACY = { W: 79, H: 35 }
+let legacyRolls = null
+function zebraRoll(c, r, k) {
+  const lr = rowKey(r)
+  if (lr >= 0 && lr < LEGACY.H && c < LEGACY.W) {
+    if (!legacyRolls) {
+      legacyRolls = new Float32Array(LEGACY.W * LEGACY.H * 4)
+      const rnd = mulberry32(4242)
+      for (let i = 0; i < legacyRolls.length; i++) legacyRolls[i] = rnd()
+    }
+    return legacyRolls[(lr * LEGACY.W + c) * 4 + k]
+  }
+  const s = Math.sin(c * 91.7 + r * 311.3 + k * 17.1) * 43758.5453
+  return s - Math.floor(s)
+}
 
 /** Block kinds in the `cells` array (cityPlaza): a leafy square, or paving between the last buildings and the seafront. */
 export const CELL = { square: 1, forecourt: 2 }
@@ -82,15 +99,13 @@ export function planStreets(built, cells = null) {
 
   // per junction, for its N, E, S, W arms: 0 no street, 1 a street, 2 a street with a zebra crossing
   const arms = new Uint8Array(W * H * 4)
-  const rnd = mulberry32(4242)
   for (let r = 0; r < H; r++) {
     for (let c = 0; c < W; c++) {
       const has = [v(c, r - 1), h(c, r), v(c, r), h(c - 1, r)]
       const count = has.filter(Boolean).length
       const major = ns[c].major || ew[r].major
       for (let k = 0; k < 4; k++) {
-        const roll = rnd() // always drawn, so one junction never shifts another
-        if (has[k]) arms[(r * W + c) * 4 + k] = count >= 3 && (major || roll < CROSSWALK_CHANCE) ? 2 : 1
+        if (has[k]) arms[(r * W + c) * 4 + k] = count >= 3 && (major || zebraRoll(c, r, k) < CROSSWALK_CHANCE) ? 2 : 1
       }
     }
   }

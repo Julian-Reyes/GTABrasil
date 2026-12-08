@@ -19,7 +19,7 @@
 //  - Botafogo / Humaitá and Gávea / Jardim Botânico: towers mixed with older
 //    two-storey shops and tile-roofed houses.
 //  - Next to the favelas: unfinished brick and concrete, blue water tanks.
-import { heightAt, coastZ, favelaAt, lagoaE, lagoaShoreDist, jockeyE, jardimDist, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
+import { heightAt, coastZ, inland, cityAllowed, rowKey, rioAt, runwayDist, SANTOS_DUMONT, portSite, favelaAt, lagoaE, lagoaShoreDist, jockeyE, jardimDist, slopeAt, mulberry32, CITY, cityCols, cityRows } from './terrain.js'
 import { onSeafront, toCoast, spanAt, coastPoint, coastAxes, SPANS, N } from './coast.js'
 import { SIDEWALK, BUILD_HALF, blockEdges, roadHalfNS } from './streetGrid.js'
 
@@ -135,6 +135,14 @@ const DISTRICTS = {
   lagoa: { mix: { apartment: 1 }, floors: [10, 17], spread: 4, shops: 0.1, marquise: 0, balcony: 0.9, glass: 0.7, ac: 0.05, tile: 0.2, penthouse: 0.55, fence: 0.7, tall: 0.1 },
   botafogo: { mix: { apartment: 0.55, shop: 0.25, house: 0.2 }, floors: [6, 14], spread: 4, shops: 0.6, marquise: 0.3, balcony: 0.5, glass: 0.4, ac: 0.2, tile: 0.2, penthouse: 0.25, fence: 0.35, tall: 0.1 },
   gavea: { mix: { apartment: 0.45, shop: 0.2, house: 0.35 }, floors: [4, 10], spread: 3, shops: 0.4, marquise: 0.1, balcony: 0.6, glass: 0.5, ac: 0.15, tile: 0.1, penthouse: 0.3, fence: 0.5, tall: 0.05 },
+  // Flamengo: a wall of 1930s–60s apartment buildings, Art Deco among them, facing the Aterro
+  flamengo: { mix: { apartment: 0.86, shop: 0.14 }, floors: [8, 14], spread: 3, shops: 0.55, marquise: 0.35, balcony: 0.4, glass: 0.2, ac: 0.3, tile: 0.25, penthouse: 0.2, fence: 0.4, tall: 0.1 },
+  // the centre: office towers over shops, older five- to ten-storey blocks between them
+  centro: { mix: { apartment: 0.72, shop: 0.28 }, floors: [7, 22], spread: 9, shops: 0.92, marquise: 0.45, balcony: 0.05, glass: 0.1, ac: 0.45, tile: 0.1, penthouse: 0.05, fence: 0.05, tall: 0.35 },
+  // Lapa and Glória: two- and three-storey sobrados with bars and shops underneath, the odd apartment block
+  lapa: { mix: { shop: 0.5, house: 0.3, apartment: 0.2 }, floors: [3, 8], spread: 3, shops: 0.75, marquise: 0.1, balcony: 0.35, glass: 0, ac: 0.25, tile: 0.05, penthouse: 0, fence: 0.1, tall: 0 },
+  // Saúde and Gamboa: the old port's low colonial houses
+  saude: { mix: { house: 0.5, shop: 0.38, raw: 0.12 }, floors: [2, 4], spread: 1, shops: 0.5, marquise: 0, balcony: 0.2, glass: 0, ac: 0.15, tile: 0, penthouse: 0, fence: 0.1, tall: 0 },
   hillside: { mix: { raw: 0.45, shop: 0.25, house: 0.2, apartment: 0.1 }, floors: [3, 5], spread: 1, shops: 0.5, marquise: 0, balcony: 0.2, glass: 0, ac: 0.15, tile: 0, penthouse: 0, fence: 0.2, tall: 0 },
 }
 /** The row facing the sea on Avenida Atlântica, Vieira Souto and Delfim Moreira. */
@@ -144,10 +152,29 @@ const SEAFRONT = { floors: [10, 15], shops: 0.3, marquise: 0.2, balcony: 0.85, g
 export function districtAt(x, z) {
   if (favelaAt(x, z, 55)) return 'hillside' // just the streets climbing into a favela
   if (lagoaE(x, z) < 2.3) return 'lagoa'
+  if (z < -620 && x > 1250) return downtownDistrict(x, z)
   if (z < -620) return x > -150 ? 'botafogo' : 'gavea'
   if (x > -60) return 'copacabana'
   if (x > -950) return 'ipanema'
   return 'leblon'
+}
+
+// North-east along the bay, the nearest of these real places says which neighbourhood a block is in
+const DOWNTOWN = [
+  ['botafogo', -22.9445, -43.1830], ['botafogo', -22.9500, -43.1880], ['botafogo', -22.9380, -43.1900],
+  ['flamengo', -22.9340, -43.1745], ['flamengo', -22.9280, -43.1760], ['flamengo', -22.9230, -43.1790],
+  ['lapa', -22.9135, -43.1800], ['lapa', -22.9180, -43.1770], ['lapa', -22.9200, -43.1820],
+  ['centro', -22.9090, -43.1760], ['centro', -22.9040, -43.1770], ['centro', -22.9010, -43.1800], ['centro', -22.9060, -43.1830], ['centro', -22.9000, -43.1760],
+  ['saude', -22.8975, -43.1850], ['saude', -22.8960, -43.1920], ['saude', -22.8990, -43.1960],
+  ['botafogo', -22.9100, -43.1980], ['botafogo', -22.9040, -43.1960], // Cidade Nova, Catumbi, Estácio: mixed, like Botafogo
+].map(([d, lat, lon]) => ({ d, ...rioAt(lat, lon) }))
+function downtownDistrict(x, z) {
+  let best = 'botafogo', bd = Infinity
+  for (const p of DOWNTOWN) {
+    const d = (x - p.x) ** 2 + (z - p.z) ** 2
+    if (d < bd) { bd = d; best = p.d }
+  }
+  return best
 }
 
 const WIDTH = {
@@ -193,9 +220,10 @@ export function blockSites() {
       const i = r * cityCols + c
       const x = CITY.x0 + (c + 0.5) * CITY.cell
       const z = CITY.z0 + (r + 0.5) * CITY.cell
-      const d = coastZ(x) - z
+      const d = inland(x, z)
       why[i] = d < 88 ? WHY.sea
-        : lagoaShoreDist(x, z) < 62 || jockeyE(x, z) < 1.5 || jardimDist(x, z) < 40 ? WHY.park
+        : !cityAllowed(x, z) ? WHY.hill
+        : runwayDist(x, z) < SANTOS_DUMONT.reach || portSite(x, z, 21) || lagoaShoreDist(x, z) < 62 || jockeyE(x, z) < 1.5 || jardimDist(x, z) < 40 ? WHY.park
         : favelaAt(x, z, 40) ? WHY.favela : WHY.built
       if (why[i] !== WHY.built) continue
       const h = heightAt(x, z), slope = slopeAt(x, z)
@@ -282,9 +310,9 @@ export function planCity() {
       if (!built[i]) continue
       const x = CITY.x0 + (c + 0.5) * CITY.cell
       const z = CITY.z0 + (r + 0.5) * CITY.cell
-      const d = coastZ(x) - z
+      const d = inland(x, z)
       const edges = blockEdges(c, r)
-      const rnd = mulberry32(r * 7919 + c * 104729 + 17) // one stream per block
+      const rnd = mulberry32(rowKey(r) * 7919 + c * 104729 + 17) // one stream per block (its row in the old grid: rowKey)
       // which sides face the hills (a row there is the city's fringe: lower, houses, the odd empty lot)
       const hill = (cc, rr) => cc >= 0 && rr >= 0 && cc < cityCols && rr < cityRows && why[rr * cityCols + cc] === WHY.hill
       taken.add(i)
@@ -562,7 +590,7 @@ function planSpill(out, built, why, plazas) {
       if (!sides.n && !sides.s && !sides.w && !sides.e) continue
       const cx = CITY.x0 + (c + 0.5) * CITY.cell, cz = CITY.z0 + (r + 0.5) * CITY.cell
       if (heightAt(cx, cz) > SPILL.height || slopeAt(cx, cz) > SPILL.slope) continue
-      const rnd = mulberry32(r * 7919 + c * 104729 + 9001)
+      const rnd = mulberry32(rowKey(r) * 7919 + c * 104729 + 9001)
       const { w, e, n, s } = blockEdges(c, r)
       const block = { prof: SPILL, blockFloors: 3, seafront: false, spill: true }
       // a stretch of each side facing the city, never the whole of it

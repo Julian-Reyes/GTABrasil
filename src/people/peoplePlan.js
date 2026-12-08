@@ -77,8 +77,15 @@ function person(x, y, z, ry, kind, rnd, setting, occupancy, extra = {}) {
  * whether they're there then. From lists of { x, y, z, ry } (y the floor), the beach's nets (ry: the net's axis
  * inland) and tents (ry: facing the sea), and `waterline` points { x, y, z, ry: facing the sea }.
  */
-export function planStaticPeople({ chairs = [], kioskChairs = [], benches = [], beachChairs = [], towels = [], nets = [], tents = [], waterline = [] }) {
+export function planStaticPeople({ chairs = [], kioskChairs = [], benches = [], beachChairs = [], towels = [], nets = [], tents = [], waterline = [], crowd = [] }) {
   const out = []
+  // a landmark's own people (landmarks/): { x, y, z, ry, pose (POSE), setting, day, night (chances), pace?, flags? }
+  for (const c of crowd) {
+    const rnd = placeRnd(c.x, c.z, 11)
+    const p = person(c.x, c.y, c.z, c.ry, c.pose, rnd, c.setting || 'promenade', [c.day, c.night], { flags: c.flags || 0 })
+    if (c.pace) p.pose[2] = c.pace
+    out.push(p)
+  }
   const sit = (list, setting, occupancy, bottle, drink = FLAG.bottle) => {
     for (const c of list) {
       const rnd = placeRnd(c.x, c.z, 1)

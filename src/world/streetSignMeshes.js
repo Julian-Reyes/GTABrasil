@@ -120,7 +120,7 @@ function signAtlas() {
 }
 
 // ---- the plaque atlas -----------------------------------------------------------------------
-const PC = 8, PR = 16, PW = 256, PH = 64
+const PC = 8, PR = 32, PW = 256, PH = 64
 const BLANK_PLAQUE = PC * PR - 1
 
 function plaqueAtlas(streets) {

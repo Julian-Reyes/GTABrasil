@@ -22,7 +22,7 @@ const input = { details, streets, districtAt, solids }
 const spots = planSpots(input)
 
 test('pickup and drop-off counts, kinds and districts', () => {
-  assert.ok(spots.pickups.length >= 300 && spots.pickups.length <= 1500, `${spots.pickups.length} pickups`)
+  assert.ok(spots.pickups.length >= 300 && spots.pickups.length <= 4500, `${spots.pickups.length} pickups`)
   assert.ok(spots.dropoffs.length >= 350 && spots.dropoffs.length <= 2000, `${spots.dropoffs.length} drop-offs`)
   for (const p of spots.pickups) {
     assert.equal(CARGO_BY_NAME[p.name], p.cargo)

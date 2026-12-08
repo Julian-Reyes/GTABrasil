@@ -19,7 +19,7 @@ test('every street has its own name, and every plaque one of them', () => {
   const names = streetNames(streets)
   const all = [...names.ns, ...names.ew]
   assert.equal(new Set(all).size, all.length, 'no two streets share a name')
-  assert.ok(all.length <= 127, 'they fit on the plaque atlas')
+  assert.ok(all.length <= 255, 'they fit on the plaque atlas')
   for (const p of signs.plaques) assert.ok(p.aTile >= 0 && p.aTile < all.length)
   assert.ok(names.ns.every((n, c) => n.startsWith(streets.ns[c].major ? 'Av.' : 'R.')))
 })

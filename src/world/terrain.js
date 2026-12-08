@@ -42,8 +42,139 @@ export function coastZ(x) {
   z += 150 * Math.exp(-(((x + 120) / 90) ** 2)) // Arpoador point
   z += 60 * sstep(-1700, -1850, x) // Vidigal cliffs
   z -= 190 * bump((x + 2750) / 480) // São Conrado beach
-  z -= (x - 1450) * 1.4 * sstep(1400, 1600, x) // Guanabara Bay entrance to the east
-  return z
+  return z // (the bay to the east is BAY's: its shore isn't a function of x)
+}
+
+// ---- Guanabara Bay -------------------------------------------------------------------------------
+// Real places downtown, put on the map by one similarity: real north points to the map's north-east (the map is
+// turned so Copacabana's beach runs east–west), RIO.scale metres per real kilometre (a little less squeezed than
+// the South Zone, so the old centre's streets stay streets), anchored so Morro da Urca lands on its hill.
+export const RIO = { lat: -22.9105, lon: -43.176, scale: 420, n: [0.665, -0.747], e: [0.747, 0.665], x: 2668, z: -1861 }
+/** A real place (degrees) on the map, by RIO's transform: { x, z }. */
+export function rioAt(lat, lon) {
+  const N = (lat - RIO.lat) * 110.57, E = (lon - RIO.lon) * 102.54
+  return { x: RIO.x + RIO.scale * (E * RIO.e[0] + N * RIO.n[0]), z: RIO.z + RIO.scale * (E * RIO.e[1] + N * RIO.n[1]) }
+}
+
+/**
+ * The bay's shore, from the Atlantic by Babilônia round Urca, into Botafogo's cove and out by Morro da Viúva, up
+ * Flamengo's beach to the Glória marina, round Santos Dumont's landfill, past Praça XV to Praça Mauá, round its pier
+ * and away north-west along the port (Saúde, Gamboa) off the map. Land on the left going along it. Each point starts
+ * a stretch of its kind: `rock` and `beach` slope into the water as the Atlantic shore does, a `quay` stands 2.4 m
+ * over deep water (quays.js draws its wall and deck).
+ */
+export const SHORE = { rock: 0, beach: 1, quay: 2 }
+export const BAY_SHORE = [
+  [1440, 60, 'rock'], [1593, -200, 'rock'], [1736, -400, 'rock'], [1830, -560, 'rock'],
+  // Botafogo's cove: along Urca's side (Av. Pasteur), the beach round its west, out by Morro da Viúva
+  [1760, -592, 'rock'], [1640, -606, 'rock'], [1520, -628, 'beach'], [1452, -668, 'beach'], [1438, -728, 'beach'],
+  [1490, -786, 'beach'], [1580, -822, 'beach'], [1690, -838, 'rock'], [1760, -836, 'rock'], [1806, -812, 'rock'],
+  // Flamengo's beach, along the Aterro
+  [1836, -846, 'beach'], [1950, -946, 'beach'], [2090, -1058, 'beach'], [2230, -1160, 'beach'], [2366, -1248, 'beach'],
+  // the Glória marina, the Aterro's quay round to the airport
+  [2440, -1296, 'quay'], [2520, -1352, 'quay'], [2600, -1420, 'quay'], [2700, -1440, 'quay'],
+  // Santos Dumont, on its landfill out into the bay
+  [2810, -1330, 'quay'], [3360, -1588, 'quay'], [3384, -1650, 'quay'], [3300, -1716, 'quay'],
+  // Praça XV and the quay north to Praça Mauá
+  [3110, -1860, 'quay'], [3040, -1990, 'quay'], [3070, -2120, 'quay'], [3086, -2300, 'quay'], [3060, -2440, 'quay'],
+  // Píer Mauá, out east
+  [3010, -2480, 'quay'], [3236, -2494, 'quay'], [3240, -2560, 'quay'], [3010, -2556, 'quay'],
+  // the port, away north-west
+  [2930, -2620, 'quay'], [2700, -2800, 'quay'], [2460, -2990, 'quay'], [2240, -3190, 'quay'], [2020, -3400, 'quay'], [1880, -3700, 'quay'],
+]
+// the rest of the water: off the map's north and east edges, round to the Atlantic
+const BAY_CLOSE = [[3900, -3900], [3900, 700], [1440, 700]]
+const BAY_RASTER = { x0: 760, z0: -3700, x1: 3700, z1: 760, step: 8 }
+let bayGrid = null
+function buildBay() {
+  const pts = [...BAY_SHORE.map(([x, z]) => [x, z]), ...BAY_CLOSE], kinds = BAY_SHORE.map((p) => SHORE[p[2]])
+  const n = pts.length, shoreEdges = BAY_SHORE.length - 1
+  // exact signed distance and nearest shore kind at a point
+  const exact = (x, z, out) => {
+    let best = Infinity, bk = 0, inside = false
+    for (let a = n - 1, b = 0; b < n; a = b++) {
+      const [ax, az] = pts[a], [bx, bz] = pts[b]
+      if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside
+      if (a >= shoreEdges) continue // the closing edges far off the map are no shore
+      const ex = bx - ax, ez = bz - az
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)))
+      const d = (x - ax - ex * t) ** 2 + (z - az - ez * t) ** 2
+      if (d < best) { best = d; bk = kinds[a] }
+    }
+    out.k = bk
+    return inside ? -Math.sqrt(best) : Math.sqrt(best)
+  }
+  const R = BAY_RASTER, W = Math.round((R.x1 - R.x0) / R.step) + 1, H = Math.round((R.z1 - R.z0) / R.step) + 1
+  const dist = new Float32Array(W * H), kind = new Uint8Array(W * H), o = { k: 0 }
+  // exactly on a coarse lattice (every 4th point), then exactly again only near the shore, filled in between elsewhere
+  const C = 4, CW = Math.ceil((W - 1) / C) + 1, CH = Math.ceil((H - 1) / C) + 1
+  const cd = new Float32Array(CW * CH), ck = new Uint8Array(CW * CH)
+  for (let j = 0; j < CH; j++) for (let i = 0; i < CW; i++) { cd[j * CW + i] = exact(R.x0 + i * C * R.step, R.z0 + j * C * R.step, o); ck[j * CW + i] = o.k }
+  const near = C * R.step * 1.5
+  for (let j = 0; j < H; j++) {
+    const cj = Math.min(CH - 2, Math.floor(j / C)), v = j / C - cj
+    for (let i = 0; i < W; i++) {
+      const ci = Math.min(CW - 2, Math.floor(i / C)), u = i / C - ci, q = cj * CW + ci
+      const a = cd[q], b = cd[q + 1], c = cd[q + CW], d = cd[q + CW + 1]
+      if (Math.min(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d)) < near) {
+        dist[j * W + i] = exact(R.x0 + i * R.step, R.z0 + j * R.step, o)
+        kind[j * W + i] = o.k
+      } else {
+        dist[j * W + i] = (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
+        kind[j * W + i] = ck[(cj + (v > 0.5 ? 1 : 0)) * CW + ci + (u > 0.5 ? 1 : 0)]
+      }
+    }
+  }
+  bayGrid = { dist, kind, W, H }
+}
+/** Metres inland from the bay's shore (negative: in the bay); far from it, a large number. */
+export function bayDist(x, z) {
+  const R = BAY_RASTER
+  if (x <= R.x0 || z <= R.z0 || x >= R.x1 || z >= R.z1) return x < R.x0 ? 1000 + (R.x0 - x) : x >= R.x1 ? -1000 : z >= R.z1 ? 1000 : -1000
+  if (!bayGrid) buildBay()
+  const fx = (x - R.x0) / R.step, fz = (z - R.z0) / R.step
+  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, W = bayGrid.W, d = bayGrid.dist, k = j * W + i
+  return (d[k] * (1 - u) + d[k + 1] * u) * (1 - v) + (d[k + W] * (1 - u) + d[k + W + 1] * u) * v
+}
+/** The kind of the bay's shore nearest (x, z) (SHORE). */
+export function bayShore(x, z) {
+  const R = BAY_RASTER
+  if (x <= R.x0 || z <= R.z0 || x >= R.x1 || z >= R.z1) return SHORE.rock
+  if (!bayGrid) buildBay()
+  const i = Math.round((x - R.x0) / R.step), j = Math.round((z - R.z0) / R.step)
+  return bayGrid.kind[j * bayGrid.W + i]
+}
+/** Metres inland from the nearest shore, the Atlantic's or the bay's (negative: in the sea). */
+export function inland(x, z) {
+  return Math.min(coastZ(x) - z, bayDist(x, z))
+}
+/** Santos Dumont's runway, along its landfill (a → b), and how far round it the airport's ground reaches. */
+export const SANTOS_DUMONT = { ax: 2825, az: -1392, bx: 3303, bz: -1616, half: 22, reach: 150 }
+/** Metres from the runway's centre line. */
+export function runwayDist(x, z) {
+  const A = SANTOS_DUMONT, ex = A.bx - A.ax, ez = A.bz - A.az
+  const t = Math.max(0, Math.min(1, ((x - A.ax) * ex + (z - A.az) * ez) / (ex * ex + ez * ez)))
+  return Math.hypot(x - A.ax - ex * t, z - A.az - ez * t)
+}
+/** Height of a quay's top, over the water. */
+export const QUAY_Y = 2.4
+/**
+ * A quay's deck reaches from its wall, QUAY.wall metres out over the water from the shore line, to QUAY.back metres
+ * inland: the terrain mesh's ~17 m faces can't make a wall, so its slope from the land down into the water is hidden
+ * under the deck (quays.js), whatever the faces do (a face straddling the line can't reach above the water further
+ * out than ~11.5 m, nor dip under the deck's level further in than ~24).
+ */
+export const QUAY = { wall: -13, back: 24 }
+/** On a stretch of the bay's shore built as a quay (within 80 m of it, by the bay's side of the city). */
+export function onQuayShore(x, z) {
+  const dB = bayDist(x, z)
+  return dB < 80 && dB > -60 && dB < coastZ(x) - z && bayShore(x, z) === SHORE.quay
+}
+/** On a quay's deck (between its wall and its back): the ground there is the deck's. */
+export function onQuayDeck(x, z) {
+  if (x < 1850 || z > -1250) return false // (no quay south or west of these)
+  const dB = bayDist(x, z)
+  return dB > QUAY.wall && dB < QUAY.back && bayShore(x, z) === SHORE.quay
 }
 
 // Lagoa Rodrigo de Freitas, traced from the real lagoon and squeezed like the
@@ -186,6 +317,28 @@ function tijucaRidge(x, z) {
   return (430 + 170 * fbm(x * 0.0008, 3.1)) * Math.exp(-(((z - cz) / w) ** 2)) * along
 }
 
+// The hills downtown, where they really are (RIO's transform)
+export const DOWNTOWN_HILLS = {
+  gloria: rioAt(-22.9217, -43.1757),
+  conceicao: { x: 2805, z: -2548 }, // (behind Praça Mauá and the MAR, Pedra do Sal at its north-west foot)
+  saoBento: { x: 2960, z: -2400 }, // (a little back from where it is, off the quay)
+}
+// Santa Teresa: the ridge running from Corcovado's shoulder north-east down to Lapa, its old streets along the top
+// and the Selarón steps and the arches at its foot
+const SANTA_TERESA = [[1060, -1560, 330], [1500, -1740, 190], [1900, -1830, 120], [2200, -1840, 72], [2390, -1830, 34]]
+function santaTeresa(x, z) {
+  if (x < 900 || x > 2600 || z < -2150 || z > -1350) return 0
+  let best = 0
+  for (let k = 0; k < SANTA_TERESA.length - 1; k++) {
+    const [ax, az, ah] = SANTA_TERESA[k], [bx, bz, bh] = SANTA_TERESA[k + 1]
+    const ex = bx - ax, ez = bz - az
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)))
+    const d = Math.hypot(x - ax - ex * t, z - az - ez * t), h = ah + (bh - ah) * t
+    best = Math.max(best, h * Math.exp(-((d / (90 + h * 0.6)) ** 2)) * (t === 1 && k === SANTA_TERESA.length - 2 ? Math.exp(-((Math.hypot(x - bx, z - bz) / 90) ** 2)) : 1))
+  }
+  return best
+}
+
 function mountains(x, z) {
   let m = 0
   m = Math.max(m, sugarloaf(x, z))
@@ -202,6 +355,11 @@ function mountains(x, z) {
   m = Math.max(m, peak(x, z, 340, -1480, 710, 330, 1.35)) // Corcovado (needle)
   m = Math.max(m, peak(x, z, 250, -1080, 150, 330, 2)) // Santa Marta slopes
   m = Math.max(m, tijucaRidge(x, z))
+  m = Math.max(m, santaTeresa(x, z))
+  m = Math.max(m, peak(x, z, 1700, -880, 52, 62, 2)) // Morro da Viúva, the headland closing Botafogo's cove
+  m = Math.max(m, peak(x, z, DOWNTOWN_HILLS.gloria.x, DOWNTOWN_HILLS.gloria.z, 26, 55, 2.4)) // Outeiro da Glória, its church on top
+  m = Math.max(m, peak(x, z, DOWNTOWN_HILLS.conceicao.x, DOWNTOWN_HILLS.conceicao.z, 30, 62, 2.4)) // Morro da Conceição, over Praça Mauá
+  m = Math.max(m, peak(x, z, DOWNTOWN_HILLS.saoBento.x, DOWNTOWN_HILLS.saoBento.z, 24, 40, 2.4)) // Morro de São Bento, its monastery
   // Dois Irmãos (two brothers) + base
   m = Math.max(m, peak(x, z, -1890, -170, 530, 150, 2.1))
   m = Math.max(m, peak(x, z, -1690, -230, 440, 125, 2.1))
@@ -223,12 +381,16 @@ function mountains(x, z) {
 }
 
 export function heightAt(x, z, raw = false) {
-  const d = coastZ(x) - z // >0 inland
+  const dA = coastZ(x) - z, dB = bayDist(x, z) // >0 inland, from the Atlantic and from the bay
+  const d = Math.min(dA, dB)
+  const quay = dB < dA && dB < 80 && bayShore(x, z) === SHORE.quay
   let base
-  if (d < 0) base = Math.max(-45, -1.2 + d * 0.07)
+  if (d < 0) base = quay ? Math.max(-45, -3 + d * 0.07) : Math.max(-45, -1.2 + d * 0.07)
   else {
     base = Math.min(2.6, -1.2 + d * 0.06)
-    base += sstep(250, 1600, d) * 30 * (0.6 + 0.4 * fbm(x * 0.001, z * 0.001))
+    if (quay) base = Math.max(QUAY_Y, base) // level to the quay's edge
+    // the land rises inland from the Atlantic, but stays low and flat along the bay (Botafogo, Flamengo, the centre)
+    base += sstep(250, 1600, dA) * sstep(200, 1100, dB) * 30 * (0.6 + 0.4 * fbm(x * 0.001, z * 0.001))
     base += fbm(x * 0.01, z * 0.01, 2) * 0.6 * sstep(80, 200, d)
   }
   const e = lagoaE(x, z)
@@ -297,6 +459,25 @@ export function fortDist(x, z) {
   return inside ? -best : best
 }
 
+/**
+ * Praça Mauá: the great granite square at the head of the pier, level with the quays (`y`, the deck's height), the
+ * MAR on its west side, the A Noite tower at its south corner, the pier with the Museu do Amanhã running out east
+ * from it. `x0..x1, z0..z1` is the paved square (axis-aligned, like the grid), `bank` metres round it the ground
+ * eases back. `sites` are the rectangles kept clear of city blocks for the port's landmarks (landmarks/port.js):
+ * the square, the MAR and A Noite, and the Largo João da Baiana under Pedra do Sal.
+ */
+export const MAUA = {
+  x0: 2928, x1: 2992, z0: -2558, z1: -2468, y: QUAY_Y + 0.03, bank: 14,
+  sites: [[2878, 2996, -2562, -2452], [2696, 2772, -2590, -2528]],
+}
+/** On Praça Mauá's paving. */
+export const onMauaPlaza = (x, z) => x > MAUA.x0 && x < MAUA.x1 && z > MAUA.z0 && z < MAUA.z1
+/** A port landmark's site (no city block on it). */
+export function portSite(x, z, pad = 0) {
+  for (const [x0, x1, z0, z1] of MAUA.sites) if (x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad) return true
+  return false
+}
+
 /** Distance from the Praia Vermelha capsule's axis, and how far along it (0 at a, 1 at b). */
 export function praiaVermelha(x, z) {
   const p = PRAIA_VERMELHA, sx = p.bx - p.ax, sz = p.bz - p.az
@@ -314,6 +495,12 @@ export function landmarkGround(x, z) {
 }
 
 function landmarkHeight(x, z, h) {
+  // Praça Mauá, level (the terrain just under its paving), easing back into the ground round it
+  if (x > MAUA.x0 - MAUA.bank && x < MAUA.x1 + MAUA.bank && z > MAUA.z0 - MAUA.bank && z < MAUA.z1 + MAUA.bank) {
+    const out = Math.hypot(Math.max(MAUA.x0 - x, 0, x - MAUA.x1), Math.max(MAUA.z0 - z, 0, z - MAUA.z1))
+    const k = sstep(0, MAUA.bank, out)
+    if (h > 0) h = (MAUA.y - 0.25) * (1 - k) + h * k
+  }
   // the fort's square, level with its grounds; under the grounds (drawn by fortMeshes.js) the terrain kept just below
   const fp = FORT.plaza, pd = Math.hypot(x - fp.x, z - fp.z)
   if (pd < fp.r + fp.bank) {
@@ -395,7 +582,17 @@ export function favelaAt(x, z, pad = 0, y = null) {
 }
 
 // City blocks grid (shared with collision)
-export const CITY = { cell: 42, x0: -1750, x1: 1500, z0: -1350, z1: 60 }
+// It reaches north-east over Botafogo, Flamengo and the centre. It grew north by ROW_SHIFT rows (a multiple of 6, so
+// the avenues every third row and the one-way pairs keep their lines) and east by columns (x0 is where it was):
+// what is keyed by a block's row uses rowKey(r), its row in the old grid, and by its index legacyIndex(i), so the
+// blocks that were there keep their buildings, squares and street names.
+export const ROW_SHIFT = 30
+const LEGACY_COLS = 78
+export const CITY = { cell: 42, x0: -1750, x1: 3110, z0: -1350 - ROW_SHIFT * 42, z1: 60 }
+export const rowKey = (r) => r - ROW_SHIFT
+export const legacyIndex = (i) => rowKey(Math.floor(i / cityCols)) * LEGACY_COLS + (i % cityCols)
+/** Where the city may grow north of where it stopped (z −1350): east of the Tijuca ridge, the bay's side. */
+export const cityAllowed = (x, z) => z > -1350 || x > 1250
 export const cityCols = Math.ceil((CITY.x1 - CITY.x0) / CITY.cell)
 export const cityRows = Math.ceil((CITY.z1 - CITY.z0) / CITY.cell)
 export const cityTop = new Float32Array(cityCols * cityRows) // tallest roof in the block (0 = no buildings)
@@ -425,6 +622,24 @@ export const LANDMARKS = [
   { name: 'Corcovado', x: 340, z: -1480, r: 380 },
   { name: 'Santa Marta', x: 230, z: -1060, r: 180 },
   { name: 'Floresta da Tijuca', x: -1000, z: -1750, r: 900 },
+  { name: 'Botafogo', x: 1480, z: -900, r: 300 },
+  { name: 'Morro da Viúva', x: 1700, z: -880, r: 70 },
+  { name: 'Flamengo', x: 2060, z: -1180, r: 320 },
+  { name: 'Glória', x: DOWNTOWN_HILLS.gloria.x, z: DOWNTOWN_HILLS.gloria.z, r: 160 },
+  { name: 'Santa Teresa', x: 1800, z: -1800, r: 380 },
+  { name: 'Lapa', x: 2470, z: -1840, r: 150 },
+  { name: 'Aeroporto Santos Dumont', x: 3090, z: -1520, r: 260 },
+  { name: 'Centro', x: 2800, z: -2120, r: 340 },
+  { name: 'Praça XV', x: 2970, z: -2050, r: 90 },
+  { name: 'Praça Mauá', x: 2960, z: -2500, r: 90 },
+  { name: 'Museu do Amanhã', x: 3110, z: -2525, r: 85 },
+  { name: 'Museu de Arte do Rio', x: 2896, z: -2510, r: 34 },
+  { name: 'Pedra do Sal', x: 2738, z: -2553, r: 42 },
+  { name: 'Boulevard Olímpico', x: 2810, z: -2660, r: 75 },
+  { name: 'Morro da Conceição', x: DOWNTOWN_HILLS.conceicao.x, z: DOWNTOWN_HILLS.conceicao.z, r: 80 },
+  { name: 'Saúde · Gamboa', x: 2600, z: -2700, r: 260 },
+  { name: 'Cidade Nova', x: 1950, z: -2300, r: 400 },
+  { name: 'Baía de Guanabara', x: 3300, z: -2500, r: 700 },
   { name: 'Ilhas Cagarras', x: -880, z: 1360, r: 350 },
   { name: 'Oceano Atlântico', x: 0, z: 1600, r: 1600 },
 ]

@@ -19,7 +19,7 @@
 //
 // Items are { x, y, z, sx, sy, sz, ry, c } like the other props, plus their
 // shader data: `aTile` (which sign or plaque) and `aSignal` ([group, offset]).
-import { heightAt, CITY } from './terrain.js'
+import { heightAt, CITY, rowKey, ROW_SHIFT } from './terrain.js'
 
 /** Sign faces on the sign atlas. */
 export const SIGN = { straight: 0, left: 1, right: 2, straightLeft: 3, straightRight: 4, leftRight: 5, noEntry: 6, oneWay: 7, twoWay: 8 }
@@ -60,14 +60,29 @@ const WORDS = [
   'do Coqueiral', 'das Tamareiras', 'dos Pinheirinhos', 'da Figueira', 'do Oiti', 'das Quaresmeiras', 'dos Manacás', 'da Sapucaia',
   'do Pau-Brasil', 'das Embaúbas', 'dos Guapuruvus', 'da Aroeira', 'do Angico', 'das Sibipirunas', 'dos Cedros', 'da Imbaúba',
 ]
+// and for the streets the grid grew into, north-east over Botafogo, Flamengo and the centre (invented, like the rest)
+const MORE_WORDS = [
+  'dos Ourives', 'dos Alfaiates', 'do Mercado', 'da Alfândega', 'dos Tropeiros', 'do Rosário Velho', 'das Marrecas', 'do Aqueduto',
+  'dos Barbeiros', 'da Quitanda Nova', 'do Senado Velho', 'dos Arcos Altos', 'das Laranjeiras Bravas', 'do Chafariz', 'da Prainha Velha', 'dos Ferreiros',
+  'do Lampião', 'das Carruagens', 'dos Escrivães', 'do Trapiche', 'da Ladeira Torta', 'dos Sapateiros', 'do Paço Velho', 'das Lavadeiras',
+  'do Relógio', 'dos Livreiros', 'da Boa Viagem', 'do Engenho Velho', 'das Mangueiras', 'dos Cocheiros', 'do Armazém', 'da Capela',
+  'dos Tipógrafos', 'do Bonde Velho', 'das Quitandeiras', 'do Cais Velho', 'dos Ambulantes', 'da Fundição', 'do Sereno', 'das Violas',
+  'dos Tamborins', 'do Jongo', 'da Chácara', 'dos Mascates', 'do Moinho', 'das Carroças', 'dos Estivadores', 'do Farolete',
+  'da Gamboa Velha', 'dos Carpinteiros', 'do Vapor', 'das Gaiolas', 'dos Boticários', 'do Telégrafo', 'da Guarita', 'dos Calafates',
+  'do Varadouro', 'das Bordadeiras', 'dos Ourinhos', 'do Ateliê', 'da Serenata', 'dos Seresteiros', 'do Lundu', 'das Pastoras',
+  'dos Músicos', 'do Cavaquinho', 'da Cuíca', 'dos Cronistas', 'do Realejo', 'das Modinhas', 'dos Chorões',
+]
 
 /** Every street's name: { ns: [one per north–south line], ew: [one per east–west line] }, all different. */
+const LEGACY_NS_LINES = 79 // north–south lines in the grid before it grew
 export function streetNames(streets) {
   // dealt from the list in a shuffled order (7 is prime to its length, so none repeats)
+  // (the lines the grid had before it grew keep theirs; the new ones are dealt the second list in order)
   const name = (i, major) => `${major ? 'Av.' : 'R.'} ${WORDS[(i * 7 + 3) % WORDS.length]}`
+  const more = (k, major) => `${major ? 'Av.' : 'R.'} ${MORE_WORDS[k % MORE_WORDS.length]}`
   return {
-    ns: streets.ns.map((s, c) => name(c, s.major)),
-    ew: streets.ew.map((s, r) => name(streets.ns.length + r, s.major)),
+    ns: streets.ns.map((s, c) => (c < LEGACY_NS_LINES ? name(c, s.major) : more(c - LEGACY_NS_LINES, s.major))),
+    ew: streets.ew.map((s, r) => (r >= ROW_SHIFT ? name(LEGACY_NS_LINES + rowKey(r), s.major) : more(streets.ns.length - LEGACY_NS_LINES + r, s.major))),
   }
 }
 
@@ -75,7 +90,7 @@ export function streetNames(streets) {
 export const plaqueIndex = (axis, index, streets) => (axis === 'ns' ? index : streets.ns.length + index)
 
 /** Where junction (c, r) is in the signal cycle, 0..1 of SIGNAL.period (the traffic reads it too). */
-export const junctionOffset = (a, b) => hash(a, b)
+export const junctionOffset = (c, r) => hash(c, rowKey(r)) // (keyed by the junction's row in the old grid)
 const hash = (a, b) => {
   const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453
   return s - Math.floor(s)
@@ -153,7 +168,7 @@ export function planStreetSigns(streets, taken = null, extra = null) {
         return !s.oneWay || s.dir === (k % 2 === 0 ? ARM[k][1] : ARM[k][0])
       }
       const signalled = N.major || E.major
-      const offset = hash(c, r)
+      const offset = junctionOffset(c, r)
 
       // one post per approach: the approach comes in along arm k, heading back toward the junction
       for (let k = 0; k < 4; k++) {

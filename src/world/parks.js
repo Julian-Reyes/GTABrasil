@@ -5,14 +5,14 @@
 // layout (`parkPaving()` has a GLSL twin there); this file places the benches
 // facing the paths, the park lamps, the feature in the middle, and trees in
 // the lawns clear of the paths.
-import { mulberry32, heightAt, CITY, cityCols } from './terrain.js'
+import { mulberry32, heightAt, CITY, cityCols, legacyIndex } from './terrain.js'
 
 // sized to the smallest square, one beside two avenues (21 m half a block, less 6.5 m of road and 3 m of sidewalk)
 export const PARK = { half: 11.5, path: 1.2, plaza: [4.5, 4.2], ring: 8, ringHalf: 1.1, playground: [9, 9, 2.3] }
 export const PARK_TYPE = { fountain: 0, bandstand: 1, ring: 2 }
 
 /** The layout of square `i`, the same on every load. */
-export const parkType = (i) => Math.floor(mulberry32(i * 31 + 7)() * 3)
+export const parkType = (i) => Math.floor(mulberry32(legacyIndex(i) * 31 + 7)() * 3)
 
 /** Metres from (x, z) (relative to the square's middle) to the nearest paving; negative on it. */
 export function parkPaving(type, x, z) {
@@ -31,7 +31,7 @@ const ROOF = [0x2f6b45, 0x9a2f2a, 0x2f5f8a]
 export function planParks(squares) {
   const out = { trees: [], benches: [], lamps: [], fountains: [], bandstands: [], playgrounds: [], solids: [], types: new Map() }
   for (const i of squares) {
-    const rnd = mulberry32(i * 977 + 13)
+    const rnd = mulberry32(legacyIndex(i) * 977 + 13)
     const type = parkType(i)
     out.types.set(i, type)
     const cx = CITY.x0 + ((i % cityCols) + 0.5) * CITY.cell

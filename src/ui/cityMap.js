@@ -1,4 +1,4 @@
-import { coastZ, favelaAt, lagoaShoreDist } from '../world/terrain.js'
+import { coastZ, inland, onQuayShore, favelaAt, lagoaShoreDist } from '../world/terrain.js'
 import { terrainAt, allSolids } from '../world/collide.js'
 import { favelaWorld } from '../world/favelas/favelaWorld.js'
 import { coastKindAt } from '../world/coast.js'
@@ -12,7 +12,7 @@ import { fort } from '../world/landmarks/fort.js'
 // registered the buildings. The HUD's minimap and the full map (MapView.jsx:
 // the phone's map app and the menu's map) both draw it.
 
-export const BAKE = { x0: -3300, x1: 2500, z0: -2300, z1: 1000, mpp: 4 } // metres per pixel
+export const BAKE = { x0: -3300, x1: 3500, z0: -3400, z1: 1000, mpp: 4 } // metres per pixel
 const SOLID_COLORS = { building: '#6b655c', house: '#9a5a3c', wall: '#55504a' }
 const JARDIM_COLORS = { lawn: [132, 170, 104], path: [196, 160, 128], lake: [60, 120, 120] }
 const COAST_COLORS = { sand: [236, 214, 162], calcadao: [222, 220, 212], bike: [190, 90, 70], road: [150, 148, 144], median: [130, 165, 110], sidewalk: [214, 208, 196] }
@@ -33,7 +33,7 @@ function bake() {
       let r, g, b, jg, ld
       if (coast && y > -0.2) [r, g, b] = COAST_COLORS[coast]
       else if (y < 0) { const k = Math.min(1, -y / 30); r = 40 - 20 * k; g = 150 - 60 * k; b = 170 - 30 * k }
-      else if (coastZ(x) - z < 60.5 && y < 5) { r = 236; g = 214; b = 162 }
+      else if (inland(x, z) < 60.5 && y < 5 && !onQuayShore(x, z)) { r = 236; g = 214; b = 162 }
       else if (favelaAt(x, z, 0, y)) { r = 176; g = 120; b = 88 }
       else if ((jg = jardimGround(x, z)) !== 'outside') [r, g, b] = JARDIM_COLORS[jg] // the botanical garden
       else if (y < 22 && (ld = lagoaShoreDist(x, z)) > 28 && ld < 38) { r = 150; g = 148; b = 144 } // the lagoon's ring avenue

@@ -14,7 +14,7 @@
 //  - climbs: a few roads up from the edge into the hills, ending at a lookout.
 //
 // Each road starts at the kerb of the street it leaves, and ends at another.
-import { CITY, cityCols, cityRows, favelaAt, lagoaShoreDist, jockeyE, jardimDist, coastZ, mulberry32, landmarkGround } from '../terrain.js'
+import { CITY, cityCols, cityRows, favelaAt, lagoaShoreDist, jockeyE, jardimDist, inland, mulberry32, landmarkGround } from '../terrain.js'
 import { landmarks, nearLandmark } from '../landmarks/landmarks.js'
 import { terrainAt } from '../terrainGrid.js'
 import { Field, makeMask, searchPath, resample, smoothPath, lengths, relax } from './roadDesign.js'
@@ -95,7 +95,7 @@ export function planEdgeRoads({ built, why, streets, city, buildings, existing =
     if (city(x, z, 4.5) || nearLandmark(x, z, 4)) return false
     // the roads up to the landmarks' stations may cross their grounds, however far out
     if (landmarkGround(x, z)) return true
-    if (coastZ(x) - z < 100) return false
+    if (inland(x, z) < 100) return false
     if (favelaAt(x, z, 30) || lagoaShoreDist(x, z) < 46 || jockeyE(x, z) < 1.2 || jardimDist(x, z) < 8) return false
     return cityReach(x, z) < 200 && field.heightAt(x, z) < 140
   })

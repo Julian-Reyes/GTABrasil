@@ -2,7 +2,7 @@
 // (Terrain.jsx) and the favelas' finer ground (favelaMeshes.js), so the two
 // match where they meet. The ground shader draws the streets and the rest on top.
 import * as THREE from 'three'
-import { coastZ, favelaAt, lagoaE, fbm, sstep, lagoaShoreDist, jardimDist } from './terrain.js'
+import { inland, onQuayShore, favelaAt, lagoaE, fbm, sstep, lagoaShoreDist, jardimDist } from './terrain.js'
 import { cityEdge } from './cityEdge.js'
 
 const C = (hex) => new THREE.Color(hex)
@@ -15,12 +15,12 @@ const tmp = new THREE.Color()
 
 /** Writes the ground's colour at (x, z) into `col`; returns true where it is city ground (the shader's street mask). */
 export function terrainColor(x, z, y, slope, col) {
-  const d = coastZ(x) - z
+  const d = inland(x, z)
   const n = fbm(x * 0.01, z * 0.01, 2)
   let city = false
   if (y < -1) {
     col.copy(WET).lerp(SEABED, Math.min(1, -y / 20))
-  } else if (d < 75 && y < 5 && lagoaE(x, z) > 1.1) {
+  } else if (d < 75 && y < 5 && lagoaE(x, z) > 1.1 && !onQuayShore(x, z)) {
     col.copy(SAND).lerp(WET, y < 0 ? 0.6 : 0)
   } else if (slope > 1.2) {
     col.copy(GRANITE).lerp(ROCK, 0.5 + 0.5 * n)
