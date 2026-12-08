@@ -6,6 +6,8 @@ import * as THREE from 'three'
 import { game } from '../../game.js'
 import { landmarks, cabinPose, trackAt, TRAIN } from './landmarks.js'
 import { landmarkMeshes } from './landmarkMeshes.js'
+import { fort } from './fort.js'
+import { fortMeshes } from './fortMeshes.js'
 import { vehicles, ambient } from './rides.js'
 
 export default function Landmarks() {
@@ -30,7 +32,7 @@ export default function Landmarks() {
       g.add(body, pane)
       cars.push(g)
     }
-    return { statics: m.statics, cabins, cars }
+    return { statics: [...m.statics, ...fortMeshes(fort())], cabins, cars }
   }, [lm])
   const tmp = useRef({ a: {}, b: {}, c: {} }).current
 

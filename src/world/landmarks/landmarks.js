@@ -215,7 +215,8 @@ export function planTrem() {
   const baseHall = { x: low.x + low.lat.x * 4, z: low.z + low.lat.z * 4, y: low.y, f: low.f, L: 28, W: 12, H: 6, ry: low.ry }
   // the Christ's terrace: an octagon (two squares, one turned 45°), the pedestal in the middle
   const T = TERRACE
-  for (const ry of [0, Math.PI / 4]) solids.push({ x: C.x, z: C.z, sx: T.half * 2, sz: T.half * 2, ry, top: T.top, kind: 'floor' })
+  // (an octagon is exactly four strips, flat to flat by an edge wide, at 0°, 45°, 90°, 135°: two squares would make a star)
+  for (let k = 0; k < 4; k++) solids.push({ x: C.x, z: C.z, sx: T.half * 2, sz: T.half * 2 * Math.tan(Math.PI / 8), ry: (k * Math.PI) / 4, top: T.top, kind: 'floor' })
   solids.push({ x: C.x, z: C.z, sx: T.pedestal * 2, sz: T.pedestal * 2, ry: 0, top: T.top + 9, kind: 'wall' })
   // the lift: a tower from the top platform's end up to the terrace's edge, and a bridge across
   const toC = unit(C.x - high.x, C.z - high.z)

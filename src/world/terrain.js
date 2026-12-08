@@ -270,6 +270,33 @@ export const COSME_VELHO = { x: 856, z: -868, r: 30, bank: 30 }
 /** Corcovado's needle, levelled at the top into the terrace the Christ stands on. */
 export const CORCOVADO = { x: 340, z: -1480, top: 712, r: 34 }
 
+/**
+ * Forte de Copacabana: a rocky point jutting south-east into the sea from the Arpoador peninsula's east side, where
+ * Copacabana beach begins (Posto 6). Its grounds are level (`y`), walled round, entered by the gate at the end of the
+ * street that comes down past the last block (x −28), off a small levelled square (`plaza`); the old fortress stands
+ * at the tip. `outline` is the point's edge (world x, z), the top of its sea walls; landmarks/fort.js plans the rest.
+ */
+export const FORT = {
+  gate: { x: -28, z: -4 }, tip: { x: 28, z: 90 }, y: 2.2,
+  plaza: { x: -24, z: -13, r: 13, bank: 16 },
+  outline: [[-46, -2], [-6, -6], [2, 6], [12, 24], [24, 42], [36, 58], [44, 74], [40, 88], [26, 96], [12, 92], [-2, 80], [-16, 64], [-30, 48], [-42, 32], [-50, 14]],
+}
+const FORT_BOX = { x0: -50, x1: 44, z0: -6, z1: 96 }
+/** Signed distance (metres) to the fort's outline: negative inside the point. */
+export function fortDist(x, z) {
+  if (x < FORT_BOX.x0 - 60 || x > FORT_BOX.x1 + 60 || z < FORT_BOX.z0 - 60 || z > FORT_BOX.z1 + 60) return 60
+  const o = FORT.outline
+  let best = Infinity, inside = false
+  for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
+    const [ax, az] = o[j], [bx, bz] = o[i]
+    if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside
+    const ex = bx - ax, ez = bz - az
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)))
+    best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t))
+  }
+  return inside ? -best : best
+}
+
 /** Distance from the Praia Vermelha capsule's axis, and how far along it (0 at a, 1 at b). */
 export function praiaVermelha(x, z) {
   const p = PRAIA_VERMELHA, sx = p.bx - p.ax, sz = p.bz - p.az
@@ -279,6 +306,7 @@ export function praiaVermelha(x, z) {
 
 /** True in a landmark's grounds, where the favelas' houses don't go. */
 export function landmarkGround(x, z) {
+  if (fortDist(x, z) < 30) return true
   const pv = praiaVermelha(x, z)
   if (pv.d < PRAIA_VERMELHA.r + PRAIA_VERMELHA.bank + 10) return true
   if (Math.hypot(x - COSME_VELHO.x, z - COSME_VELHO.z) < COSME_VELHO.r + COSME_VELHO.bank) return true
@@ -286,6 +314,13 @@ export function landmarkGround(x, z) {
 }
 
 function landmarkHeight(x, z, h) {
+  // the fort's square, level with its grounds; under the grounds (drawn by fortMeshes.js) the terrain kept just below
+  const fp = FORT.plaza, pd = Math.hypot(x - fp.x, z - fp.z)
+  if (pd < fp.r + fp.bank) {
+    const k = sstep(fp.r, fp.r + fp.bank, pd)
+    h = FORT.y * (1 - k) + h * k
+  }
+  if (x > FORT_BOX.x0 - 2 && x < FORT_BOX.x1 + 2 && z > FORT_BOX.z0 - 2 && z < FORT_BOX.z1 + 2 && fortDist(x, z) < 0) h = Math.min(h, FORT.y - 0.3)
   // the plaza and its beach: level (filling the sea too, at the beach end), easing back to the hills
   const pv = praiaVermelha(x, z), P = PRAIA_VERMELHA
   if (pv.d < P.r + P.bank) {
@@ -373,6 +408,7 @@ export const LANDMARKS = [
   { name: 'Babilônia · Leme', x: 1420, z: -190, r: 200 },
   { name: 'Copacabana', x: 650, z: -150, r: 700 },
   { name: 'Pedra do Arpoador', x: -150, z: 115, r: 90 },
+  { name: 'Forte de Copacabana', x: 10, z: 60, r: 70 },
   { name: 'Cantagalo · Pavão-Pavãozinho', x: -140, z: -430, r: 200 },
   { name: 'Arpoador', x: -130, z: -40, r: 150 },
   { name: 'Ipanema', x: -500, z: -60, r: 450 },

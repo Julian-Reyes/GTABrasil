@@ -7,7 +7,7 @@ import { part, box, cyl, WHITE, GLOW, propMaterial } from './propParts.js'
 
 
 /** A Rio park bench, facing +z: concrete feet, wooden slats for the seat and back. */
-function benchGeo() {
+export function benchGeo() {
   const parts = []
   for (const x of [-0.7, 0.7]) {
     parts.push(part(box(0.1, 0.42, 0.5), 0xb9b3a8, 0, { x, y: 0.21, z: -0.02 }))
@@ -19,7 +19,7 @@ function benchGeo() {
 }
 
 /** A cast-iron park lamp ("poste colonial"): a fluted post on a plinth, a four-paned lantern and its cap. */
-function parkLampGeo() {
+export function parkLampGeo() {
   const parts = [
     part(cyl(0.16, 0.35, 8), 0x1f2b23, 0, { y: 0.17 }),
     part(new THREE.CylinderGeometry(0.05, 0.08, 3.2, 8), WHITE, 1, { y: 1.9 }),

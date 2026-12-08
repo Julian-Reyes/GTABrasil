@@ -10,7 +10,7 @@
 // trunks...), registered by City.jsx while it builds the scenery. They reach
 // down into the ground, so each is a column from below the terrain up to its
 // roof. A roof can be ridden on; a wall pushes the rider's circle back out.
-import { coastZ, HALF } from './terrain.js'
+import { coastZ, HALF, FORT, fortDist } from './terrain.js'
 import { TERRAIN_SEG, terrainGrid, terrainAt } from './terrainGrid.js'
 import { favelaWorld } from './favelas/favelaWorld.js'
 import { coastGround } from './coast.js'
@@ -25,6 +25,7 @@ let onCoast = false // whether the last groundAt() landed on the seafront
 let onSand = false
 const fg = { nx: 0, ny: 1, nz: 0, road: null }
 let onFavela = false, onFavelaRoad = false
+let onFort = false
 
 /** Height of the ground the rider rides on at (x, z): the seafront where it is, else the terrain mesh. */
 export function groundAt(x, z, out) {
@@ -41,6 +42,14 @@ export function groundAt(x, z, out) {
   }
   onCoast = false
   onSand = false
+  // the Forte de Copacabana's level grounds, out over the sea
+  if (x > -52 && x < 46 && z > -8 && z < 98 && fortDist(x, z) < 0) {
+    onFort = true
+    onFavela = false
+    if (out) { out.nx = 0; out.ny = 1; out.nz = 0 }
+    return FORT.y
+  }
+  onFort = false
   // the favelas with streets have their own roads and finer ground
   const fw = favelaWorld()
   if (fw) {
@@ -220,6 +229,7 @@ export function isPaved(x, z, onRoof) {
   if (onRoof || inRoom(x, z)) return true
   const h = groundAt(x, z)
   if (onCoast) return !onSand
+  if (onFort) return true
   if (onFavela) return onFavelaRoad
   return coastZ(x) - z > 60.5 && h < 22
 }
