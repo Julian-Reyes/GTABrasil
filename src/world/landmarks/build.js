@@ -254,3 +254,10 @@ export function texBuilder() {
     },
   }
 }
+
+/** A robed figure about `s` × 2 m tall (gilt or bronze). */
+export function figure(b, x, y, z, s, color, light = null) {
+  b.add(new THREE.LatheGeometry([[0, 0], [0.42, 0], [0.34, 0.6], [0.26, 1.3], [0.3, 1.5], [0.1, 1.62], [0, 1.64]].map(([r, h]) => new THREE.Vector2(r * s, h * s)), 7).translate(x, y, z), color, light)
+  b.add(new THREE.SphereGeometry(0.16 * s, 6, 5).translate(x, y + 1.82 * s, z), color, light)
+  b.add(new THREE.BoxGeometry(0.1 * s, 0.7 * s, 0.1 * s).rotateZ(0.9).translate(x + 0.32 * s, y + 1.65 * s, z), color, light)
+}

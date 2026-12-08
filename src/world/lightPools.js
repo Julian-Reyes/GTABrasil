@@ -20,7 +20,7 @@ const FLOOD = [0.85, 0.9, 1.0]
  * (each { x, z, ry }, local +z the way its arm reaches): r the pool's radius,
  * c its colour, k its strength.
  */
-export function planLightPools({ streetLights = [], promenadeLamps = [], seaLamps = [], cityLamps = [], parkLamps = [], favelaLamps = [], masts = [] }) {
+export function planLightPools({ streetLights = [], promenadeLamps = [], seaLamps = [], cityLamps = [], parkLamps = [], favelaLamps = [], masts = [], towers = [] }) {
   const out = []
   const at = (l, ahead, r, c, k = 1) => out.push({ x: l.x + Math.sin(l.ry || 0) * ahead, z: l.z + Math.cos(l.ry || 0) * ahead, r, c, k })
   for (const l of streetLights) at(l, 2.6, 12.5, LED)
@@ -30,6 +30,7 @@ export function planLightPools({ streetLights = [], promenadeLamps = [], seaLamp
   for (const l of parkLamps) at(l, 0, 6.5, PARK, 0.9)
   for (const l of favelaLamps) at(l, 2.4, 8.5, SODIUM, 1.1)
   for (const l of masts) at(l, 16, 20, FLOOD, 0.7)
+  for (const l of towers) at(l, 0, 28, FLOOD, 0.75) // the Aterro's lamp towers, lighting all round
   return out
 }
 

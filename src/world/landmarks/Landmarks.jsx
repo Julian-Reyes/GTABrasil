@@ -14,6 +14,10 @@ import { historic } from './historic.js'
 import { historicMeshes } from './historicMeshes.js'
 import { lapa } from './lapa.js'
 import { cinelandia } from './cinelandia.js'
+import { flamengo } from './flamengo.js'
+import { flamengoMeshes } from './flamengoMeshes.js'
+import { airport, planePose, airToWorld, airYaw, AIR } from './airport.js'
+import { airportMeshes, flyerMeshes } from './airportMeshes.js'
 import { cinelandiaMeshes } from './cinelandiaMeshes.js'
 import { lapaMeshes, tramGeometry } from './lapaMeshes.js'
 import { TRAM } from './bonde.js'
@@ -45,13 +49,27 @@ export default function Landmarks() {
     const tram = new THREE.Group()
     tram.rotation.order = 'YXZ'
     tram.add(tramGeometry())
-    return { statics: [...m.statics, ...fortMeshes(fort()), ...portMeshes(port()), ...historicMeshes(historic()), ...lapaMeshes(lapa(), lm.bonde), ...cinelandiaMeshes(cinelandia())], cabins, cars, tram }
+    return { statics: [...m.statics, ...fortMeshes(fort()), ...portMeshes(port()), ...historicMeshes(historic()), ...lapaMeshes(lapa(), lm.bonde), ...cinelandiaMeshes(cinelandia()), ...flamengoMeshes(flamengo()), ...airportMeshes(airport())], cabins, cars, tram, flyer: flyerMeshes() }
   }, [lm])
-  const tmp = useRef({ a: {}, b: {}, c: {} }).current
+  const tmp = useRef({ a: {}, b: {}, c: {}, p: {}, m: new THREE.Object3D() }).current
+  if (import.meta.env.DEV) window.__plane = tmp.p // the airliner's pose (airport.js planePose)
 
   useFrame((state, dt) => {
     ambient(Math.min(dt, 0.1), lm, game.pos)
     const t = state.clock.elapsedTime
+    // the airliner landing at Santos Dumont, taxiing round and taking off again
+    {
+      const q = planePose(t, tmp.p), w = airToWorld(q.u, q.v), m = tmp.m
+      m.position.set(w.x, AIR.y + q.y, w.z)
+      m.rotation.set(-q.pitch, airYaw(q.a), 0, 'YXZ')
+      m.updateMatrix()
+      built.flyer.body.setMatrixAt(0, m.matrix)
+      built.flyer.body.instanceMatrix.needsUpdate = true
+      if (q.gear < 0.5) m.scale.set(0, 0, 0), m.updateMatrix()
+      built.flyer.gear.setMatrixAt(0, m.matrix)
+      built.flyer.gear.instanceMatrix.needsUpdate = true
+      m.scale.set(1, 1, 1)
+    }
     for (const c of built.cabins) {
       const span = lm.bondinho.spans[c.span]
       const u = vehicles.cabins[c.span].u
@@ -86,6 +104,8 @@ export default function Landmarks() {
       {built.cabins.map((c, i) => <primitive key={`c${i}`} object={c.group} />)}
       {built.cars.map((g, i) => <primitive key={`t${i}`} object={g} />)}
       <primitive object={built.tram} />
+      <primitive object={built.flyer.body} />
+      <primitive object={built.flyer.gear} />
       <Halls />
     </group>
   )
