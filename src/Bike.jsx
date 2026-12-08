@@ -297,6 +297,16 @@ export default function Bike() {
       chase.snap()
       s.acc = 0
     }
+    if (game.travel) {
+      // the Go to panel: on the bike, at the place
+      const t = game.travel
+      game.travel = null
+      if (s.ride) endRide()
+      if (s.foot || s.crash) getOn(true)
+      rider.teleport(t.x, t.z, t.heading)
+      chase.snap()
+      s.acc = 0
+    }
     if (game.footToggle) {
       game.footToggle = false
       if (s.crash || s.ride) { /* still picking themselves up; or on the way up a mountain */ }

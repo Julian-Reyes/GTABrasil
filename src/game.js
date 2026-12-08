@@ -47,6 +47,7 @@ export const game = {
   muted: false,
   view: loadView(), // chase camera: far | near | first
   respawn: false, // set to put the rider back at the spawn on the next frame
+  travel: null, // { x, z, heading, name }: put the rider (on the bike) there on the next frame (the Go to panel)
   onFoot: false, // off the bike, walking (Bike.jsx)
   footToggle: false, // set (F, or the touch button) to get off or back on next frame
   nearBike: false, // on foot and close enough to get back on
@@ -80,6 +81,17 @@ export function startRide() {
   game.respawn = true
   game.message = 'Free ride: explore the South Zone'
   game.messageT = 3.5
+  return true
+}
+
+/** Ride to a place from the pause screen's Go to panel (not during a shift): a free ride, starting there. */
+export function travelTo(spot) {
+  if (game.shift) return false
+  if (game.phase !== 'riding' || game.mode !== 'free') startRide()
+  game.travel = spot
+  game.phase = 'riding'
+  game.message = spot.name
+  game.messageT = 2.5
   return true
 }
 
