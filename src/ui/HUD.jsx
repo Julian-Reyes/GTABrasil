@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { game, chooseBike, rideSelected, resumeShift, endShift, saveShiftResult, cycleView, keys } from '../game.js'
+import { game, chooseBike, rideSelected, resumeShift, endShift, saveShiftResult, cycleView, keys, travelTo } from '../game.js'
+import { PLACES, placeSpot } from '../world/places.js'
 import { BAKE, cityMapImage } from './cityMap.js'
 import { bikeAudio } from '../bike/bikeAudio.js'
 import { ENGINE } from '../bike/tuning.js'
@@ -282,6 +283,9 @@ export default function HUD({ quality, level, onQuality }) {
   const [mapOpen, setMapOpenState] = useState(false)
   const mapOpenRef = useRef(false)
   const setMapOpen = (open) => { mapOpenRef.current = open; setMapOpenState(open) }
+  const [goOpen, setGoOpenState] = useState(false)
+  const goOpenRef = useRef(false)
+  const setGoOpen = (open) => { goOpenRef.current = open; setGoOpenState(open) }
   // Ride on the selection screen: starting to ride is the user gesture browsers require for sound
   function rideNow() {
     if (!game.progress.unlocked.bikes.includes(game.selectBike)) return
@@ -356,6 +360,8 @@ export default function HUD({ quality, level, onQuality }) {
         if (e.code === 'Escape') { game.phase = 'title'; resetTouchInput(); keys.clear() }
       } else if (mapOpenRef.current) {
         if (e.code === 'Escape') setMapOpen(false)
+      } else if (goOpenRef.current) {
+        if (e.code === 'Escape') setGoOpen(false)
       } else if (game.phase === 'select') {
         if (e.code === 'ArrowRight' || e.code === 'KeyD') { stepBike(1); setTick((t) => t + 1) }
         if (e.code === 'ArrowLeft' || e.code === 'KeyA') { stepBike(-1); setTick((t) => t + 1) }
@@ -375,6 +381,7 @@ export default function HUD({ quality, level, onQuality }) {
   const beginShift = () => { setMapOpen(false); chooseBike('shift'); setTick((t) => t + 1) }
   const resume = () => { setMapOpen(false); bikeAudio.start(); keys.clear(); resumeShift() }
   const finishShift = () => { endShift(); keys.clear() }
+  const goTo = (p) => { setGoOpen(false); setMapOpen(false); bikeAudio.start(); keys.clear(); travelTo({ ...placeSpot(p), name: p.name }) }
 
   const g = game
   const riding = g.phase === 'riding'
@@ -434,6 +441,7 @@ export default function HUD({ quality, level, onQuality }) {
                 <button onClick={begin}>Free ride</button>
               </>}
               <button className="map-open" onClick={() => setMapOpen(true)}><MapIcon />Map</button>
+              <button className="go-open" onClick={() => setGoOpen(true)} disabled={!!g.shift} title={g.shift ? 'End the shift to travel' : 'Jump to a place'}>Go to…</button>
             </div>}
             <div className="lifetime">★ {formatRating(rating)} · {formatMoney(g.progress?.earnings || 0)} total · {g.progress?.deliveries || 0} deliveries</div>
             {(() => {
@@ -492,6 +500,21 @@ export default function HUD({ quality, level, onQuality }) {
         </div>
       )}
 
+      {g.phase === 'title' && goOpen && <div className="map-overlay" onPointerDown={(e) => { if (e.target === e.currentTarget) setGoOpen(false) }}>
+        <div className="map-panel go-panel">
+          <header>
+            <b>Go to</b>
+            <span>Jump there on the bike, in free ride</span>
+            <button className="map-close" aria-label="Close" onClick={() => setGoOpen(false)}>✕</button>
+          </header>
+          <div className="go-groups">
+            {PLACES.map((group) => <section key={group.group}>
+              <h3>{group.group}</h3>
+              <div className="go-list">{group.items.map((p) => <button key={p.name} onClick={() => goTo(p)}>{p.name}</button>)}</div>
+            </section>)}
+          </div>
+        </div>
+      </div>}
       {g.phase === 'title' && mapOpen && <div className="map-overlay" onPointerDown={(e) => { if (e.target === e.currentTarget) setMapOpen(false) }}>
         <div className="map-panel">
           <header>
