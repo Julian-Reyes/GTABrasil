@@ -68,9 +68,11 @@ export const BAY_SHORE = [
   [1440, 60, 'rock'], [1593, -200, 'rock'], [1736, -400, 'rock'], [1830, -560, 'rock'],
   // Botafogo's cove: along Urca's side (Av. Pasteur), the beach round its west, out by Morro da Viúva
   [1760, -592, 'rock'], [1640, -606, 'rock'], [1520, -628, 'beach'], [1452, -668, 'beach'], [1438, -728, 'beach'],
-  [1490, -786, 'beach'], [1580, -822, 'beach'], [1690, -838, 'rock'], [1760, -836, 'rock'], [1806, -812, 'rock'],
+  [1490, -786, 'beach'], [1580, -822, 'quay'],
+  // the Aterro's seawall round the foot of Morro da Viúva (Av. Rui Barbosa's), filled out into the cove's mouth
+  [1640, -800, 'quay'], [1720, -780, 'quay'], [1800, -782, 'quay'], [1862, -812, 'quay'],
   // Flamengo's beach, along the Aterro
-  [1836, -846, 'beach'], [1950, -946, 'beach'], [2090, -1058, 'beach'], [2230, -1160, 'beach'], [2366, -1248, 'beach'],
+  [1898, -864, 'beach'], [1950, -946, 'beach'], [2090, -1058, 'beach'], [2230, -1160, 'beach'], [2366, -1248, 'beach'],
   // the Glória marina, the Aterro's quay round to the airport
   [2440, -1296, 'quay'], [2520, -1352, 'quay'], [2600, -1420, 'quay'], [2700, -1440, 'quay'],
   // Santos Dumont, on its landfill out into the bay
@@ -149,13 +151,117 @@ export function inland(x, z) {
   return Math.min(coastZ(x) - z, bayDist(x, z))
 }
 /** Santos Dumont's runway, along its landfill (a → b), and how far round it the airport's ground reaches. */
-export const SANTOS_DUMONT = { ax: 2825, az: -1392, bx: 3303, bz: -1616, half: 22, reach: 150 }
+export const SANTOS_DUMONT = { ax: 2825, az: -1392, bx: 3303, bz: -1616, half: 22, reach: 175 }
 /** Metres from the runway's centre line. */
 export function runwayDist(x, z) {
   const A = SANTOS_DUMONT, ex = A.bx - A.ax, ez = A.bz - A.az
   const t = Math.max(0, Math.min(1, ((x - A.ax) * ex + (z - A.az) * ez) / (ex * ex + ez * ez)))
   return Math.hypot(x - A.ax - ex * t, z - A.az - ez * t)
 }
+
+// ---- the Aterro do Flamengo -------------------------------------------------------------------------
+/**
+ * The landfill park along the bay from Botafogo's beach round the seawall at the foot of Morro da Viúva, up Flamengo
+ * to the Glória marina, past the Monumento aos Pracinhas and the MAM, and on as the airport's road past Santos
+ * Dumont's terminal. `pts` is the centre line of its road (Av. Infante Dom Henrique; Catmull-Rom through them), `half`
+ * its asphalt's half width at full size (two carriageways of three lanes either side of a narrow median), narrowing to
+ * a street's at the ends; `park` how far either side of the line the park reaches, so the blocks give way to it.
+ */
+export const ATERRO = {
+  pts: [[1450, -556], [1418, -596], [1386, -640], [1360, -700], [1366, -760], [1400, -826], [1500, -884], [1640, -848], [1720, -820],
+    [1800, -822], [1850, -866], [1856, -960], [1928, -1059], [2058, -1164], [2198, -1267], [2338, -1361], [2450, -1412], [2560, -1478],
+    [2660, -1516], [2750, -1505], [2930, -1589], [3110, -1673], [3180, -1716], [3150, -1790]],
+  half: 12.5, endHalf: 6.5, park: 73, endPark: 20, step: 2,
+}
+let aterroCache = null
+/** The line resampled every ATERRO.step metres: { pts: [{ x, z, tx, tz, t }], length }, and a 20 m hash of its points. */
+export function aterroLine() {
+  if (aterroCache) return aterroCache
+  const C = ATERRO.pts, raw = []
+  for (let i = 0; i < C.length - 1; i++) {
+    const p0 = C[Math.max(0, i - 1)], p1 = C[i], p2 = C[i + 1], p3 = C[Math.min(C.length - 1, i + 2)]
+    for (let k = 0; k < 40; k++) {
+      const t = k / 40, t2 = t * t, t3 = t2 * t
+      const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
+      raw.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])])
+    }
+  }
+  raw.push(C.at(-1))
+  const cum = [0]
+  for (let i = 1; i < raw.length; i++) cum.push(cum[i - 1] + Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]))
+  const length = cum.at(-1), pts = []
+  for (let t = 0, j = 0; t <= length + 1e-6; t += ATERRO.step) {
+    while (j < raw.length - 2 && cum[j + 1] < t) j++
+    const u = (t - cum[j]) / (cum[j + 1] - cum[j] || 1)
+    const x = raw[j][0] + (raw[j + 1][0] - raw[j][0]) * u, z = raw[j][1] + (raw[j + 1][1] - raw[j][1]) * u
+    const ex = raw[j + 1][0] - raw[j][0], ez = raw[j + 1][1] - raw[j][1], el = Math.hypot(ex, ez) || 1
+    pts.push({ x, z, tx: ex / el, tz: ez / el, t })
+  }
+  // a 20 m grid of the points in each cell (start / end offsets into one index array), 300 m round the line
+  let gx0 = Infinity, gz0 = Infinity, gx1 = -Infinity, gz1 = -Infinity
+  for (const p of pts) { gx0 = Math.min(gx0, p.x); gz0 = Math.min(gz0, p.z); gx1 = Math.max(gx1, p.x); gz1 = Math.max(gz1, p.z) }
+  const G = { x0: Math.floor(gx0 / 20) - 15, z0: Math.floor(gz0 / 20) - 15 }
+  G.w = Math.floor(gx1 / 20) + 16 - G.x0; G.h = Math.floor(gz1 / 20) + 16 - G.z0
+  const count = new Int32Array(G.w * G.h + 1), cell = pts.map((p) => (Math.floor(p.z / 20) - G.z0) * G.w + Math.floor(p.x / 20) - G.x0)
+  for (const c of cell) count[c + 1]++
+  for (let i = 1; i < count.length; i++) count[i] += count[i - 1]
+  const fill = count.slice(), index = new Int32Array(pts.length)
+  cell.forEach((c, i) => (index[fill[c]++] = i))
+  G.start = count; G.index = index
+  aterroCache = { pts, length, grid: G }
+  return aterroCache
+}
+/**
+ * Where (x, z) is in the Aterro's frame, if within `reach` of its line: { t along it, s across (positive on the bay's
+ * side: to the right going from Botafogo), i the nearest point }, else null.
+ */
+export function aterroAt(x, z, reach = 140, out = {}) {
+  const A = aterroLine(), G = A.grid, R = Math.ceil(reach / 20)
+  const cx = Math.floor(x / 20) - G.x0, cz = Math.floor(z / 20) - G.z0
+  if (cx < -R || cz < -R || cx >= G.w + R || cz >= G.h + R) return null
+  let best = reach * reach, bi = -1
+  // ring by ring outward from the cell, until no nearer point can be left
+  for (let r = 0; r <= R; r++) {
+    if (r > 1 && best < ((r - 1) * 20) ** 2) break
+    for (let dz = -r; dz <= r; dz++) {
+      const zz = cz + dz
+      if (zz < 0 || zz >= G.h) continue
+      const step = Math.abs(dz) === r ? 1 : 2 * r
+      for (let dx = -r; dx <= r; dx += step || 1) {
+        const xx = cx + dx
+        if (xx < 0 || xx >= G.w) continue
+        const c = zz * G.w + xx
+        for (let k = G.start[c]; k < G.start[c + 1]; k++) {
+          const i = G.index[k], p = A.pts[i], d = (p.x - x) ** 2 + (p.z - z) ** 2
+          if (d < best) { best = d; bi = i }
+        }
+      }
+    }
+  }
+  if (bi < 0) return null
+  const p = A.pts[bi]
+  out.i = bi
+  out.t = p.t + (x - p.x) * p.tx + (z - p.z) * p.tz
+  // right of the direction of travel (x east, z south): (-tz, tx)
+  out.s = (x - p.x) * -p.tz + (z - p.z) * p.tx
+  return out
+}
+/** How far the Aterro reaches from its line at t (narrow at the ends, where it meets the streets), and its road's half width. */
+export function aterroReach(t) {
+  const L = aterroLine().length, e = Math.min(t, L - t)
+  return { park: ATERRO.endPark + (ATERRO.park - ATERRO.endPark) * sstep(30, 110, e), half: ATERRO.endHalf + (ATERRO.half - ATERRO.endHalf) * sstep(25, 70, e) }
+}
+const aterroTmp = {}
+/** Within the Aterro's grounds (its road and park, on land), `pad` metres more. */
+export function aterroSite(x, z, pad = 0) {
+  if (x < 1250 || x > 3400 || z > -480 || z < -1850) return false
+  const f = aterroAt(x, z, ATERRO.park + pad + 4, aterroTmp)
+  if (!f) return false
+  const L = aterroLine().length
+  if (f.t < -pad || f.t > L + pad) return false
+  return Math.abs(f.s) < aterroReach(Math.max(0, Math.min(L, f.t))).park + pad
+}
+
 /** Height of a quay's top, over the water. */
 export const QUAY_Y = 2.4
 /**
@@ -172,7 +278,7 @@ export function onQuayShore(x, z) {
 }
 /** On a quay's deck (between its wall and its back): the ground there is the deck's. */
 export function onQuayDeck(x, z) {
-  if (x < 1850 || z > -1250) return false // (no quay south or west of these)
+  if ((x < 1850 || z > -1250) && !(x > 1590 && x < 1910 && z > -880 && z < -730)) return false // (no quay south or west of these but Viúva's)
   const dB = bayDist(x, z)
   return dB > QUAY.wall && dB < QUAY.back && bayShore(x, z) === SHORE.quay
 }
@@ -323,6 +429,13 @@ export const DOWNTOWN_HILLS = {
   conceicao: { x: 2805, z: -2548 }, // (behind Praça Mauá and the MAR, Pedra do Sal at its north-west foot)
   saoBento: { x: 2960, z: -2400 }, // (a little back from where it is, off the quay)
 }
+/** The Outeiro da Glória's top, levelled for its church and terrace (landmarks/flamengo.js). */
+export const GLORIA_TOP = { x: DOWNTOWN_HILLS.gloria.x, z: DOWNTOWN_HILLS.gloria.z, r: 13, bank: 9 }
+let gloriaTopY = null
+export function gloriaY() {
+  if (gloriaTopY === null) gloriaTopY = heightAt(GLORIA_TOP.x, GLORIA_TOP.z, true) - 0.6
+  return gloriaTopY
+}
 // Santa Teresa: the ridge running from Corcovado's shoulder north-east down to Lapa, its old streets along the top
 // and the Selarón steps and the arches at its foot
 const SANTA_TERESA = [[1060, -1560, 330], [1500, -1740, 190], [1900, -1830, 120], [2200, -1840, 72], [2390, -1830, 34]]
@@ -356,7 +469,7 @@ function mountains(x, z) {
   m = Math.max(m, peak(x, z, 250, -1080, 150, 330, 2)) // Santa Marta slopes
   m = Math.max(m, tijucaRidge(x, z))
   m = Math.max(m, santaTeresa(x, z))
-  m = Math.max(m, peak(x, z, 1700, -880, 52, 62, 2)) // Morro da Viúva, the headland closing Botafogo's cove
+  m = Math.max(m, peak(x, z, 1705, -908, 50, 50, 2.6)) // Morro da Viúva, the headland closing Botafogo's cove (steep, the Aterro's road round its foot)
   m = Math.max(m, peak(x, z, DOWNTOWN_HILLS.gloria.x, DOWNTOWN_HILLS.gloria.z, 26, 55, 2.4)) // Outeiro da Glória, its church on top
   m = Math.max(m, peak(x, z, DOWNTOWN_HILLS.conceicao.x, DOWNTOWN_HILLS.conceicao.z, 30, 62, 2.4)) // Morro da Conceição, over Praça Mauá
   m = Math.max(m, peak(x, z, DOWNTOWN_HILLS.saoBento.x, DOWNTOWN_HILLS.saoBento.z, 24, 40, 2.4)) // Morro de São Bento, its monastery
@@ -536,10 +649,12 @@ const CORE_SITES = Object.values(CORE).map((r) => [r.x0, r.x1, r.z0, r.z1])
 const within = (list, x, z, pad) => list.some(([x0, x1, z0, z1]) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad)
 /** Within `pad` metres of a landmark's site downtown: the port's, the historic core's. */
 export function landmarkSite(x, z, pad = 0) {
+  if (aterroSite(x, z, pad) || runwayDist(x, z) < SANTOS_DUMONT.reach - 20 + pad) return true
   return x > 2270 && (within(LAPA_SITES, x, z, pad) || within(MAUA.sites, x, z, pad) || within(CORE_SITES, x, z, pad))
 }
 /** Whether the block centred at (x, z) is left to a landmark: any touching a port site, the core's own cells. */
 export function landmarkBlock(x, z) {
+  if (aterroSite(x, z, 21)) return true // the Aterro's park, its road and the street round it
   return x > 2400 && (within(MAUA.sites, x, z, 21) || within(CORE_SITES, x, z, 0))
 }
 
@@ -585,6 +700,16 @@ function landmarkHeight(x, z, h) {
     // past the beach end the sand runs on down into the sea
     const beyond = Math.max(0, (x - P.bx) * (P.bx - P.ax) + (z - P.bz) * (P.bz - P.az)) / Math.hypot(P.bx - P.ax, P.bz - P.az)
     h = (pv.y - beyond * 0.14) * (1 - k) + h * k
+  }
+  // Santos Dumont's landfill, level with its quays
+  if (h > 1.5 && x > 2600 && x < 3500 && z > -1950 && z < -1200) {
+    const rd = runwayDist(x, z)
+    if (rd < 165) h = QUAY_Y + (h - QUAY_Y) * sstep(140, 165, rd)
+  }
+  const gt = Math.hypot(x - GLORIA_TOP.x, z - GLORIA_TOP.z)
+  if (gt < GLORIA_TOP.r + GLORIA_TOP.bank) {
+    const k = sstep(GLORIA_TOP.r, GLORIA_TOP.r + GLORIA_TOP.bank, gt)
+    h = gloriaY() * (1 - k) + Math.min(h, gloriaY()) * k
   }
   const lc = Math.hypot(x - LARGO_CURVELO.x, z - LARGO_CURVELO.z)
   if (lc < LARGO_CURVELO.r + LARGO_CURVELO.bank) {
@@ -704,12 +829,19 @@ export const LANDMARKS = [
   { name: 'Santa Marta', x: 230, z: -1060, r: 180 },
   { name: 'Floresta da Tijuca', x: -1000, z: -1750, r: 900 },
   { name: 'Botafogo', x: 1480, z: -900, r: 300 },
-  { name: 'Morro da Viúva', x: 1700, z: -880, r: 70 },
+  { name: 'Morro da Viúva', x: 1705, z: -908, r: 60 },
   { name: 'Flamengo', x: 2060, z: -1180, r: 320 },
   { name: 'Glória', x: DOWNTOWN_HILLS.gloria.x, z: DOWNTOWN_HILLS.gloria.z, r: 160 },
   { name: 'Santa Teresa', x: 1800, z: -1800, r: 380 },
   { name: 'Lapa', x: 2470, z: -1840, r: 150 },
   { name: 'Aeroporto Santos Dumont', x: 3090, z: -1520, r: 260 },
+  { name: 'Aterro do Flamengo', x: 2026, z: -1139, r: 150 },
+  { name: 'Praia do Flamengo', x: 2080, z: -1080, r: 90 },
+  { name: 'Praia de Botafogo', x: 1400, z: -720, r: 90 },
+  { name: 'Marina da Glória', x: 2520, z: -1380, r: 90 },
+  { name: 'Monumento aos Pracinhas', x: 2565, z: -1443, r: 34 },
+  { name: 'Museu de Arte Moderna', x: 2690, z: -1478, r: 50 },
+  { name: 'Igreja da Glória', x: DOWNTOWN_HILLS.gloria.x, z: DOWNTOWN_HILLS.gloria.z, r: 30 },
   { name: 'Centro', x: 2800, z: -2120, r: 340 },
   { name: 'Praça XV', x: 2970, z: -2050, r: 90 },
   { name: 'Praça Mauá', x: 2960, z: -2500, r: 90 },

@@ -10,7 +10,7 @@ import { terrainAt } from '../terrainGrid.js'
 import { makeInstanced } from '../instancing.js'
 import { propMaterial, tableGeo, chairGeo } from '../propParts.js'
 import { benchGeo, parkLampGeo } from '../parkMeshes.js'
-import { builder, nightMaterial, hipRoof, canvasTexture, quad, texBuilder, GLASS, WARM, IRON } from './build.js'
+import { builder, nightMaterial, hipRoof, canvasTexture, quad, texBuilder, figure, GLASS, WARM, IRON } from './build.js'
 import { THEATRO, BIBLIOTECA, BELAS_ARTES, CAMARA, FLORIANO } from './cinelandia.js'
 
 const CREAM = '#ece4d2', TRIM = '#d6cbb3', GRANITE = '#9e978b', GOLD = '#c9a24a', COPPER = '#5f9e86', BRONZE = '#4f4c3c', SLATE = '#4b4f55'
@@ -94,12 +94,6 @@ function column(F, u, d, y0, y1, r, color = CREAM, light = null, capital = TRIM)
   F.add(new THREE.BoxGeometry(r * 2.8, 0.25, r * 2.8), u, d, y1 - 0.13, capital, light)
 }
 
-/** A robed figure about `s` × 2 m tall (gilt or bronze). */
-function figure(b, x, y, z, s, color, light = null) {
-  b.add(new THREE.LatheGeometry([[0, 0], [0.42, 0], [0.34, 0.6], [0.26, 1.3], [0.3, 1.5], [0.1, 1.62], [0, 1.64]].map(([r, h]) => new THREE.Vector2(r * s, h * s)), 7).translate(x, y, z), color, light)
-  b.add(new THREE.SphereGeometry(0.16 * s, 6, 5).translate(x, y + 1.82 * s, z), color, light)
-  b.add(new THREE.BoxGeometry(0.1 * s, 0.7 * s, 0.1 * s).rotateZ(0.9).translate(x + 0.32 * s, y + 1.65 * s, z), color, light)
-}
 
 /** A dome: half an ellipse of radius r rising h, with `ribs` gilded or stone ribs, on (x, y, z). */
 function dome(b, x, y, z, r, h, color, ribs = 0, ribColor = GOLD) {
