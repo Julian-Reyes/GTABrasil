@@ -6,7 +6,7 @@
 // the grid. The ground's colours (terrainColor.js), the minimap (cityMap.js)
 // and the belt of trees at the foot of the hills (City.jsx, fringeTrees())
 // all follow it.
-import { CITY, cityCols, cityRows, fbm, heightAt, slopeAt, favelaAt, lagoaShoreDist, jockeyE, jardimDist, coastZ, mulberry32, sstep } from './terrain.js'
+import { CITY, cityCols, cityRows, fbm, heightAt, slopeAt, favelaAt, lagoaShoreDist, jockeyE, jardimDist, inland, mulberry32, sstep } from './terrain.js'
 import { blockSites, WHY } from './buildings.js'
 
 /** Past this (m) a point is just far from the city. */
@@ -110,7 +110,7 @@ export function fringeTrees(blocked = () => false) {
       if (keep >= p) continue
       const y = heightAt(tx, tz)
       if (y < 1 || y > 90 || slopeAt(tx, tz) > 0.7) continue
-      if (coastZ(tx) - tz < 90 || favelaAt(tx, tz, 12, y) || lagoaShoreDist(tx, tz) < 48 || jockeyE(tx, tz) < 1.25 || jardimDist(tx, tz) < 6) continue
+      if (inland(tx, tz) < 90 || favelaAt(tx, tz, 12, y) || lagoaShoreDist(tx, tz) < 48 || jockeyE(tx, tz) < 1.25 || jardimDist(tx, tz) < 6) continue
       if (blocked(tx, tz)) continue
       out.push({ x: tx, y, z: tz, ry: turn * 6.28, s: 0.9 + size * 0.55, species: SPECIES[Math.floor(sp * SPECIES.length)] })
     }

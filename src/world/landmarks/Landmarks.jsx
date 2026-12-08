@@ -8,6 +8,8 @@ import { landmarks, cabinPose, trackAt, TRAIN } from './landmarks.js'
 import { landmarkMeshes } from './landmarkMeshes.js'
 import { fort } from './fort.js'
 import { fortMeshes } from './fortMeshes.js'
+import { port } from './port.js'
+import { portMeshes } from './portMeshes.js'
 import { vehicles, ambient } from './rides.js'
 
 export default function Landmarks() {
@@ -32,7 +34,7 @@ export default function Landmarks() {
       g.add(body, pane)
       cars.push(g)
     }
-    return { statics: [...m.statics, ...fortMeshes(fort())], cabins, cars }
+    return { statics: [...m.statics, ...fortMeshes(fort()), ...portMeshes(port())], cabins, cars }
   }, [lm])
   const tmp = useRef({ a: {}, b: {}, c: {} }).current
 

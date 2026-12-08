@@ -6,7 +6,7 @@ import { streetNames } from '../world/streetSigns.js'
 import { onSeafront } from '../world/coast.js'
 import { roomLayout, roomToWorld } from '../interiors/interiorPlan.js'
 
-export const ALLOWED_DISTRICTS = ['copacabana', 'ipanema', 'leblon', 'botafogo']
+export const ALLOWED_DISTRICTS = ['copacabana', 'ipanema', 'leblon', 'botafogo', 'flamengo', 'centro', 'lapa', 'saude']
 export const CARGO_BY_NAME = Object.fromEntries([
   [['COMIDA A KILO', 'LANCHONETE DA TIA', 'PASTELARIA', 'PADARIA', 'CAFÉ DA ESQUINA', 'TAPIOCARIA', 'CHURRASQUINHO'], 'fragile'],
   [['SUCOS NATURAIS', 'BAR DO ZECA', 'BOTEQUIM', 'ÁGUA DE COCO'], 'drinks'],
