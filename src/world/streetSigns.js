@@ -75,14 +75,23 @@ const MORE_WORDS = [
 
 /** Every street's name: { ns: [one per north–south line], ew: [one per east–west line] }, all different. */
 const LEGACY_NS_LINES = 79 // north–south lines in the grid before it grew
+// The historic core's streets keep their real names, on the nearest grid line of the right width: x 2912 runs from
+// Praça XV to Candelária as Primeiro de Março does, Ouvidor passes the Colombo's block and Gonçalves Dias its front,
+// Luís de Camões the Real Gabinete's, and the avenue Presidente Vargas comes in from the west to Candelária's island.
+const REAL_NAMES = {
+  ns: { 2912: 'R. Primeiro de Março', 2702: 'R. Gonçalves Dias' },
+  ew: { [-2148]: 'R. do Ouvidor', [-2232]: 'R. Luís de Camões', [-2190]: 'Av. Presidente Vargas' },
+}
+const realName = (axis, at) => REAL_NAMES[axis][Math.round(at)]
+
 export function streetNames(streets) {
   // dealt from the list in a shuffled order (7 is prime to its length, so none repeats)
   // (the lines the grid had before it grew keep theirs; the new ones are dealt the second list in order)
   const name = (i, major) => `${major ? 'Av.' : 'R.'} ${WORDS[(i * 7 + 3) % WORDS.length]}`
   const more = (k, major) => `${major ? 'Av.' : 'R.'} ${MORE_WORDS[k % MORE_WORDS.length]}`
   return {
-    ns: streets.ns.map((s, c) => (c < LEGACY_NS_LINES ? name(c, s.major) : more(c - LEGACY_NS_LINES, s.major))),
-    ew: streets.ew.map((s, r) => (r >= ROW_SHIFT ? name(LEGACY_NS_LINES + rowKey(r), s.major) : more(streets.ns.length - LEGACY_NS_LINES + r, s.major))),
+    ns: streets.ns.map((s, c) => realName('ns', CITY.x0 + c * CITY.cell) || (c < LEGACY_NS_LINES ? name(c, s.major) : more(c - LEGACY_NS_LINES, s.major))),
+    ew: streets.ew.map((s, r) => realName('ew', CITY.z0 + r * CITY.cell) || (r >= ROW_SHIFT ? name(LEGACY_NS_LINES + rowKey(r), s.major) : more(streets.ns.length - LEGACY_NS_LINES + r, s.major))),
   }
 }
 

@@ -94,7 +94,7 @@ export default function App() {
         style={{ position: 'fixed', inset: 0 }}
         shadows={{ type: q.shadowType }}
         dpr={dpr}
-        gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
+        gl={{ antialias: false, powerPreference: 'high-performance', stencil: true }}
         camera={{ fov: 60, near: 0.5, far: 12000, position: [0, 400, 1500] }}
       >
         <MobileCamera />
@@ -108,7 +108,7 @@ export default function App() {
         <BikeShowcase />
         <TrafficView />
         <DeliveryMarkers />
-        <EffectComposer ref={composer} multisampling={0} disableNormalPass>
+        <EffectComposer ref={composer} multisampling={0} disableNormalPass stencilBuffer>
           <Bloom mipmapBlur intensity={0.7} luminanceThreshold={0.85} luminanceSmoothing={0.2} />
           <Vignette offset={0.25} darkness={0.55} />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />

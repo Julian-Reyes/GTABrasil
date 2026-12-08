@@ -10,7 +10,7 @@
 // trunks...), registered by City.jsx while it builds the scenery. They reach
 // down into the ground, so each is a column from below the terrain up to its
 // roof. A roof can be ridden on; a wall pushes the rider's circle back out.
-import { inland, HALF, FORT, fortDist, onQuayDeck, onMauaPlaza, MAUA } from './terrain.js'
+import { inland, HALF, FORT, fortDist, onQuayDeck, squareAt, squareY } from './terrain.js'
 import { DECK_Y } from './quays.js'
 import { TERRAIN_SEG, terrainGrid, terrainAt } from './terrainGrid.js'
 import { favelaWorld } from './favelas/favelaWorld.js'
@@ -52,12 +52,13 @@ export function groundAt(x, z, out) {
     return FORT.y
   }
   onFort = false
-  // Praça Mauá's paving, level with the quays
-  if (x > 2900 && onMauaPlaza(x, z)) {
+  // the downtown squares' paving (Praça Mauá and Praça XV level with the quays, Candelária's island)
+  const sq = x > 2870 ? squareAt(x, z) : null
+  if (sq) {
     onQuay = true
     onFavela = false
     if (out) { out.nx = 0; out.ny = 1; out.nz = 0 }
-    return MAUA.y + 0.01
+    return squareY(sq) + 0.01
   }
   // the bay's quays: their decks over the terrain's slope into the water (a hill rising through the back edge wins)
   if (onQuayDeck(x, z)) {
@@ -96,6 +97,7 @@ let visit = 0 // stamp so a box spanning several buckets is only tested once per
 export function resetSolids() {
   solids.length = 0
   buckets.clear()
+  halls.length = 0
 }
 
 /** The registered solids, for the minimap. Read-only. */
@@ -144,15 +146,27 @@ export function setRoom(r) {
 export function currentRoom() {
   return room
 }
-/** Whether (x, z) is on the floor of the room. */
+// The landmarks' halls you walk into (the Colombo's salon, the Real Gabinete's reading room): always there, their
+// walls ordinary solids, their floor the ground inside them and their ceiling stopping the camera's rays.
+const halls = []
+/** A hall: { x, z, hx, hz, c, s (cos and sin of its turn), floor, ceiling, roof (the top of the roof over it) }. */
+export function addHall(h) {
+  halls.push(h)
+}
+function hallAt(x, z) {
+  for (let i = 0; i < halls.length; i++) if (inside(halls[i], x, z)) return halls[i]
+  return null
+}
+/** Whether (x, z) is on the floor of the room or of a hall. */
 export function inRoom(x, z) {
-  return room !== null && inside(room, x, z)
+  return (room !== null && inside(room, x, z)) || (halls.length > 0 && hallAt(x, z) !== null)
 }
 const groundHere = (x, z, out) => {
-  if (room !== null && inside(room, x, z)) {
+  const r = room !== null && inside(room, x, z) ? room : halls.length > 0 ? hallAt(x, z) : null
+  if (r !== null) {
     if (out) { out.nx = 0; out.ny = 1; out.nz = 0 }
     onCoast = onSand = onFavela = false
-    return room.floor
+    return r.floor
   }
   return groundAt(x, z, out)
 }
@@ -411,6 +425,7 @@ export function rayDistance(ox, oy, oz, dx, dy, dz, maxDistance) {
     const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t
     if (solidTopAt(x, z) > y) return t - step
     if (room !== null && y > room.ceiling && inside(room, x, z)) return t - step
+    if (halls.length > 0) { const h = hallAt(x, z); if (h !== null && y > h.ceiling && y < h.roof) return t - step }
   }
   return maxDistance
 }
