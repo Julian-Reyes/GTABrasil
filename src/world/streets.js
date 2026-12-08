@@ -5,7 +5,7 @@
 // Grid lines: north–south line c runs along x = CITY.x0 + c * CITY.cell,
 // east–west line r along z = CITY.z0 + r * CITY.cell. A junction (c, r) is
 // where they cross; its four arms are N (-z), E (+x), S (+z), W (-x).
-import { mulberry32, CITY, cityCols, cityRows, rowKey } from './terrain.js'
+import { mulberry32, CITY, cityCols, cityRows, rowKey, CORE_THROUGH } from './terrain.js'
 import { districtAt } from './buildings.js'
 import { ROAD, PARKING, majorNS, majorEW, roadHalfNS, roadHalfEW } from './streetGrid.js'
 
@@ -70,6 +70,11 @@ export function planStreets(built, cells = null) {
       const above = r > 0 && vEdges[(r - 1) * W + c]
       vEdges[r * W + c] = isBuilt(c - 1, r) || isBuilt(c, r) || (above && (isFore(c - 1, r) || isFore(c, r))) ? 1 : 0
     }
+  }
+  // the lines kept through the landmarks' cells (Rio Branco past Cinelândia)
+  for (const t of CORE_THROUGH) {
+    const c = Math.round((t.x - CITY.x0) / CITY.cell)
+    for (let r = Math.round((t.z0 - CITY.z0) / CITY.cell); r < Math.round((t.z1 - CITY.z0) / CITY.cell); r++) vEdges[r * W + c] = 1
   }
   for (let r = 0; r < H; r++) {
     for (let c = 0; c < cityCols; c++) {

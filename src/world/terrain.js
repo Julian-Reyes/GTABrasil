@@ -483,21 +483,52 @@ export const CORE = {
   candelaria: { x0: 2870, x1: 2954, z0: -2232, z1: -2148 }, // Candelária on its island, closing Presidente Vargas (z -2190)
   colombo: { x0: 2702, x1: 2744, z0: -2148, z1: -2106 }, // the Confeitaria Colombo's block, its front on Gonçalves Dias (x 2702)
   gabinete: { x0: 2618, x1: 2660, z0: -2232, z1: -2190 }, // the Real Gabinete's block, its front on Luís de Camões (z -2232)
+  // Cinelândia (landmarks/cinelandia.js): Praça Floriano west of Av. Rio Branco (x 2744), the Theatro Municipal
+  // facing it from the north, the Câmara from the south, the Biblioteca Nacional and Belas Artes across the avenue
+  cinelandia: { x0: 2660, x1: 2744, z0: -1896, z1: -1854 },
+  theatro: { x0: 2702, x1: 2744, z0: -1938, z1: -1896 },
+  camara: { x0: 2660, x1: 2702, z0: -1854, z1: -1812 },
+  biblioteca: { x0: 2744, x1: 2786, z0: -1896, z1: -1854 },
+  belasArtes: { x0: 2744, x1: 2786, z0: -1938, z1: -1896 },
+  // Lapa (landmarks/lapa.js): the esplanade under the Arcos from the foot of Santa Teresa to the tram's Carioca
+  // station, the Catedral's plaza opening onto it from the north
+  arcos: { x0: 2450, x1: 2618, z0: -1896, z1: -1854 },
+  catedral: { x0: 2450, x1: 2534, z0: -1980, z1: -1896 },
+  circo: { x0: 2534, x1: 2576, z0: -1854, z1: -1812 }, // the Circo Voador's canopy, on the esplanade's south side
 }
+/** Grid lines that run on between two kept cells all the same: Avenida Rio Branco past Cinelândia, its palaces either side. */
+export const CORE_THROUGH = [{ x: 2744, z0: -1938, z1: -1854 }]
+/**
+ * Lapa's places on the hill, off the grid: the Selarón steps up from Rua Joaquim Silva, where the Arcos meet the
+ * slope, and the Largo do Curvelo up in Santa Teresa where the tram stops (level, `r` round its middle).
+ */
+export const LARGO_CURVELO = { x: 2300, z: -1822, r: 15, bank: 14 }
+export const LAPA_SITES = [[2350, 2452, -1810, -1780], [2378, 2452, -1886, -1864], [LARGO_CURVELO.x - 16, LARGO_CURVELO.x + 16, LARGO_CURVELO.z - 16, LARGO_CURVELO.z + 16]]
 /** Praça XV's paving, from Primeiro de Março's kerb to the quay's deck, at the deck's height. */
 export const PRACA_XV = { x0: 2917, x1: 3032, z0: -2104, z1: -2028, y: QUAY_Y + 0.03, bank: 10 }
 /** Candelária's island, kerb to kerb, level at the ground's height in its middle. */
 export const CANDELARIA = { x0: 2875, x1: 2947.5, z0: -2227, z1: -2143, y: null, bank: 8 }
 /** The level paved squares: the terrain is kept just under each and eases back to the ground round it. */
-export const SQUARES = [MAUA, PRACA_XV, CANDELARIA]
-/** A square's level (Candelária's from the natural ground, worked out once). */
+/**
+ * Praça Floriano, Cinelândia: from the kerb of the street west of it to Rio Branco's, between the stubs of the streets
+ * that run along its corners; and on its level, the Theatro's forecourt before its steps and the Câmara's before its.
+ */
+export const CINELANDIA = { x0: 2665, x1: 2737.5, z0: -1891, z1: -1859, y: null, bank: 8 }
+export const THEATRO_FORECOURT = { x0: 2707, x1: 2737.5, z0: -1898, z1: -1891, y: null, of: CINELANDIA, bank: 4 }
+export const CAMARA_FORECOURT = { x0: 2665, x1: 2697, z0: -1859, z1: -1852, y: null, of: CINELANDIA, bank: 4 }
+/** Lapa's esplanade under the Arcos, the hill's foot to the Carioca station, and the Catedral's plaza on its level. */
+export const LARGO_ARCOS = { x0: 2450, x1: 2618, z0: -1891, z1: -1859, y: null, bank: 8 }
+export const CATEDRAL_PLAZA = { x0: 2455, x1: 2529, z0: -1975, z1: -1891, y: null, of: LARGO_ARCOS, bank: 8 }
+export const SQUARES = [MAUA, PRACA_XV, CANDELARIA, CINELANDIA, THEATRO_FORECOURT, CAMARA_FORECOURT, LARGO_ARCOS, CATEDRAL_PLAZA]
+/** A square's level (from the natural ground in its middle, worked out once; or another square's, `of`). */
 export function squareY(sq) {
+  if (sq.of) return squareY(sq.of)
   if (sq.y === null) sq.y = heightAt((sq.x0 + sq.x1) / 2, (sq.z0 + sq.z1) / 2, true)
   return sq.y
 }
 /** The square whose paving (x, z) is on, or null. */
 export function squareAt(x, z) {
-  if (x < 2870) return null
+  if (x < 2440) return null
   for (const s of SQUARES) if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return s
   return null
 }
@@ -505,11 +536,11 @@ const CORE_SITES = Object.values(CORE).map((r) => [r.x0, r.x1, r.z0, r.z1])
 const within = (list, x, z, pad) => list.some(([x0, x1, z0, z1]) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad)
 /** Within `pad` metres of a landmark's site downtown: the port's, the historic core's. */
 export function landmarkSite(x, z, pad = 0) {
-  return x > 2500 && (within(MAUA.sites, x, z, pad) || within(CORE_SITES, x, z, pad))
+  return x > 2270 && (within(LAPA_SITES, x, z, pad) || within(MAUA.sites, x, z, pad) || within(CORE_SITES, x, z, pad))
 }
 /** Whether the block centred at (x, z) is left to a landmark: any touching a port site, the core's own cells. */
 export function landmarkBlock(x, z) {
-  return x > 2500 && (within(MAUA.sites, x, z, 21) || within(CORE_SITES, x, z, 0))
+  return x > 2400 && (within(MAUA.sites, x, z, 21) || within(CORE_SITES, x, z, 0))
 }
 
 /** Distance from the Praia Vermelha capsule's axis, and how far along it (0 at a, 1 at b). */
@@ -529,9 +560,9 @@ export function landmarkGround(x, z) {
 }
 
 function landmarkHeight(x, z, h) {
-  // the downtown squares (Praça Mauá, Praça XV, Candelária's island), level (the terrain just under their paving),
-  // easing back into the ground round them
-  if (x > 2860) {
+  // the downtown squares (Praça Mauá, Praça XV, Candelária's island, Cinelândia, Lapa's), level (the terrain just
+  // under their paving), easing back into the ground round them
+  if (x > 2430) {
     for (const S of SQUARES) {
       if (x > S.x0 - S.bank && x < S.x1 + S.bank && z > S.z0 - S.bank && z < S.z1 + S.bank) {
         const out = Math.hypot(Math.max(S.x0 - x, 0, x - S.x1), Math.max(S.z0 - z, 0, z - S.z1))
@@ -555,6 +586,11 @@ function landmarkHeight(x, z, h) {
     const beyond = Math.max(0, (x - P.bx) * (P.bx - P.ax) + (z - P.bz) * (P.bz - P.az)) / Math.hypot(P.bx - P.ax, P.bz - P.az)
     h = (pv.y - beyond * 0.14) * (1 - k) + h * k
   }
+  const lc = Math.hypot(x - LARGO_CURVELO.x, z - LARGO_CURVELO.z)
+  if (lc < LARGO_CURVELO.r + LARGO_CURVELO.bank) {
+    const k = sstep(LARGO_CURVELO.r, LARGO_CURVELO.r + LARGO_CURVELO.bank, lc)
+    h = curveloY() * (1 - k) + h * k
+  }
   const cd = Math.hypot(x - COSME_VELHO.x, z - COSME_VELHO.z)
   if (cd < COSME_VELHO.r + COSME_VELHO.bank) {
     const k = sstep(COSME_VELHO.r, COSME_VELHO.r + COSME_VELHO.bank, cd)
@@ -570,6 +606,12 @@ function landmarkHeight(x, z, h) {
   return h
 }
 let cosmeVelhoY = null
+let curveloLevel = null
+/** The Largo do Curvelo's level: the natural ground in its middle. */
+export function curveloY() {
+  if (curveloLevel === null) curveloLevel = heightAt(LARGO_CURVELO.x, LARGO_CURVELO.z, true)
+  return curveloLevel
+}
 
 export function slopeAt(x, z) {
   const e = 4
@@ -678,6 +720,13 @@ export const LANDMARKS = [
   { name: 'Igreja da Candelária', x: 2908, z: -2190, r: 48 },
   { name: 'Confeitaria Colombo', x: 2722, z: -2123, r: 22 },
   { name: 'Real Gabinete Português de Leitura', x: 2639, z: -2212, r: 22 },
+  { name: 'Cinelândia', x: 2702, z: -1875, r: 40 },
+  { name: 'Theatro Municipal', x: 2723, z: -1917, r: 24 },
+  { name: 'Biblioteca Nacional', x: 2765, z: -1875, r: 24 },
+  { name: 'Museu Nacional de Belas Artes', x: 2765, z: -1917, r: 22 },
+  { name: 'Arcos da Lapa', x: 2490, z: -1875, r: 70 },
+  { name: 'Catedral Metropolitana', x: 2492, z: -1935, r: 40 },
+  { name: 'Escadaria Selarón', x: 2415, z: -1795, r: 30 },
   { name: 'Museu de Arte do Rio', x: 2896, z: -2510, r: 34 },
   { name: 'Pedra do Sal', x: 2738, z: -2553, r: 42 },
   { name: 'Boulevard Olímpico', x: 2810, z: -2660, r: 75 },

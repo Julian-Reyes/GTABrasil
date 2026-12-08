@@ -4,6 +4,7 @@
 // Enter skips to the end. `vehicles` is the state Landmarks.jsx draws: each span's courier-lane cabin (the other
 // lane's runs opposite) and where the train is; between rides it carries on by itself (`ambient()`).
 import { cabinPose, trackAt, CABIN, TRAIN, TERRACE } from './landmarks.js'
+import { TRAM } from './bonde.js'
 import { CORCOVADO } from '../terrain.js'
 import { terrainAt as heightAt } from '../terrainGrid.js'
 
@@ -13,6 +14,7 @@ const TRAIN_LENGTH = TRAIN.cars * TRAIN.car + (TRAIN.cars - 1) * TRAIN.gap
 export const vehicles = {
   cabins: [{ u: 0, target: 1, wait: 4 }, { u: 1, target: 0, wait: 0 }],
   train: { s: TRAIN_LENGTH, target: TRAIN_LENGTH },
+  tram: { s: TRAM.car, target: TRAM.car },
   riding: false,
 }
 
@@ -64,20 +66,22 @@ function dwellLeg(ride, from, uFrom, k, u, T) {
   }
 }
 
-function trainLeg(trem, up, T) {
+/** A train's run up or down its track: `len` its length, `h` its height, `key` which of `vehicles` it is. */
+function trainLeg(trem, up, T, len = TRAIN_LENGTH, h = TRAIN.h, key = 'train') {
+  const TRAIN_LENGTH = len
   const D = trem.length - TRAIN_LENGTH
   // out of the station at a walk, then the climb sped up for the film, then slowing into the top
   // (a steady v in the middle, reached and lost evenly over 6 s at each end)
   const v = D / (T - 6)
   const keys = [[0, 0, 0], [6, 3 * v, v], [T - 6, D - 3 * v, v], [T, D, 0]]
   return {
-    T, train: true,
+    T, train: true, key, h,
     s: (t) => (up ? TRAIN_LENGTH + along(keys, t) : trem.length - along(keys, t)),
     at(t, out) {
       // the train's middle
       const s = this.s(t)
       trackAt(trem, s - TRAIN_LENGTH / 2, out)
-      out.y += TRAIN.h / 2 + 0.5
+      out.y += h / 2 + 0.5
       out.fx = out.dx * (up ? 1 : -1); out.fz = out.dz * (up ? 1 : -1)
       return out
     },
@@ -89,6 +93,8 @@ const SHOTS = {
   bondinho: [[0.14, 'start', 13, 3.5], [0.3, 'side', 30, -2, 1], [0.44, 'lead', 26, 5], [0.56, 'orbit', 34, 12], [0.7, 'side', 34, 4, -1], [0.86, 'high', 170, 70, 1], [1, 'chase', 16, 5]],
   // (no far shots on the upper slopes: the cloud round Corcovado would fill the screen)
   trem: [[0.15, 'side', 10, 2.5, 1], [0.32, 'chase', 24, 8], [0.5, 'flyby', 44, 16, 1], [0.7, 'lead', 30, 6], [0.86, 'chase', 20, 6], [1, 'side', 12, 3, -1]],
+  // over the Arcos (looking up at them from the esplanade, then alongside on the deck), then up the hill
+  bonde: [[0.16, 'side', 9, 1.5, 1], [0.34, 'side', 26, -14, -1], [0.5, 'flyby', 34, 6, 1], [0.66, 'chase', 16, 5], [0.84, 'high', 90, 40, 1], [1, 'lead', 14, 3]],
 }
 
 export class Ride {
@@ -102,7 +108,8 @@ export class Ride {
       this.legs = this.up
         ? [cableLeg(ride, 0, true, 13), dwellLeg(ride, 0, 1, 1, 0, 9), cableLeg(ride, 1, true, 13)]
         : [cableLeg(ride, 1, false, 13), dwellLeg(ride, 1, 0, 0, 1, 9), cableLeg(ride, 0, false, 13)]
-    } else this.legs = [trainLeg(ride, this.up, 60)]
+    } else if (ride.id === 'bonde') this.legs = [trainLeg(ride, this.up, 36, TRAM.car, TRAM.h, 'tram')]
+    else this.legs = [trainLeg(ride, this.up, 60)]
     this.T = this.legs.reduce((a, l) => a + l.T, 0)
     this.shots = SHOTS[ride.id]
     this.t = 0
@@ -146,8 +153,8 @@ export class Ride {
     vehicles.riding = true
     this.pose.walking = !!leg.dwell
     if (leg.train) {
-      vehicles.train.s = vehicles.train.target = leg.s(lt)
-      this.pose.y = this.p.y - TRAIN.h / 2 + 0.6
+      vehicles[leg.key].s = vehicles[leg.key].target = leg.s(lt)
+      this.pose.y = this.p.y - leg.h / 2 + (leg.key === 'tram' ? TRAM.floor - 0.5 : 0.6) // (p is the car's middle, h / 2 + 0.5 over the rail)
     } else if (leg.dwell) {
       // both cabins wait at Morro da Urca while the courier walks from one to the other
       vehicles.cabins[leg.span].u = vehicles.cabins[leg.span].target = leg.u()
@@ -165,7 +172,7 @@ export class Ride {
     this.pose.z = this.p.z
     // looking back the way they came, out of the window (walking, the way they're going)
     this.pose.heading = leg.dwell ? Math.atan2(this.p.fx, this.p.fz) : Math.atan2(-this.p.fx, -this.p.fz)
-    this.pose.inCabin = !leg.train
+    this.pose.inCabin = !leg.train || leg.key === 'tram' // (the bonde is open: the courier stands in it)
   }
 
   /** The camera for this moment, into `this.cam`. */
@@ -231,6 +238,10 @@ export function ambient(dt, lm, player) {
   const dBase = Math.hypot(player.x - t.ends[0].board.x, player.z - t.ends[0].board.z)
   const dTop = Math.hypot(player.x - t.ends[1].board.x, player.z - t.ends[1].board.z)
   vehicles.train.s = dTop < dBase ? t.length : TRAIN_LENGTH
+  const m = lm.bonde
+  const mBase = Math.hypot(player.x - m.ends[0].board.x, player.z - m.ends[0].board.z)
+  const mTop = Math.hypot(player.x - m.ends[1].board.x, player.z - m.ends[1].board.z)
+  vehicles.tram.s = mTop < mBase ? m.length : TRAM.car
 }
 
 /** The ride end within reach of (x, y, z) on foot, or null: { ride, end }. */
