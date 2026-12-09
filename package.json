@@ -1,7 +1,7 @@
 {
-  "name": "groundrunner",
+  "name": "gtabrasil",
   "version": "1.0.0",
-  "description": "A low-poly motorcycle delivery game over Rio de Janeiro, built with three.js and React Three Fiber.",
+  "description": "An open-world, GTA-style browser game set in Rio de Janeiro, built with three.js and React Three Fiber.",
   "main": "index.js",
   "scripts": {
     "dev": "vite",

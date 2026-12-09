@@ -57,7 +57,7 @@ export function setTimeOfDay(time) {
   for (const fn of listeners) fn(t, p)
 }
 
-const STORE = 'groundrunner-time'
+const STORE = 'gtabrasil-time'
 export function loadTimeOfDay() {
   try { return TIMES[localStorage.getItem(STORE)] ? localStorage.getItem(STORE) : 'day' } catch { return 'day' }
 }

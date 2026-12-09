@@ -422,7 +422,7 @@ export default function HUD({ quality, level, onQuality }) {
         <div className="title">
           <div className="card">
             <div className="kicker">Rio de Janeiro · {timeOfDay === "night" ? "night" : "golden hour"}</div>
-            <h1>Groundrunner</h1>
+            <h1>GTA Brasil</h1>
             <p className="sub">Ride a delivery motorcycle through Rio's South Zone: the beachfront at Copacabana and Ipanema, the streets around the Lagoa, up to the foot of the favelas on the hills.</p>
             {g.summary ? <div className="shift-summary">
               <h2>Shift summary</h2>

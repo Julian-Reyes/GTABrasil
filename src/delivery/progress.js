@@ -3,7 +3,7 @@ import { catchUpLevels } from './levels.js'
 
 // Lifetime progress lives locally; the shape reserves unlocks for later work.
 // ratings (the last deliveries' stars, rating.js) came later, so older saves get [] rather than a reset.
-const KEY = 'groundrunner-progress'
+const KEY = 'gtabrasil-progress'
 // xp, achievements and stats (levels.js) came later still: older saves are caught up on load.
 export const defaultProgress = () => ({ v: 1, earnings: 0, deliveries: 0, failed: 0, bestStars: 0, shifts: 0, ratings: [],
   xp: 0, achievements: [], stats: { byCargo: {}, favelas: [] },

@@ -10,7 +10,7 @@ import { awardResult } from './delivery/levels.js'
 // the beach toward Arpoador.
 export const SPAWN = spawnPoint()
 
-const VIEW_KEY = 'groundrunner-camera-view'
+const VIEW_KEY = 'gtabrasil-camera-view'
 function loadView() {
   try {
     const v = localStorage.getItem(VIEW_KEY)

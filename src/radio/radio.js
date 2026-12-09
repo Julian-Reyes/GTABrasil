@@ -10,7 +10,7 @@ import { countPlay, loadLive } from './live.js'
 // reconnected so it's live again), ducks under the phone's cues, and saves
 // the station and volume.
 
-const STORE = 'groundrunner-radio'
+const STORE = 'gtabrasil-radio'
 /** Stream volume at full radio volume (it sits under the engine). */
 const LIVE_GAIN = 0.4
 
