@@ -10,6 +10,8 @@ import { Crowd, PANIC } from './crowd.js'
 import { slideRider } from '../world/collide.js'
 import { addTargets, rayCylinder } from '../combat/ballistics.js'
 import { fx } from '../combat/fx.js'
+import { makeGun } from '../combat/gunModels.js'
+import { setCrowd } from './crowdWorld.js'
 
 // Draws the people: the ones who stay put (planStaticPeople: at the tables,
 // on the benches, the towels, in the beach chairs, at the nets), streamed
@@ -21,6 +23,10 @@ import { fx } from '../combat/fx.js'
 
 const MAX_PEOPLE = 1400
 const MAX_DOGS = 120
+const MAX_GUNS = 16 // the police's pistols
+const GUN_AIM = new THREE.Vector3(-0.235, 1.38, 0.66) // where an officer's right hand is, aiming (POSE.aim), and lowered
+const GUN_LOW = new THREE.Vector3(-0.27, 0.86, 0.1)
+const gq = new THREE.Quaternion(), gv = new THREE.Vector3(), ge = new THREE.Euler(0, 0, 0, 'YXZ')
 const MAX_WARE = 1600 // bottles and glasses on the tables near the rider
 const STATIC_RADIUS = 150
 const REFILL = 10 // metres moved before the still ones are gathered again
@@ -94,9 +100,16 @@ export default function People({ statics, tableware = [], world }) {
       m.count = 0
       m.receiveShadow = true
     }
+    // the police's pistols, in the officers' right hands
+    const pistol = makeGun('pistol')
+    const guns = new THREE.InstancedMesh(pistol.mesh.geometry, pistol.mesh.material, MAX_GUNS)
+    guns.frustumCulled = false
+    guns.count = 0
+    guns.userData.grip = pistol.points.grip
     const crowd = new Crowd(world, { seed: 31, slide: slideRider })
+    setCrowd(crowd)
     if (import.meta.env.DEV) window.__people = { crowd, statics, people, dogs }
-    return { people, dogs, blobs, leads, cells, wareCells, ware, crowd, at: { x: Infinity, z: Infinity, night: null }, nStatic: 0, nStaticBlob: 0, drawn: [], gone: new Set() }
+    return { people, dogs, blobs, leads, cells, wareCells, ware, crowd, guns, at: { x: Infinity, z: Infinity, night: null }, nStatic: 0, nStaticBlob: 0, drawn: [], gone: new Set() }
   }, [statics, tableware, world, clock])
 
   // to a bullet (combat/ballistics.js), the walkers and the people sitting, lying and standing about are upright
@@ -143,6 +156,7 @@ export default function People({ statics, tableware = [], world }) {
       },
       damage(ref, amount, info) {
         const w = ref.w || rise(ref.p)
+        info.cop = !!w.cop
         if (!crowd.hurt(w, amount, info)) return
         // down: a pool of blood spreading under them once they've fallen, and everyone round them running
         const d = w.deadKind === POSE.lieBack ? -0.85 : 0.85
@@ -258,11 +272,12 @@ export default function People({ statics, tableware = [], world }) {
     crowd.night = night
     const sp = game.phase === 'riding' ? game.speed : 0
     crowd.update(dt, { x: px, z: pz, vx: Math.sin(game.heading) * sp, vz: Math.cos(game.heading) * sp })
-    let n = built.nStatic, d = 0
+    let n = built.nStatic, d = 0, ng = 0
+    const guns = built.guns
     const lead = leads.geometry.attributes.position.array
     for (const w of crowd.walkers) {
       if (n >= MAX_PEOPLE) break
-      let kind = w.moving ? w.kind : POSE.stand, tip = 0, pace = w.moving ? 0 : 0.8
+      let kind = w.aiming ? POSE.aim : w.moving ? w.kind : POSE.stand, tip = 0, pace = w.moving ? 0 : 0.8
       if (w.dead != null) {
         // shot: toppling over, then lying where they fell
         if (w.dead < PANIC.fall) {
@@ -273,6 +288,17 @@ export default function People({ statics, tableware = [], world }) {
         } else kind = w.deadKind
       }
       putPerson(n, w.x, w.y, w.z, w.heading, w.look, kind, w.moving ? w.gait : w.id * 1.7, pace, w.dog ? FLAG.lead : 0, tip)
+      if (w.cop && w.dead == null && ng < MAX_GUNS) {
+        // the officer's pistol: held out in front aiming, else down by the right leg
+        const aim = kind === POSE.aim
+        ge.set(aim ? 0 : 1.15, w.heading, 0, 'YXZ')
+        gq.setFromEuler(ge)
+        gv.copy(aim ? GUN_AIM : GUN_LOW).multiply(s3.set(w.look.sx, w.look.sy, w.look.sx)).applyAxisAngle(UP, w.heading)
+        gv.x += w.x; gv.y += w.y; gv.z += w.z
+        v.copy(guns.userData.grip).applyQuaternion(gq)
+        m4.compose(gv.sub(v), gq, s3.set(1, 1, 1))
+        guns.setMatrixAt(ng++, m4)
+      }
       putBlob(n, w.x, w.y, w.z, w.heading, kind, w.look.sx)
       n++
       if (w.dog && d < MAX_DOGS) {
@@ -293,6 +319,8 @@ export default function People({ statics, tableware = [], world }) {
     }
     people.count = n
     dogs.count = d
+    guns.count = ng
+    guns.instanceMatrix.needsUpdate = true
     leads.geometry.setDrawRange(0, d * 2)
     leads.geometry.attributes.position.needsUpdate = true
     // the dogs' shadows after the people's
@@ -324,6 +352,7 @@ export default function People({ statics, tableware = [], world }) {
   return <>
     <primitive object={built.people} />
     <primitive object={built.dogs} />
+    <primitive object={built.guns} />
     <primitive object={built.blobs} />
     <primitive object={built.leads} />
     <primitive object={built.ware.bottle} />

@@ -25,6 +25,16 @@ import { PlayerCombat } from './combat/playerCombat.js'
 import { attachMouse, releaseMouse, mouse } from './combat/mouse.js'
 import { fx } from './combat/fx.js'
 import { resetTouchInput } from './input.js'
+import { gunAudio } from './combat/gunAudio.js'
+import { PlayerHealth } from './combat/health.js'
+import { police } from './police/police.js'
+import { policeAudio } from './police/policeAudio.js'
+import { policeVoice } from './police/policeVoice.js'
+import { HOSPITALS, DELEGACIAS, nearestStation } from './police/stations.js'
+import { currentCrowd } from './people/crowdWorld.js'
+
+/** Wasted or busted: the world slowed to `slow` for `seconds` (real time) under the HUD's card, then back. */
+const DOWN = { seconds: 4.2, slow: 0.3 }
 
 // The player's motorcycle: reads input, runs the rider at a fixed 60 Hz step
 // with interpolated rendering (as delivery-game does), drives the chase camera
@@ -80,10 +90,13 @@ function readFoot(out, dt) {
 export default function Bike() {
   const { camera, gl } = useThree()
   const combat = useMemo(() => new PlayerCombat(), [])
+  const health = useMemo(() => new PlayerHealth(), [])
   useEffect(() => attachMouse(gl.domElement), [gl])
   // in dev: the gunplay in the console (__combat.mouse.locked = true stands in for a captured mouse)
   useEffect(() => {
-    if (import.meta.env.DEV) window.__combat = { combat, mouse, fx, arsenal: combat.arsenal, camera }
+    if (import.meta.env.DEV) window.__combat = { combat, mouse, fx, arsenal: combat.arsenal, camera, health, police }
+    game.health = health
+    game.police = police
   }, [combat, camera])
   const rider = useMemo(() => new Rider(SPAWN), [])
   const chase = useMemo(() => new ChaseCamera(camera), [camera])
@@ -102,7 +115,8 @@ export default function Bike() {
     return c
   }, [])
   const sim = useRef({ acc: 0, input: { throttle: 0, brake: 0, steer: 0 }, wasTitle: true, view: null, back: false,
-    foot: false, park: 0, crash: null, fallen: false, ride: null, gaze: { x: 0, y: 0, z: 0, w: 0 }, camPose: { x: 0, y: 0, z: 0, heading: 0 }, shotVel: new THREE.Vector3(), footInput: { forward: 0, turn: 0, run: false, held: 0 },
+    foot: false, park: 0, crash: null, fallen: false, ride: null, gaze: { x: 0, y: 0, z: 0, w: 0 }, camPose: { x: 0, y: 0, z: 0, heading: 0 }, shotVel: new THREE.Vector3(), shotFrom: new THREE.Vector3(), shotDir: new THREE.Vector3(), shotTo: new THREE.Vector3(), down: null,
+    policeCtx: { traffic: null, crowd: null, player: { x: 0, y: 0, z: 0, speed: 0, onFoot: false, chest: 1 }, alive: true, hurt: null }, footInput: { forward: 0, turn: 0, run: false, held: 0 },
     freeInput: { wx: 0, wz: 0, run: false, aim: false, face: 0 }, moveKeys: { forward: 0, strafe: 0 },
     // the parked bike as the traffic sees it, and as a solid to the courier
     footPlayer: { x: 0, z: 0, heading: 0, also: { x: 0, z: 0 } },
@@ -263,9 +277,28 @@ export default function Bike() {
   }, [rider, chase, walker])
 
   useFrame((state, rawDt) => {
+    const s = sim.current
+    // wasted or busted: the world slows under the card, then you're back at a hospital or a delegacia
+    if (s.down && game.phase === 'riding') {
+      s.down.t += Math.min(rawDt, MAX_FRAME_DT)
+      game.timeScale = DOWN.slow
+      if (s.down.t > DOWN.seconds) {
+        const busted = s.down.kind === 'busted'
+        police.reset(currentTraffic(), currentCrowd())
+        health.reset()
+        if (busted) {
+          // the guns' spare ammunition taken off you, the gun put away
+          for (const id in combat.arsenal.ammo) combat.arsenal.ammo[id].reserve = 0
+          combat.arsenal.holster()
+        }
+        game.travel = nearestStation(busted ? DELEGACIAS : HOSPITALS, game.pos.x, game.pos.z)
+        s.down = null
+        game.down = null
+        game.timeScale = 1
+      }
+    }
     // the weapon wheel open slows the world down (game.timeScale)
     const dt = Math.min(rawDt, MAX_FRAME_DT) * (game.phase === 'riding' ? game.timeScale ?? 1 : 1)
-    const s = sim.current
     if (game.pauseRequest) {
       // the browser let the mouse go (Esc): pause, as Esc does
       game.pauseRequest = false
@@ -310,6 +343,7 @@ export default function Bike() {
       chase.applyLens()
       rider.setFirstPerson(game.view === 'first' && !s.back)
     }
+    if (s.down) game.respawn = game.footToggle = false // nothing to be done under the card
     if (game.respawn) {
       game.respawn = false
       if (s.ride) endRide()
@@ -321,9 +355,10 @@ export default function Bike() {
       s.acc = 0
     }
     if (game.travel) {
-      // the Go to panel: on the bike, at the place
+      // the Go to panel (or back from wasted or busted): on the bike, at the place, nobody after you
       const t = game.travel
       game.travel = null
+      if (!s.down) police.reset(currentTraffic(), currentCrowd())
       if (s.ride) endRide()
       if (s.foot || s.crash) getOn(true)
       rider.teleport(t.x, t.z, t.heading)
@@ -347,7 +382,7 @@ export default function Bike() {
     // the gun: on foot, or one-handed from the bike (not tumbling, or riding up a mountain)
     const walking = s.foot && !s.crash && !s.ride
     const onBike = !s.foot && !s.crash && !s.ride
-    const armed = combat.frame(dt, walking ? 'foot' : onBike ? 'bike' : null, camera, rider.heading)
+    const armed = combat.frame(dt, s.down ? null : walking ? 'foot' : onBike ? 'bike' : null, camera, rider.heading)
     courier.setGun(walking && armed ? combat.arsenal.current : null)
     rider.model.setGun(onBike && armed ? combat.arsenal.current : null)
     rider.model.gunPose = null
@@ -360,6 +395,12 @@ export default function Bike() {
         combat.footInput(s.moveKeys, s.footInput.run, s.freeInput)
       }
     } else readInput(s.input)
+    if (s.down) {
+      // no more riding or walking under the card
+      s.input.throttle = 0; s.input.steer = 0; s.input.brake = 1
+      s.footInput.forward = 0; s.footInput.turn = 0; s.footInput.run = false
+      s.freeInput.wx = 0; s.freeInput.wz = 0; s.freeInput.run = false
+    }
     s.acc += dt
     const traffic = currentTraffic()
     const bikeBox = s.bikeBox, player = s.footPlayer
@@ -529,9 +570,52 @@ export default function Bike() {
       bikeAudio.update(dt, rider.telemetry, rider.engine, false, rider.takeLanding())
     } else if (s.foot) bikeAudio.walk(walker.steps, walker.running, !isPaved(pose.x, pose.z, walker.ground.roof))
     else bikeAudio.update(dt, rider.telemetry, rider.engine, !isPaved(pose.x, pose.z, rider.ground.roof), rider.takeLanding())
+    // the police: after you (or not), and what they do about it
+    const crowd = currentCrowd()
+    health.update(dt)
+    const pctx = s.policeCtx
+    pctx.hurt ??= (amount, fromX, fromZ) => {
+      health.hurt(amount, fromX, fromZ)
+      game.shake = Math.min(1, (game.shake || 0) + 0.5)
+    }
+    pctx.knock ??= (speed) => {
+      // a police car knocks the bike over
+      if (s.foot || s.crash || s.ride || rider.crash) return
+      rider.crash = { impact: speed * 1.4, speed: Math.max(Math.abs(rider.speed), speed), landing: false }
+      game.shake = 1
+    }
+    pctx.traffic = traffic
+    pctx.crowd = crowd
+    const P = pctx.player
+    P.x = pose.x; P.y = pose.y; P.z = pose.z
+    P.speed = Math.abs(game.speed); P.onFoot = s.foot; P.chest = s.foot ? 1.25 : 1.05
+    P.inRoom = inRoom(pose.x, pose.z)
+    pctx.alive = health.alive && !s.down
+    const verdict = s.crash || s.ride ? null : police.update(dt, pctx)
+    if (verdict === 'busted' && !s.down) s.down = game.down = { kind: 'busted', t: 0 }
+    if (!health.alive && !s.down) s.down = game.down = { kind: 'wasted', t: 0 }
+    for (const e of police.events) {
+      // a police shot: the flash, a tracer, where it landed (or blood, if it found you), the bang
+      fx.muzzle(s.shotFrom.set(e.from.x, e.from.y, e.from.z), s.shotDir.set(e.dir.x, e.dir.y, e.dir.z), 0.6, null, null)
+      fx.tracer(s.shotFrom, s.shotTo.set(e.end.x, e.end.y, e.end.z))
+      if (e.end.kind === 'player') fx.impact({ kind: 'person', surface: 'flesh', x: e.end.x, y: e.end.y, z: e.end.z, nx: -e.dir.x, ny: 0, nz: -e.dir.z }, e.dir)
+      else if (e.end.kind !== 'none') fx.impact(e.end, e.dir)
+      gunAudio.remote(e.burst ? 'smg' : 'pistol', Math.hypot(e.from.x - pose.x, e.from.z - pose.z))
+    }
+    police.events.length = 0
+    for (const a of police.alerts) {
+      // spotted, lost, cleared, a shout, a wreck: the HUD's banner, a cue, a voice
+      game.policeAlert = { kind: a.kind, at: performance.now() }
+      if (a.kind === 'spotted' || a.kind === 'lost' || a.kind === 'cleared') policeAudio.sting(a.kind)
+      policeVoice.say(a.kind, { armed: game.armed, onBike: !s.foot, d: Math.hypot(a.x - pose.x, a.z - pose.z) })
+    }
+    police.alerts.length = 0
+    game.wanted = police.wanted
+    if (traffic) policeAudio.update(traffic.vehicles, pose.x, pose.z, traffic.time)
     // the world round the listener: where the rider or courier is, heard the way the camera faces
     camera.getWorldDirection(look)
     listener.x = pose.x; listener.z = pose.z; listener.fx = look.x; listener.fz = look.z
+    game.camYaw = Math.atan2(look.x, look.z) // for the HUD's hit arrow
     ambience.update(dt, listener, traffic)
   })
 

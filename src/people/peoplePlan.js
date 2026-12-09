@@ -8,7 +8,7 @@
 import { mulberry32 } from '../world/terrain.js'
 
 /** Pose kinds, as peopleMeshes.js's shader reads them (aPose.x). */
-export const POSE = { walk: 0, sit: 1, recline: 2, lieBack: 3, lieFront: 4, stand: 5, jog: 6, play: 7 }
+export const POSE = { walk: 0, sit: 1, recline: 2, lieBack: 3, lieFront: 4, stand: 5, jog: 6, play: 7, aim: 8 } // aim: a pistol held out two-handed (the police)
 /** Pose flags (aPose.w, summed). */
 export const FLAG = { bottle: 1, lead: 2, glass: 4 } // glass: a small glass of beer, poured from the 600 on the table
 /** Tops (aStyle.y). */

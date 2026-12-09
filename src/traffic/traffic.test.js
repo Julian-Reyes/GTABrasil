@@ -264,3 +264,20 @@ test('traffic drives the Aterro, and doesn\'t wait for the player up on a footbr
   assert.ok(car.s > 80 || car.route[0] !== lane, `drove on under the player (${car.s.toFixed(0)} m)`)
   assert.ok(car.speed > 10, `at speed (${car.speed.toFixed(1)} m/s)`)
 })
+
+test('a police car finds its way through the lanes to where it is going', () => {
+  const traffic = new Traffic(net, { seed: 3, counts: { cars: 0, bikes: 0 } })
+  const player = { x: 400, z: -300, heading: 0 }
+  const v = traffic.addPolice(player, 150, 260, { siren: true, target: { x: 400, z: -300 } })
+  assert.ok(v, 'a police car was put on a lane')
+  traffic.routeTo(v, v.police.target)
+  // drive it there along its route
+  let nearest = Infinity
+  for (let i = 0; i < 60 * 60; i++) {
+    traffic.step(1 / 60, { x: 400, z: -300, y: 1000 }) // the player there, but up high, so nothing waits for them
+    if (v.gone) break
+    if (i % 150 === 0) traffic.routeTo(v, v.police.target)
+    nearest = Math.min(nearest, Math.hypot(v.x - 400, v.z + 300))
+  }
+  assert.ok(nearest < 40, `got within ${nearest.toFixed(0)} m`)
+})

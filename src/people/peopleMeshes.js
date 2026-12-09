@@ -160,6 +160,11 @@ const PERSON_POSE = /* glsl */ `
     float g = pulse(t, 7.0, 0.3, 0.35);
     shA = side < 0.0 ? -0.5 * g : 0.0;
     elA = side < 0.0 ? -0.15 - 1.1 * g : -0.15;
+  } else if (kind == 8.0) {
+    // aiming a pistol two-handed (the police): both arms out in front, the left a little bent, feet apart
+    shA = side < 0.0 ? -1.5 : -1.36;
+    elA = side < 0.0 ? -0.04 : -0.32;
+    hipA = 0.1 * side; kneeA = 0.1; lean = 0.05;
   } else if (kind == 7.0) {
     // footvolley: hopping, arms up for balance on the jump
     float h = max(0.0, sin(t));

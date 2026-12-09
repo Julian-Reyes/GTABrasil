@@ -45,9 +45,49 @@ const JACKET = [0x1d2b44, 0x161616, 0xc62828, 0xe0c020, 0x2f6a3a, 0x3a3f47, 0xd2
 const HELMET = [0x161616, 0xeeeeee, 0xc62828, 0x1d4f91, 0xe2c21a, 0x7a7d80]
 
 const CELL = 16 // metres per neighbour-grid cell
+/**
+ * Police cars (src/police/): a sedan in white, driven hard, through reds with the siren on, choosing each turn
+ * toward `police.target`. `drop`: how far they can get before they're let go (further than the traffic's).
+ */
+export const POLICE_CAR = { model: 1, paint: 0xf2f3f5, aggression: 1.55, drop: 560, siren: 20 } // siren: m/s down a straight with it on
+const policeEnd = { x: 0, z: 0 }
 const cellKey = (i, j) => (i + 4096) * 8192 + (j + 4096)
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 const pick = (rnd, list) => list[Math.floor(rnd() * list.length)]
+
+/** A binary min-heap of { f } nodes (the police's route search). */
+class Heap {
+  constructor() { this.a = [] }
+  get size() { return this.a.length }
+  push(n) {
+    const a = this.a
+    a.push(n)
+    let i = a.length - 1
+    while (i > 0) {
+      const p = (i - 1) >> 1
+      if (a[p].f <= a[i].f) break
+      ;[a[p], a[i]] = [a[i], a[p]]
+      i = p
+    }
+  }
+  pop() {
+    const a = this.a, top = a[0], last = a.pop()
+    if (a.length) {
+      a[0] = last
+      let i = 0
+      for (;;) {
+        const l = i * 2 + 1, r = l + 1
+        let m = i
+        if (l < a.length && a[l].f < a[m].f) m = l
+        if (r < a.length && a[r].f < a[m].f) m = r
+        if (m === i) break
+        ;[a[m], a[i]] = [a[i], a[m]]
+        i = m
+      }
+    }
+    return top
+  }
+}
 
 export class Traffic {
   /**
@@ -68,6 +108,8 @@ export class Traffic {
     this.onEdge = new Map() // edge → vehicles on it, this step
     this.p = {} // scratch point
     this.near = [] // scratch: the vehicles a probe checks
+    this.freeDriver = null // (v, dt) for a police car off its lanes in a chase (v.free), set by the police
+    this.around_ = []
   }
 
   /** Advance everything one fixed step. `player` is the rider: { x, z, heading, y (optional) }, on foot with `also`, the parked bike { x, z }. */
@@ -83,18 +125,38 @@ export class Traffic {
     for (const v of this.vehicles) {
       v.px = v.x; v.py = v.y; v.pz = v.z; v.ph = v.heading; v.pl = v.lean
     }
-    for (const v of this.vehicles) this.drive(v, dt, player)
+    for (const v of this.vehicles) {
+      if (v.free && this.freeDriver) this.freeDriver(v, dt)
+      else this.drive(v, dt, player)
+    }
     this.vehicles = this.vehicles.filter((v) => !v.gone)
+  }
+
+  /** The vehicles within r of v (not v), from this step's grid: { x, z, sin, cos, hl, hw }. Reused array. */
+  around(v, r) {
+    const out = this.around_
+    out.length = 0
+    const i0 = Math.floor((v.x - r) / CELL), i1 = Math.floor((v.x + r) / CELL)
+    const j0 = Math.floor((v.z - r) / CELL), j1 = Math.floor((v.z + r) / CELL)
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const list = this.grid.get(cellKey(i, j))
+        if (!list) continue
+        for (const o of list) if (o !== v && !o.gone && (o.x - v.x) ** 2 + (o.z - v.z) ** 2 < r * r) out.push(o)
+      }
+    }
+    return out
   }
 
   // ---- population ------------------------------------------------------------------
 
   populate(player) {
     const drop2 = SPAWN.drop * SPAWN.drop
-    for (const v of this.vehicles) if ((v.x - player.x) ** 2 + (v.z - player.z) ** 2 > drop2) v.gone = true
+    const policeDrop2 = POLICE_CAR.drop * POLICE_CAR.drop
+    for (const v of this.vehicles) if ((v.x - player.x) ** 2 + (v.z - player.z) ** 2 > (v.police ? policeDrop2 : drop2)) v.gone = true
     this.vehicles = this.vehicles.filter((v) => !v.gone)
     let cars = 0, bikes = 0
-    for (const v of this.vehicles) v.kind === 'bike' ? bikes++ : cars++
+    for (const v of this.vehicles) if (!v.police) v.kind === 'bike' ? bikes++ : cars++
     const total = this.counts.cars + this.counts.bikes
     // the first fill (or after a teleport) starts close by; after that, out of sight
     const sparse = this.vehicles.length < total * 0.5
@@ -130,10 +192,36 @@ export class Traffic {
     return false
   }
 
-  make(e, s, bike) {
+  /**
+   * A police car on a lane `near`..`far` metres from the player (out of sight if it can be), heading for
+   * `target`; null if there's nowhere to put one. `police` is the state the police keep on it.
+   */
+  addPolice(player, near, far, police) {
+    const candidates = this.net.lanesNear(player.x, player.z, near, far)
+    for (let attempt = 0; attempt < 16 && candidates.length; attempt++) {
+      const e = candidates[Math.floor(this.rnd() * candidates.length)]
+      if (e.length < 10 || e.kind === 'turn') continue
+      // a lane heading the player's way (the first tries; then any)
+      if (attempt < 12) {
+        const mid = pointAt(e, e.length / 2, this.p)
+        const tx = player.x - mid.x, tz = player.z - mid.z
+        if ((tx * mid.hx + tz * mid.hz) / (Math.hypot(tx, tz) || 1) < 0.3) continue
+      }
+      const s = 4 + this.rnd() * (e.length - 8)
+      const p = pointAt(e, s, this.p)
+      if (this.vehicles.some((o) => (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < 100)) continue
+      const v = this.make(e, s, false, police)
+      this.vehicles.push(v)
+      return v
+    }
+    return null
+  }
+
+  make(e, s, bike, police = null) {
     const rnd = this.rnd
     let model = 0, paint
-    if (bike) paint = pick(rnd, BIKE_PAINT)
+    if (police) { model = POLICE_CAR.model; paint = POLICE_CAR.paint }
+    else if (bike) paint = pick(rnd, BIKE_PAINT)
     else {
       const m = rnd()
       model = m < 0.08 ? 3 : m < 0.55 ? 0 : m < 0.78 ? 1 : 2
@@ -145,7 +233,8 @@ export class Traffic {
       jacket: pick(rnd, JACKET), helmet: pick(rnd, HELMET),
       hl, hw, height,
       // how hard each one drives: a little over or under the limit
-      aggression: bike ? 1.25 + rnd() * 0.25 : 0.85 + rnd() * 0.25,
+      aggression: police ? POLICE_CAR.aggression : bike ? 1.25 + rnd() * 0.25 : 0.85 + rnd() * 0.25,
+      police,
       reckless: bike && rnd() < 0.55,
       phase: rnd() * 6.28,
       route: [e], s, speed: e.limit * 0.6,
@@ -165,6 +254,19 @@ export class Traffic {
     while (v.route.length && v.route.length < 4) {
       const options = this.net.next(v.route[v.route.length - 1])
       if (!options.length) return
+      const t = v.police?.target
+      if (t && options.length > 1) {
+        // the police: whichever way gets nearest where they're going (looking through the junction to the street)
+        let best = null, bestD = Infinity
+        for (const o of options) {
+          let d = this.distTo(o, t)
+          if (o.kind === 'turn') for (const n of this.net.next(o)) d = Math.min(d, this.distTo(n, t))
+          d += this.rnd() * 12 // and not always the same way round a block
+          if (d < bestD) { bestD = d; best = o }
+        }
+        v.route.push(best)
+        continue
+      }
       let total = 0
       for (const o of options) total += o.weight ?? 1
       let r = this.rnd() * total
@@ -174,6 +276,46 @@ export class Traffic {
     }
   }
 
+  /**
+   * A police car's way to `t` ({ x, z }): an A* search over the lanes from the edge it's on (cost the length
+   * driven, the estimate the straight line from an edge's end), to the first edge ending within `near` of it, or
+   * after `budget` edges the one that got nearest. Replaces the route ahead (the edge it's on stays).
+   */
+  routeTo(v, t, near = 18, budget = 2500) {
+    const start = v.route[0]
+    if (!start) return null
+    const open = new Heap()
+    const first = { e: start, g: start.length - v.s, f: 0, prev: null }
+    open.push(first)
+    const seen = new Set([start])
+    let best = first, bestD = this.distTo(start, t)
+    for (let n = 0; n < budget && open.size; n++) {
+      const node = open.pop()
+      const d = this.distTo(node.e, t)
+      if (d < bestD) { bestD = d; best = node }
+      if (d < near) break
+      for (const e of this.net.next(node.e)) {
+        if (seen.has(e)) continue
+        seen.add(e)
+        const g = node.g + e.length
+        open.push({ e, g, f: g + this.distTo(e, t), prev: node })
+      }
+    }
+    const path = []
+    for (let node = best; node && node.e !== start; node = node.prev) path.push(node.e)
+    path.reverse()
+    v.route.length = 1
+    for (const e of path) v.route.push(e)
+    this.extend(v)
+    return best.e // the edge that gets nearest
+  }
+
+  /** How far the end of edge e is from `t` ({ x, z }). */
+  distTo(e, t) {
+    pointAt(e, e.length, policeEnd)
+    return Math.hypot(policeEnd.x - t.x, policeEnd.z - t.z)
+  }
+
   // ---- neighbours ------------------------------------------------------------------
 
   index() {
@@ -181,6 +323,7 @@ export class Traffic {
     for (const list of g.values()) list.length = 0
     this.onEdge.clear()
     for (const v of this.vehicles) {
+      if (v.free) continue // off the lanes
       const e = v.route[0]
       let list = this.onEdge.get(e)
       if (!list) this.onEdge.set(e, (list = []))
@@ -301,7 +444,20 @@ export class Traffic {
     const e0 = v.route[0]
     if (!e0) { v.gone = true; return } // drove off the end of a dead end
     const bike = v.kind === 'bike'
+    const siren = !!v.police?.siren
+    if (v.police?.parked) {
+      // pulled up with the officers out: stays put
+      v.braking = v.speed > 0.05
+      v.speed = Math.max(0, v.speed - BRAKE * dt)
+      v.s += v.speed * dt
+      while (v.route.length > 1 && v.s > v.route[0].length) { v.s -= v.route[0].length; v.route.shift(); this.extend(v) }
+      v.s = Math.min(v.s, v.route[0].length)
+      this.place(v, dt)
+      return
+    }
     let want = e0.limit * v.aggression
+    // a police car on a call goes flat out down the straights (the turns still slow it)
+    if (siren && e0.kind !== 'turn') want = Math.max(want, POLICE_CAR.siren)
     // the roads ahead: slow in time for a slower one (a turn), stop for a red
     let waitingRed = false
     const look = 25 + (v.speed * v.speed) / (2 * COMFORT)
@@ -309,11 +465,11 @@ export class Traffic {
     for (let k = 0; k < v.route.length && start < look; k++) {
       const e = v.route[k]
       if (k > 0) {
-        const lim = e.limit * (bike ? Math.min(v.aggression, 1.15) : v.aggression)
+        const lim = siren && e.kind !== 'turn' ? Math.max(e.limit * v.aggression, POLICE_CAR.siren) : e.limit * (bike ? Math.min(v.aggression, 1.15) : v.aggression)
         want = Math.min(want, Math.sqrt(lim * lim + 2 * COMFORT * Math.max(0, start - v.hl * 0.5)))
       }
       const toEnd = start + e.length - v.hl - 0.4 // front bumper to the stop line at its end
-      if (e.stop && toEnd > -0.3 && toEnd < look) {
+      if (e.stop && !siren && toEnd > -0.3 && toEnd < look) {
         const state = signalState(e.stop.group, e.stop.offset, this.time)
         let stop = false
         if (state === 'red') stop = true
@@ -330,7 +486,7 @@ export class Traffic {
         }
       }
       // don't block the box: wait at the line unless there's room past the junction
-      if (k + 2 < v.route.length && v.route[k + 1].kind === 'turn' && toEnd > -0.3 && toEnd < 15 && !this.room(v, v.route[k + 2])) {
+      if (!siren && k + 2 < v.route.length && v.route[k + 1].kind === 'turn' && toEnd > -0.3 && toEnd < 15 && !this.room(v, v.route[k + 2])) {
         want = Math.min(want, Math.sqrt(2 * COMFORT * Math.max(0, toEnd)))
         if (toEnd < 8) waitingRed = true
         break
@@ -350,9 +506,10 @@ export class Traffic {
     if (bike) this.weave(v, dt, hit)
 
     // stuck nose to nose with something that isn't queueing or waiting at the lights: shove through
-    if (want < 0.3 && v.speed < 0.3 && !hit.queued && !hit.isPlayer && !waitingRed && hit.blocker) v.blocked += dt
+    // (a police car with its siren on doesn't wait in a queue for long either)
+    if (want < 0.3 && v.speed < 0.3 && !hit.isPlayer && hit.blocker && (siren || (!hit.queued && !waitingRed))) v.blocked += dt
     else v.blocked = 0
-    if (v.blocked > DEADLOCK) { v.pushing = PUSH; v.blocked = 0 }
+    if (v.blocked > (siren ? DEADLOCK * 0.5 : DEADLOCK)) { v.pushing = PUSH; v.blocked = 0 }
     v.pushing = Math.max(0, v.pushing - dt)
     // waiting on the player: honk now and then
     if (hit.isPlayer && v.speed < 1) {

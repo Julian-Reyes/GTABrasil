@@ -7,6 +7,7 @@ import { gunAudio } from './gunAudio.js'
 import { mouse, take, MOUSE } from './mouse.js'
 import { COURIER_SCALE } from '../foot/courierModel.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
+import { police } from '../police/police.js'
 
 // The player's side of the gunplay, driven by Bike.jsx, on foot or from the
 // bike (one-handed guns only: the pistol and the SMG): the mouse looking round (the orbit camera's yaw and pitch), aiming
@@ -227,11 +228,14 @@ export class PlayerCombat {
     gunAudio.shot(w.id)
     const p = game.pos
     if (final.kind !== 'none') gunAudio.impact(final.surface, Math.hypot(final.x - p.x, final.y - p.y, final.z - p.z))
+    // and the police hear of it: someone hit or killed (an officer worse), a police car shot, or a shot fired
     if (final.kind === 'person') {
-      const info = { weapon: w.id, head: final.head, dx: d2.x, dz: d2.z, fromX: p.x, fromZ: p.z, killed: false }
+      const info = { weapon: w.id, head: final.head, dx: d2.x, dz: d2.z, fromX: p.x, fromZ: p.z, killed: false, cop: false }
       damage(final, w.damage * (final.head ? w.headshot : 1), info)
       game.hitMarker = { at: performance.now(), kill: info.killed, head: final.head }
-    }
+      police.crime(info.cop ? (info.killed ? 'killCop' : 'hitCop') : info.killed ? 'kill' : 'hit', p.x, p.z)
+    } else if (final.kind === 'car' && final.ref?.police && !final.ref.police.abandoned) police.crime('hitCop', p.x, p.z)
+    else police.crime('shot', p.x, p.z)
     alarm(p.x, p.z, AIM.shotAlarm, p.x, p.z)
     if (final.kind !== 'none') alarm(final.x, final.z, AIM.landAlarm, p.x, p.z)
     // the kick: some of it stays (the muzzle climbs), the rest wears off

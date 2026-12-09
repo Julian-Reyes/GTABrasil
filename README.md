@@ -25,6 +25,8 @@ npm run build   # dist/index.html, a single self-contained file
 
 **Shooting from the bike:** the pistol and the SMG work one-handed on the bike. With the mouse captured, scroll or hold Tab to draw one (a quick tap of Tab is still the phone). The mouse then looks around the bike, right mouse aims, left mouse fires, R reloads, and the keys keep riding. There are three guns for now: a pistol, a submachine gun and an assault rifle. Esc lets the mouse go and pauses.
 
+**Police:** shooting where people can hear it, hurting or killing people (worse, officers) earns wanted stars. Police cars come with sirens, and officers get out: at one star they try to arrest you, from two they shoot. Police cars chase you straight down the road, but only on roads: the calçadão, the beach, squares, footbridges and favela lanes are where the bike gets away. Make them crash, break their line of sight round a corner, and the search begins (the stars blink, the minimap shows the circle and what each of them can see). They spread out the way you were heading, so double back or hide, ideally out of the circle: hiding inside it takes longer, and doesn't count while they're right there. Health comes back when you aren't hit for a while. Wasted, you wake up at a hospital; busted, you leave a delegacia without your spare ammunition.
+
 To try it on a phone during development, run `npm run dev -- --host 0.0.0.0` and open the network URL on the same Wi-Fi.
 
 ## Remotes

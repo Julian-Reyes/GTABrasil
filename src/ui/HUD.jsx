@@ -26,6 +26,7 @@ import { Flame, CARGO_LABEL, clockText, distanceText, percent, Trophy, Achieveme
 import Phone, { APPS } from './Phone.jsx'
 import RadioDisplay from './RadioDisplay.jsx'
 import WeaponHUD from './WeaponHUD.jsx'
+import PoliceHUD from './PoliceHUD.jsx'
 import MapView, { drawRooms, drawRides } from './MapView.jsx'
 import { radio } from '../radio/radio.js'
 import { levelOf, xpToNext, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
@@ -70,6 +71,53 @@ function Minimap() {
           if (x < 0 || y < 0 || x > MM || y > MM) continue
           const r = v.kind === 'bike' ? 1.2 : 1.8
           ctx.fillRect(x - r, y - r, r * 2, r * 2)
+        }
+      }
+      // the police: where they're searching (a pulsing circle), their cars and officers flashing red and blue
+      const W = game.wanted
+      if (W?.level > 0) {
+        const at = (x, z) => [MM / 2 + (x - game.pos.x) * MM / VIEW, MM / 2 + (z - game.pos.z) * MM / VIEW]
+        const blink = Math.floor(performance.now() / 260) % 2
+        if (W.searching) {
+          const [x, y] = at(W.lastX, W.lastZ)
+          ctx.fillStyle = blink ? 'rgba(220, 40, 40, 0.18)' : 'rgba(40, 90, 230, 0.18)'
+          ctx.strokeStyle = blink ? 'rgba(220, 40, 40, 0.7)' : 'rgba(40, 90, 230, 0.7)'
+          ctx.lineWidth = 1.5
+          ctx.beginPath()
+          ctx.arc(x, y, W.radius * MM / VIEW, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+        }
+        const P = game.police
+        if (P) {
+          // what each of them can see: a cone ahead (red when it has you)
+          const cone = (cn) => {
+            if (!cn || !cn.r) return
+            const [cx, cy] = at(cn.x, cn.z)
+            const r = cn.r * MM / VIEW
+            // the map is north-up with world x, z as screen x, y: heading h points at canvas angle π/2 − h
+            const mid = Math.PI / 2 - cn.h
+            ctx.fillStyle = cn.sees ? 'rgba(255, 50, 40, 0.33)' : 'rgba(255, 255, 255, 0.16)'
+            ctx.beginPath()
+            ctx.moveTo(cx, cy)
+            ctx.arc(cx, cy, r, mid - cn.a, mid + cn.a)
+            ctx.closePath()
+            ctx.fill()
+          }
+          for (const c of P.cars) if (!c.state.abandoned) cone(c.state.cone)
+          for (const w of P.officers) if (w.dead == null) cone(w.cone)
+          ctx.strokeStyle = '#0b1424'
+          ctx.lineWidth = 1
+          const dot = (x, z, r, k) => {
+            const [px, py] = at(x, z)
+            ctx.fillStyle = (blink + k) % 2 ? '#ff3b3b' : '#3b7bff'
+            ctx.beginPath()
+            ctx.arc(px, py, r, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.stroke()
+          }
+          for (const c of P.cars) if (!c.state.abandoned) dot(c.v.x, c.v.z, 3.6, 0)
+          P.officers.forEach((w, i) => { if (w.dead == null) dot(w.x, w.z, 2.4, i) })
         }
       }
       const target = game.mode === 'shift' ? currentTarget(game.shift) : null
@@ -439,6 +487,7 @@ export default function HUD({ quality, level, onQuality }) {
     <div className={`hud${touch ? ' touch-ui' : ''}`}>
       <div ref={flashRef} className="flash" />
       <WeaponHUD touch={touch} />
+      <PoliceHUD touch={touch} />
 
       {g.phase === 'title' && (
         <div className="title">

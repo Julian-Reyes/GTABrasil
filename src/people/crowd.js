@@ -51,6 +51,17 @@ export class Crowd {
     this.timer = 0
     this.night = false
     this.ids = 0
+    /**
+     * The police on foot (src/police/) are free walkers with `cop` set: they don't run from gunfire, and this
+     * (set by the police) steers them each frame: copBrain(w, dt) sets their heading, speed and gait.
+     */
+    this.copBrain = null
+  }
+
+  /** Take a walker away (an officer back in the car). */
+  remove(w) {
+    const i = this.walkers.indexOf(w)
+    if (i >= 0) this.walkers.splice(i, 1)
   }
 
   /** Bring walkers to life round the rider and let go of the far ones. */
@@ -138,7 +149,7 @@ export class Crowd {
 
   /** Off their route and running, away from (fromX, fromZ). */
   flee(w, fromX, fromZ) {
-    if (w.dead != null) return
+    if (w.dead != null || w.cop) return
     const rnd = this.rnd
     if (w.mode !== 'free') {
       w.mode = 'free'
@@ -157,7 +168,7 @@ export class Crowd {
   /** A shot heard, or a body falling: everyone alive within `radius` of (x, z) runs from (fromX, fromZ). */
   alarm(x, z, radius, fromX = x, fromZ = z) {
     for (const w of this.walkers) {
-      if (w.dead != null) continue
+      if (w.dead != null || w.cop) continue
       if ((w.x - x) ** 2 + (w.z - z) ** 2 < radius * radius) this.flee(w, fromX, fromZ)
     }
   }
@@ -171,7 +182,7 @@ export class Crowd {
     w.health -= amount
     if (w.health > 0) {
       this.flee(w, info.fromX ?? w.x - (info.dx || 0), info.fromZ ?? w.z - (info.dz || 0))
-      w.stagger = PANIC.stagger
+      w.stagger = w.cop ? PANIC.stagger * 0.6 : PANIC.stagger // the police flinch, and carry on
       return false
     }
     if (w.mode !== 'free') { w.mode = 'free'; w.offX = w.offZ = 0 }
@@ -259,6 +270,8 @@ export class Crowd {
     if (w.stagger > 0) {
       w.stagger -= dt
       w.speed = Math.max(0, w.speed - 12 * dt)
+    } else if (w.cop && this.copBrain) {
+      this.copBrain(w, dt)
     } else {
       const running = w.fleeing > 0
       if (running) w.fleeing -= dt

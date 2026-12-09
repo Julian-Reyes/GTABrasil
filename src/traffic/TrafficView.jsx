@@ -23,7 +23,7 @@ import { signalClock } from '../world/streetSignMeshes.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
 import { NIGHT } from '../world/env.js'
 import { currentTraffic } from './trafficWorld.js'
-import { TRAFFIC } from './traffic.js'
+import { TRAFFIC, POLICE_CAR } from './traffic.js'
 
 const BRAKE_DISTANCE = 140
 const BIKE_DISTANCE = 260
@@ -82,6 +82,20 @@ function headGeo(m) {
   return mergeGeometries([box(0.3, 0.09, 0.06).translate(-x, y, z), box(0.3, 0.09, 0.06).translate(x, y, z)])
 }
 
+/** A police car's light bar (two halves, lit by turns while the siren's on) and the blue band down its sides. */
+const POLICE_MODEL = CAR_MODELS[POLICE_CAR.model]
+const BAR = { y: POLICE_MODEL.height + 0.035, z: -0.25 }
+function barBase() {
+  return box(1.12, 0.07, 0.3).translate(0, BAR.y, BAR.z)
+}
+function barHalf(side) {
+  return box(0.5, 0.11, 0.24).translate(side * 0.28, BAR.y + 0.08, BAR.z)
+}
+function policeBand() {
+  const m = POLICE_MODEL, y = m.belt[Math.floor(m.belt.length / 2)][1] - 0.2, len = m.length * 0.78
+  return mergeGeometries([box(0.02, 0.13, len).translate(m.width / 2 + 0.004, y, 0), box(0.02, 0.13, len).translate(-m.width / 2 - 0.004, y, 0)])
+}
+
 // ---- drawing -----------------------------------------------------------------------
 
 const dummy = new THREE.Object3D()
@@ -121,7 +135,15 @@ class View {
     this.shadows = instanced(sh.geometry, sh.material, cars + bikes, false)
     this.shadows.receiveShadow = false
     this.shadows.renderOrder = 2 // after the ground (1)
-    this.all = [...this.cars.flat(), ...this.brakes, ...this.tails, ...this.heads, this.motoLamps, this.motos, this.riders, this.helmets, this.shadows]
+    // the police cars' light bars and bands
+    const police = 12
+    this.barBases = instanced(barBase(), new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.5 }), police, false)
+    const lens = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
+    this.barRed = instanced(barHalf(1), lens, police)
+    this.barBlue = instanced(barHalf(-1), lens, police)
+    this.bands = instanced(policeBand(), new THREE.MeshStandardMaterial({ color: 0x1f3f8f, roughness: 0.4, metalness: 0.2 }), police, false)
+    this.all = [...this.cars.flat(), ...this.brakes, ...this.tails, ...this.heads, this.motoLamps, this.motos, this.riders, this.helmets, this.shadows,
+      this.barBases, this.barRed, this.barBlue, this.bands]
   }
 
   put(mesh, color) {
@@ -129,6 +151,16 @@ class View {
     dummy.updateMatrix()
     dummy.matrix.toArray(mesh.instanceMatrix.array, n * 16)
     if (color != null) col.set(color).toArray(mesh.instanceColor.array, n * 3)
+  }
+
+  /** Like put(), with a colour that can be brighter than white (lamps that bloom). */
+  putBright(mesh, r, g, b) {
+    const n = mesh.count++
+    dummy.updateMatrix()
+    dummy.matrix.toArray(mesh.instanceMatrix.array, n * 16)
+    mesh.instanceColor.array[n * 3] = r
+    mesh.instanceColor.array[n * 3 + 1] = g
+    mesh.instanceColor.array[n * 3 + 2] = b
   }
 
   update(traffic, a, camera) {
@@ -159,6 +191,16 @@ class View {
           else if (night) this.put(this.tails[v.model])
         }
         if (night) this.put(this.heads[v.model])
+        if (v.police && this.bands.count < 12) {
+          this.put(this.bands)
+          this.put(this.barBases)
+          // the siren's lights: red and blue by turns, each a quick double flash
+          const t = traffic.time * 2.4 + v.id * 0.37, on = v.police.siren
+          const flash = (p) => (on && p % 1 < 0.42 && (p % 1 < 0.16 || p % 1 > 0.26) ? 1 : 0)
+          const r = flash(t), b = flash(t + 0.5)
+          this.putBright(this.barRed, 0.35 + 4.5 * r, 0.04, 0.04)
+          this.putBright(this.barBlue, 0.04, 0.08 + 1.2 * b, 0.4 + 5 * b)
+        }
         const m = CAR_MODELS[v.model]
         dummy.position.y = y + 0.03
         dummy.rotation.set(0, heading, 0)

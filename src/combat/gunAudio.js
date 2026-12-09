@@ -239,6 +239,13 @@ class GunAudio {
     this.play(`shot:${VOICES[id] ? id : 'pistol'}`, GUN_GAIN * (0.9 + Math.random() * 0.15), true)
   }
 
+  /** Someone else's shot (the police), `d` metres away: quieter, later and darker with distance. */
+  remote(id, d) {
+    const gain = (GUN_GAIN * 0.95) / (1 + d / 9)
+    const cut = d > 15 ? 14000 / (1 + d / 28) : 0
+    this.play(`shot:${VOICES[id] ? id : 'pistol'}`, gain, d < 80, Math.min(0.3, d / 340), cut)
+  }
+
   /** Nothing in the magazine. */
   dry() {
     this.play('dry', 1)

@@ -700,7 +700,7 @@ button.go-open:disabled { opacity: .45; cursor: default; transform: none; }
 .hit-marker i:nth-child(3) { transform: rotate(225deg) translateY(calc(-13px * var(--grow))); }
 .hit-marker i:nth-child(4) { transform: rotate(315deg) translateY(calc(-13px * var(--grow))); }
 
-.ammo { position: absolute; top: 208px; right: 16px; width: 180px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+.ammo { position: absolute; top: 246px; right: 16px; width: 180px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
   color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
 .ammo .weapon-icon path { fill: #fff; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
 .ammo-count { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
@@ -737,3 +737,44 @@ button.go-open:disabled { opacity: .45; cursor: default; transform: none; }
 .wheel-help { grid-area: 1 / 1; align-self: end; margin-bottom: max(24px, calc(50vh - 260px)); padding: 6px 14px; border-radius: 999px;
   background: rgba(10, 14, 22, 0.6); color: rgba(255, 255, 255, 0.85); font-size: 13px; pointer-events: none; }
 .wheel-help b { color: #ffd84a; }
+
+/* the police (PoliceHUD.jsx): health under the minimap, the wanted stars, the hit flash, wasted / busted */
+.health { position: absolute; top: 206px; right: 16px; width: 180px; height: 7px; border-radius: 4px; overflow: hidden;
+  background: rgba(10, 14, 22, 0.55); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.health i { display: block; height: 100%; width: 100%; background: #5fd36a; transition: width 0.15s; }
+.wanted { position: absolute; top: 218px; right: 14px; display: none; gap: 2px; transform-origin: right center; }
+.wanted svg path { fill: rgba(255, 255, 255, 0.16); stroke: rgba(0, 0, 0, 0.45); stroke-width: 1.2; }
+.wanted svg.on path { fill: #ffffff; filter: drop-shadow(0 0 3px rgba(255, 220, 120, 0.8)); }
+.health.touch { top: auto; bottom: auto; width: 90px; top: calc(max(12px, env(safe-area-inset-top)) + 96px); right: max(14px, env(safe-area-inset-right)); }
+.wanted.touch { top: calc(max(12px, env(safe-area-inset-top)) + 106px); }
+.wanted.touch svg { width: 15px; height: 15px; }
+.hurt-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(160, 0, 0, 0) 45%, rgba(170, 0, 0, 0.75) 100%); }
+.down-card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  pointer-events: none; backdrop-filter: grayscale(0.92) contrast(1.08) brightness(0.85); animation: down-in 0.8s ease-out; }
+.down-card strong { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: 84px; font-weight: 800; letter-spacing: 0.04em;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.55), 0 0 30px rgba(0, 0, 0, 0.6); }
+.down-card.wasted strong { color: #d7262c; }
+.down-card.busted strong { color: #f2f2f2; }
+.down-card small { color: rgba(255, 255, 255, 0.85); font-size: 15px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
+@keyframes down-in { from { backdrop-filter: grayscale(0) brightness(1); opacity: 0; } to { opacity: 1; } }
+
+/* which way a hit came from: a red chevron on a ring round the crosshair */
+.hit-arrow { position: absolute; left: 50%; top: 50%; width: 260px; height: 260px; pointer-events: none; opacity: 0; }
+.hit-arrow i { position: absolute; left: 50%; top: 0; width: 0; height: 0; transform: translateX(-50%);
+  border-left: 18px solid transparent; border-right: 18px solid transparent; border-bottom: 26px solid rgba(225, 30, 30, 0.9);
+  filter: drop-shadow(0 0 6px rgba(255, 0, 0, 0.7)); }
+/* the police's alerts and what they say */
+.police-banner { position: absolute; top: 78px; left: 50%; transform: translateX(-50%); pointer-events: none; opacity: 0;
+  font: 800 22px 'Unbounded', 'DM Sans', system-ui, sans-serif; letter-spacing: 0.03em; color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5), 0 0 16px rgba(0, 0, 0, 0.5); white-space: nowrap; }
+.police-banner.spotted { color: #ff4a3d; font-size: 30px; }
+.police-banner.lost { color: #9cc4ff; font-size: 17px; }
+.police-banner.cleared { color: #7be08a; }
+.police-banner.wreck { color: #ffd04a; font-size: 18px; }
+.police-line { position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%); pointer-events: none; opacity: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 14px; border-radius: 8px;
+  background: rgba(8, 12, 22, 0.55); color: #fff; text-align: center; white-space: nowrap; }
+.police-line b { font-size: 16px; font-weight: 700; }
+.police-line i { font-size: 12px; opacity: 0.75; }
+.police-line.touch { bottom: 190px; }
