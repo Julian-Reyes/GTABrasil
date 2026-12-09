@@ -681,3 +681,55 @@ button.go-open:disabled { opacity: .45; cursor: default; transform: none; }
 .map-key i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #10243a; }
 .map-key i.pick { background: #33e07a; } .map-key i.drop { background: #3aa0ff; }
 .map-key i.you { width: 0; height: 0; border-radius: 0; border: 7px solid transparent; border-bottom: 13px solid #fff; border-top: 0; transform: translateY(-1px); }
+
+/* ---------- gunplay (WeaponHUD.jsx) ---------- */
+.crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; --gap: 6px; --len: 9px; color: #fff; transition: color 0.08s; }
+.crosshair i { position: absolute; background: currentColor; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); border-radius: 1px; }
+.crosshair i:nth-child(1) { width: 2px; height: var(--len); left: -1px; bottom: var(--gap); }
+.crosshair i:nth-child(2) { width: 2px; height: var(--len); left: -1px; top: var(--gap); }
+.crosshair i:nth-child(3) { height: 2px; width: var(--len); top: -1px; right: var(--gap); }
+.crosshair i:nth-child(4) { height: 2px; width: var(--len); top: -1px; left: var(--gap); }
+.crosshair b { position: absolute; width: 4px; height: 4px; left: -2px; top: -2px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.crosshair.dot i { display: none; }
+.crosshair.on-person { color: #ff4d4d; }
+.hit-marker { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; --grow: 1; color: #fff; }
+.hit-marker.kill { color: #ff3b3b; }
+.hit-marker i { position: absolute; width: 2px; height: 9px; left: -1px; top: -4.5px; background: currentColor; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4); }
+.hit-marker i:nth-child(1) { transform: rotate(45deg) translateY(calc(-13px * var(--grow))); }
+.hit-marker i:nth-child(2) { transform: rotate(135deg) translateY(calc(-13px * var(--grow))); }
+.hit-marker i:nth-child(3) { transform: rotate(225deg) translateY(calc(-13px * var(--grow))); }
+.hit-marker i:nth-child(4) { transform: rotate(315deg) translateY(calc(-13px * var(--grow))); }
+
+.ammo { position: absolute; top: 208px; right: 16px; width: 180px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+  color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.ammo .weapon-icon path { fill: #fff; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
+.ammo-count { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.ammo-count b { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: 26px; font-weight: 800; }
+.ammo-count span { font-size: 15px; font-weight: 700; opacity: 0.75; }
+.ammo.reloading .ammo-count b { opacity: 0.45; }
+.ammo-reload { width: 92px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
+.ammo-reload i { display: block; height: 100%; background: #f2c230; }
+.combat-hint { position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 13px; white-space: nowrap; }
+@media (max-width: 760px), (max-height: 500px) { .ammo { top: 146px; width: 120px; } }
+
+.weapon-wheel { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: auto;
+  background: radial-gradient(circle at center, rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.55)); }
+.wheel-hub { fill: rgba(10, 12, 15, 0.72); stroke: rgba(255, 255, 255, 0.1); }
+.weapon-wheel > svg { grid-area: 1 / 1; overflow: visible; filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.5)); }
+.wheel-slot .slot-bg { fill: rgba(16, 18, 22, 0.78); stroke: rgba(255, 255, 255, 0.12); stroke-width: 1; transition: fill 0.08s; cursor: pointer; }
+.wheel-slot .slot-icon { fill: rgba(255, 255, 255, 0.92); pointer-events: none; }
+.wheel-slot text { fill: rgba(255, 255, 255, 0.32); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; pointer-events: none; }
+.wheel-slot.empty .slot-bg { fill: rgba(16, 18, 22, 0.5); }
+.wheel-slot.current .slot-bg { stroke: rgba(242, 194, 48, 0.8); stroke-width: 2; }
+.wheel-slot.hover .slot-bg { fill: rgba(242, 194, 48, 0.88); }
+.wheel-slot.hover .slot-icon { fill: #14161a; }
+.wheel-slot.hover.empty .slot-bg { fill: rgba(70, 72, 78, 0.7); }
+.wheel-centre { grid-area: 1 / 1; width: 168px; display: flex; flex-direction: column; align-items: center; text-align: center; color: #fff; gap: 2px; pointer-events: none; }
+.wheel-centre small { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.6; font-weight: 700; }
+.wheel-centre strong { font-family: 'Unbounded', 'DM Sans', system-ui, sans-serif; font-size: 15px; font-weight: 600; line-height: 1.15; }
+.wheel-centre em { font-style: normal; font-size: 13px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.wheel-stats { width: 100%; margin-top: 6px; display: grid; gap: 4px; }
+.wheel-stat { display: grid; grid-template-columns: 58px 1fr; align-items: center; gap: 6px; font-size: 10px; text-align: left; opacity: 0.85; }
+.wheel-stat i { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
+.wheel-stat b { display: block; height: 100%; background: #fff; }

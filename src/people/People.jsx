@@ -6,7 +6,10 @@ import { timeOfDay } from '../world/env.js'
 import { personGeometry, personMaterial, dogGeometry, dogMaterial, blobGeometry, blobMaterial, sleevedBottleGeometry, beerGlassGeometry } from './peopleMeshes.js'
 import { propMaterial } from '../world/propParts.js'
 import { POSE, FLAG } from './peoplePlan.js'
-import { Crowd } from './crowd.js'
+import { Crowd, PANIC } from './crowd.js'
+import { slideRider } from '../world/collide.js'
+import { addTargets, rayCylinder } from '../combat/ballistics.js'
+import { fx } from '../combat/fx.js'
 
 // Draws the people: the ones who stay put (planStaticPeople: at the tables,
 // on the benches, the towels, in the beach chairs, at the nets), streamed
@@ -44,7 +47,14 @@ function instanced(geometry, material, max, attrs) {
   return mesh
 }
 
-const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0)
+const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), XAXIS = new THREE.Vector3(1, 0, 0)
+
+/** Gunfire (src/combat/): how far the sitting people hear it and get up and run, and how big they are to a bullet. */
+const STILL_ALARM = 0.8 // of a shot's alarm radius
+const BODY = { r: 0.3, stand: 1.72, sit: 1.3, lie: 0.35, head: 0.86 }
+/** A seat emptied by gunfire is taken again once the player is this far away. */
+const RESEAT = 260
+const lying = (kind) => kind === POSE.lieBack || kind === POSE.lieFront
 
 export default function People({ statics, tableware = [], world }) {
   const clock = useMemo(() => ({ value: 0 }), [])
@@ -84,20 +94,83 @@ export default function People({ statics, tableware = [], world }) {
       m.count = 0
       m.receiveShadow = true
     }
-    const crowd = new Crowd(world, { seed: 31 })
+    const crowd = new Crowd(world, { seed: 31, slide: slideRider })
     if (import.meta.env.DEV) window.__people = { crowd, statics, people, dogs }
-    return { people, dogs, blobs, leads, cells, wareCells, ware, crowd, at: { x: Infinity, z: Infinity, night: null }, nStatic: 0, nStaticBlob: 0 }
+    return { people, dogs, blobs, leads, cells, wareCells, ware, crowd, at: { x: Infinity, z: Infinity, night: null }, nStatic: 0, nStaticBlob: 0, drawn: [], gone: new Set() }
   }, [statics, tableware, world, clock])
+
+  // to a bullet (combat/ballistics.js), the walkers and the people sitting, lying and standing about are upright
+  // cylinders; one shot or hurt among the still ones gets up (a walker now, off their way) and takes it from there
+  useEffect(() => {
+    const { crowd, at } = built
+    const cyl = { t: 0 }
+    const test = (x, y, z, r, h, ox, oy, oz, dx, dy, dz, max, ref, o) => {
+      const t = rayCylinder(x, z, r, y, y + h, ox, oy, oz, dx, dy, dz, max)
+      if (t >= max) return max
+      o.t = t
+      o.ref = ref
+      o.head = h > 1 && oy + dy * t > y + h * BODY.head
+      return t
+    }
+    // one of the still ones into a walker, where they were (their seat left empty until the player has gone)
+    const rise = (p) => {
+      p.gone = true
+      built.gone.add(p)
+      at.x = Infinity // gather the still ones again without them
+      return crowd.addFree(p.look, p.x, p.y, p.z, p.ry)
+    }
+    return addTargets({
+      hit(ox, oy, oz, dx, dy, dz, max, o) {
+        let best = max
+        for (const w of crowd.walkers) {
+          if (w.dead != null) continue
+          const sx = w.look.sx || 1, sy = w.look.sy || 1
+          best = test(w.x, w.y, w.z, BODY.r * sx, BODY.stand * sy, ox, oy, oz, dx, dy, dz, best, { w }, o)
+        }
+        for (const p of built.drawn) {
+          if (p.gone) continue
+          const kind = p.pose[0], sx = p.look.sx || 1, sy = p.look.sy || 1
+          if (lying(kind)) {
+            // the body lies along their heading from the feet: the middle of it
+            const d = kind === POSE.lieBack ? -0.88 : 0.88
+            best = test(p.x + Math.sin(p.ry) * d, p.y, p.z + Math.cos(p.ry) * d, 0.5 * sx, BODY.lie, ox, oy, oz, dx, dy, dz, best, { p }, o)
+          } else {
+            const h = (kind === POSE.sit || kind === POSE.recline ? BODY.sit : BODY.stand) * sy
+            best = test(p.x, p.y, p.z, BODY.r * sx, h, ox, oy, oz, dx, dy, dz, best, { p }, o)
+          }
+        }
+        return best < max
+      },
+      damage(ref, amount, info) {
+        const w = ref.w || rise(ref.p)
+        if (!crowd.hurt(w, amount, info)) return
+        // down: a pool of blood spreading under them once they've fallen, and everyone round them running
+        const d = w.deadKind === POSE.lieBack ? -0.85 : 0.85
+        fx.bloodPool(w.x + Math.sin(w.heading) * d, w.y, w.z + Math.cos(w.heading) * d, PANIC.fall)
+        info.killed = true
+        this.alarm(w.x, w.z, 22, info.fromX ?? w.x, info.fromZ ?? w.z)
+      },
+      alarm(x, z, radius, fromX, fromZ) {
+        crowd.alarm(x, z, radius, fromX, fromZ)
+        const r = radius * STILL_ALARM
+        for (const p of built.drawn) {
+          if (p.gone || (p.x - x) ** 2 + (p.z - z) ** 2 > r * r) continue
+          crowd.flee(rise(p), fromX, fromZ)
+        }
+      },
+    })
+  }, [built])
 
   useEffect(() => () => {
     for (const o of [built.people, built.dogs, built.blobs, built.leads, built.ware.bottle, built.ware.glass]) { o.geometry.dispose(); o.material.dispose() }
   }, [built])
 
-  // one figure into slot i of the people mesh
-  const putPerson = (i, x, y, z, ry, look, kind, phase, pace, flags) => {
+  // one figure into slot i of the people mesh (`tip`: toppling over about the feet, radians, forward positive)
+  const putPerson = (i, x, y, z, ry, look, kind, phase, pace, flags, tip = 0) => {
     const { people } = built
     const g = people.geometry.attributes
     q.setFromAxisAngle(UP, ry)
+    if (tip) q.multiply(q2.setFromAxisAngle(XAXIS, tip))
     m4.compose(v.set(x, y, z), q, s3.set(look.sx, look.sy, look.sx))
     people.setMatrixAt(i, m4)
     if (!look.lin) {
@@ -140,6 +213,9 @@ export default function People({ statics, tableware = [], world }) {
       at.x = px; at.z = pz; at.night = night
       full = true
       let n = 0
+      // the seats emptied by gunfire are taken again once the player is well away
+      for (const p of built.gone) if ((p.x - px) ** 2 + (p.z - pz) ** 2 > RESEAT * RESEAT) { p.gone = false; built.gone.delete(p) }
+      built.drawn.length = 0
       const r = STATIC_RADIUS
       for (let i = Math.floor((px - r) / CELL); i <= Math.floor((px + r) / CELL); i++) {
         for (let j = Math.floor((pz - r) / CELL); j <= Math.floor((pz + r) / CELL); j++) {
@@ -147,7 +223,8 @@ export default function People({ statics, tableware = [], world }) {
           if (!list) continue
           for (const p of list) {
             if (n >= MAX_PEOPLE - 300) break
-            if (!(night ? p.night : p.day) || (p.x - px) ** 2 + (p.z - pz) ** 2 > r * r) continue
+            if (p.gone || !(night ? p.night : p.day) || (p.x - px) ** 2 + (p.z - pz) ** 2 > r * r) continue
+            built.drawn.push(p)
             putPerson(n, p.x, p.y, p.z, p.ry, p.look, p.pose[0], p.pose[1], p.pose[2], p.pose[3])
             putBlob(n, p.x, p.y, p.z, p.ry, p.pose[0], p.look.sx)
             n++
@@ -185,8 +262,17 @@ export default function People({ statics, tableware = [], world }) {
     const lead = leads.geometry.attributes.position.array
     for (const w of crowd.walkers) {
       if (n >= MAX_PEOPLE) break
-      const kind = w.moving ? w.kind : POSE.stand
-      putPerson(n, w.x, w.y, w.z, w.heading, w.look, kind, w.moving ? w.gait : w.id * 1.7, w.moving ? 0 : 0.8, w.dog ? FLAG.lead : 0)
+      let kind = w.moving ? w.kind : POSE.stand, tip = 0, pace = w.moving ? 0 : 0.8
+      if (w.dead != null) {
+        // shot: toppling over, then lying where they fell
+        if (w.dead < PANIC.fall) {
+          const k = w.dead / PANIC.fall
+          kind = POSE.stand
+          pace = 0
+          tip = k * k * (Math.PI / 2) * (w.deadKind === POSE.lieBack ? -1 : 1)
+        } else kind = w.deadKind
+      }
+      putPerson(n, w.x, w.y, w.z, w.heading, w.look, kind, w.moving ? w.gait : w.id * 1.7, pace, w.dog ? FLAG.lead : 0, tip)
       putBlob(n, w.x, w.y, w.z, w.heading, kind, w.look.sx)
       n++
       if (w.dog && d < MAX_DOGS) {

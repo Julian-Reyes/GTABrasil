@@ -25,6 +25,8 @@ export function syncMovers(t, x, z, extra = null) {
     m.c = Math.cos(v.heading)
     m.s = Math.sin(v.heading)
     m.top = v.y + v.height
+    m.y0 = v.y // its underside, for bullets (combat/ballistics.js)
+    m.ref = v
     movers.push(m)
   }
   setMovers(movers)

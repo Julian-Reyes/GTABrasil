@@ -100,3 +100,32 @@ test('render interpolates between steps', () => {
   assert.ok(Math.abs(p.z - (w.prevZ + w.z) / 2) < 1e-9)
   assert.ok(p.z < w.z && p.z > w.prevZ)
 })
+
+test('steered with the mouse: turns to where they are pushed and goes that way', () => {
+  resetSolids()
+  const w = new Walker()
+  w.place(X, Z, 0) // facing +z (south)
+  // pushed east (+x), running
+  for (let i = 0; i < 120; i++) w.stepFree(1 / 60, { wx: 1, wz: 0, run: true, aim: false, face: 0 })
+  assert.ok(Math.abs(Math.sin(w.heading) - 1) < 0.01, 'turned to face east')
+  assert.ok(Math.abs(Math.hypot(w.vx, w.vz) - WALK.run) < 0.05, 'running')
+  assert.ok(w.x - X > 4)
+  assert.ok(Math.abs(w.moveAngle) < 0.05, 'the feet going ahead')
+  for (let i = 0; i < 90; i++) w.stepFree(1 / 60, { wx: 0, wz: 0, run: false, aim: false, face: 0 })
+  assert.ok(Math.hypot(w.vx, w.vz) < 0.01, 'let go: stopped')
+})
+
+test('gun up: faces the aim and strafes, slower', () => {
+  resetSolids()
+  const w = new Walker()
+  w.place(X, Z, 0)
+  const face = Math.PI / 2 // aiming east
+  // pushed north (−z): to the aim's left
+  for (let i = 0; i < 90; i++) w.stepFree(1 / 60, { wx: 0, wz: -1, run: false, aim: true, face })
+  assert.ok(Math.abs(Math.atan2(Math.sin(w.heading - face), Math.cos(w.heading - face))) < 0.01, 'facing the aim')
+  assert.ok(Math.abs(w.vz + WALK.aimWalk) < 0.05 && Math.abs(w.vx) < 0.05, 'stepping north at the aiming walk')
+  assert.ok(Math.abs(w.moveAngle - Math.PI / 2) < 0.05, 'the feet going to the left')
+  const pose = w.render(1)
+  assert.equal(pose.moveAngle, w.moveAngle)
+  assert.ok(pose.speed > 0)
+})

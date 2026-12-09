@@ -20,6 +20,12 @@ export const WALK = {
   runStride: 2.5,
   stepDown: 0.45, // walks straight down a step or kerb this high; anything higher, a fall
   gravity: 18,
+  // steered with the mouse (stepFree): turning to face where they're pushed, or to the aim
+  freeTurn: 10, // rad/s turning toward where they're pushed
+  freeRunTurn: 7,
+  aimTurn: 16, // and toward the aim, gun up
+  aimWalk: 1.7, // m/s walking with a gun up, any direction
+  aimRun: 2.6, // with Shift
 }
 
 /** Below this the courier has fallen out of the world somehow (Bike.jsx puts them back on the bike). */
@@ -38,6 +44,9 @@ export class Walker {
     this.steps = 0
     /** 0 walking .. 1 running, for the model's stride and pose. */
     this.running = 0
+    this.vx = this.vz = 0 // m/s over the ground (stepFree)
+    /** Which way the feet are going, in the body's frame (0 ahead, π/2 to the left); null walking ahead or back. */
+    this.moveAngle = null
     this.ground = { y: 0, nx: 0, ny: 1, nz: 0, roof: false }
     this.moved = { x: 0, z: 0 }
     this.pose = { x: 0, y: 0, z: 0, heading: 0, gait: 0, speed: 0, running: 0 }
@@ -52,7 +61,7 @@ export class Walker {
     this.z = z
     this.heading = heading
     this.y = surfaceAt(x, z, (y ?? groundAt(x, z)) + 0.5, this.ground)
-    this.speed = this.turnRate = this.vy = 0
+    this.speed = this.turnRate = this.vy = this.vx = this.vz = 0
     this.grounded = true
     this.running = 0
     this.savePrevious()
@@ -80,8 +89,83 @@ export class Walker {
     }
     this.x += this.moved.x
     this.z += this.moved.z
+    this.vx = Math.sin(this.heading) * this.speed
+    this.vz = Math.cos(this.heading) * this.speed
+    this.moveAngle = null
+    this.settle(dt)
+    this.stepGait(dt, Math.abs(this.speed))
 
-    // feet on the ground, down kerbs and steps; off anything higher, a fall
+    const s = this.sample
+    s.dt = dt
+    s.speed = this.speed
+    s.grounded = this.grounded
+  }
+
+  /**
+   * One fixed step steered with the mouse. `input`: { wx, wz (where to go, in the world: length 0..1), run,
+   * aim (gun up: face `face` and walk any way), face (heading) }. Not aiming, they turn to where they're pushed
+   * and go that way; aiming, they face the aim and strafe.
+   */
+  stepFree(dt, input) {
+    const W = WALK
+    this.savePrevious()
+    const mag = Math.min(1, Math.hypot(input.wx, input.wz))
+    const turnTo = (target, rate) => {
+      const d = Math.atan2(Math.sin(target - this.heading), Math.cos(target - this.heading))
+      const step = Math.max(-rate * dt, Math.min(rate * dt, d))
+      this.heading += step
+      this.turnRate = -step / dt
+      return d - step
+    }
+    let wantX = 0, wantZ = 0
+    if (input.aim) {
+      turnTo(input.face, W.aimTurn)
+      if (mag > 0.05) {
+        const sp = (input.run ? W.aimRun : W.aimWalk) * mag
+        wantX = (input.wx / mag) * sp
+        wantZ = (input.wz / mag) * sp
+      }
+    } else if (mag > 0.05) {
+      const left = turnTo(Math.atan2(input.wx, input.wz), input.run ? W.freeRunTurn : W.freeTurn)
+      // slow through a sharp turn, so they turn round rather than skid
+      const sp = (input.run ? W.run : W.walk) * mag * Math.max(0.15, Math.cos(Math.min(Math.PI / 2, Math.abs(left))))
+      wantX = Math.sin(this.heading) * sp
+      wantZ = Math.cos(this.heading) * sp
+    } else this.turnRate = 0
+    // speed up and slow down, as stepping does
+    const dvx = wantX - this.vx, dvz = wantZ - this.vz
+    const dv = Math.hypot(dvx, dvz)
+    const rate = Math.hypot(wantX, wantZ) > Math.hypot(this.vx, this.vz) ? W.accel : W.decel
+    const k = dv > 1e-6 ? Math.min(1, (rate * dt) / dv) : 0
+    this.vx += dvx * k
+    this.vz += dvz * k
+    if (!this.grounded) { this.vx *= 1 - 0.5 * dt; this.vz *= 1 - 0.5 * dt }
+
+    const dx = this.vx * dt, dz = this.vz * dt
+    if (slideRider(this.x, this.y, this.z, dx, dz, this.moved)) {
+      // into a wall: keep only what slides along it
+      if (dt > 0) { this.vx = this.moved.x / dt; this.vz = this.moved.z / dt }
+    }
+    this.x += this.moved.x
+    this.z += this.moved.z
+    const sh = Math.sin(this.heading), ch = Math.cos(this.heading)
+    this.speed = this.vx * sh + this.vz * ch
+    const lateral = this.vx * ch - this.vz * sh // toward the body's left (+x in its frame)
+    const ground = Math.hypot(this.vx, this.vz)
+    this.moveAngle = ground > 0.05 ? Math.atan2(lateral, this.speed) : 0
+    this.running += ((ground > W.walk + 0.4 ? 1 : 0) - this.running) * Math.min(1, 6 * dt)
+    this.settle(dt)
+    this.stepGait(dt, ground)
+
+    const s = this.sample
+    s.dt = dt
+    s.speed = ground
+    s.grounded = this.grounded
+  }
+
+  /** Feet on the ground, down kerbs and steps; off anything higher, a fall. */
+  settle(dt) {
+    const W = WALK
     const hit = this.ground
     surfaceAt(this.x, this.z, this.y + 0.6, hit)
     const fallen = this.y + this.vy * dt - 0.5 * W.gravity * dt * dt
@@ -94,17 +178,15 @@ export class Walker {
       this.y = fallen
       this.vy -= W.gravity * dt
     }
+  }
 
-    // the walking cycle: a full turn every stride, a step every half turn
+  /** The walking cycle: a full turn every stride, a step every half turn. */
+  stepGait(dt, ground) {
+    const W = WALK
     const stride = W.stride + (W.runStride - W.stride) * this.running
     const before = Math.floor(this.gait / Math.PI)
-    if (this.grounded) this.gait += (Math.abs(this.speed) * dt * Math.PI * 2) / stride
+    if (this.grounded) this.gait += (ground * dt * Math.PI * 2) / stride
     if (Math.floor(this.gait / Math.PI) !== before) this.steps++
-
-    const s = this.sample
-    s.dt = dt
-    s.speed = this.speed
-    s.grounded = this.grounded
   }
 
   /** Where to draw, between the last two steps. */
@@ -116,7 +198,9 @@ export class Walker {
     p.z = mix(this.prevZ, this.z)
     p.heading = mix(this.prevHeading, this.heading)
     p.gait = mix(this.prevGait, this.gait)
-    p.speed = this.speed
+    // steered with the mouse, the feet's direction says which way; the pace is over the ground
+    p.speed = this.moveAngle === null ? this.speed : Math.hypot(this.vx, this.vz)
+    p.moveAngle = this.moveAngle
     p.running = this.running
     return p
   }

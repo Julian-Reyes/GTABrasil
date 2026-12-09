@@ -25,6 +25,7 @@ import { currentTraffic } from '../traffic/trafficWorld.js'
 import { Flame, CARGO_LABEL, clockText, distanceText, percent, Trophy, AchievementList, Reaction } from './deliveryText.jsx'
 import Phone, { APPS } from './Phone.jsx'
 import RadioDisplay from './RadioDisplay.jsx'
+import WeaponHUD from './WeaponHUD.jsx'
 import MapView, { drawRooms, drawRides } from './MapView.jsx'
 import { radio } from '../radio/radio.js'
 import { levelOf, xpToNext, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
@@ -339,10 +340,17 @@ export default function HUD({ quality, level, onQuality }) {
         }
         if (e.code === 'Tab') {
           e.preventDefault()
-          const { group, up } = phoneNow.current
-          setPhoneChoice({ group, up: !up })
+          // on foot Tab is the weapon wheel (WeaponHUD.jsx); on the bike, the phone
+          if (!game.onFoot) {
+            const { group, up } = phoneNow.current
+            setPhoneChoice({ group, up: !up })
+          }
         }
-        if (e.code === 'KeyR') game.respawn = true
+        // R reloads with a gun in hand on foot; otherwise it puts you back at the start
+        if (e.code === 'KeyR') {
+          if (game.onFoot && game.arsenal?.weapon) game.reloadRequest = true
+          else game.respawn = true
+        }
         if (e.code === 'KeyF') game.footToggle = true
         if (e.code === 'KeyN') { chooseTime(timeOfDay === 'night' ? 'day' : 'night'); setTick((t) => t + 1) }
         if (e.code === 'KeyV') cycleView()
@@ -417,6 +425,7 @@ export default function HUD({ quality, level, onQuality }) {
   return (
     <div className={`hud${touch ? ' touch-ui' : ''}`}>
       <div ref={flashRef} className="flash" />
+      <WeaponHUD touch={touch} />
 
       {g.phase === 'title' && (
         <div className="title">

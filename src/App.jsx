@@ -12,6 +12,7 @@ import Bike from './Bike.jsx'
 import BikeShowcase from './BikeShowcase.jsx'
 import TrafficView from './traffic/TrafficView.jsx'
 import DeliveryMarkers from './delivery/DeliveryMarkers.jsx'
+import CombatFX from './combat/CombatFX.jsx'
 import Lights from './Lights.jsx'
 import HUD from './ui/HUD.jsx'
 import { QUALITY_LEVELS, AUTO_START, AUTO_FALLBACK, loadQuality, saveQuality } from './quality.js'
@@ -108,6 +109,7 @@ export default function App() {
         <BikeShowcase />
         <TrafficView />
         <DeliveryMarkers />
+        <CombatFX />
         <EffectComposer ref={composer} multisampling={0} disableNormalPass stencilBuffer>
           <Bloom mipmapBlur intensity={0.7} luminanceThreshold={0.85} luminanceSmoothing={0.2} />
           <Vignette offset={0.25} darkness={0.55} />

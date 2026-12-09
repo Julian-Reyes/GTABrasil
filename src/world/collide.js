@@ -151,6 +151,7 @@ let room = null
 /** { x, z, hx, hz, c, s, floor, ceiling, cut (the building's solid), pieces: [solids], reach } or null. */
 export function setRoom(r) {
   room = r
+  groundCache.clear()
 }
 export function currentRoom() {
   return room
@@ -449,4 +450,180 @@ export function rayDistance(ox, oy, oz, dx, dy, dz, maxDistance) {
     if (halls.length > 0) { const h = hallAt(x, z); if (h !== null && y > h.ceiling && y < h.roof) return t - step }
   }
   return maxDistance
+}
+
+/** The moving solids this step (the traffic near the player), for bullets. Read-only. */
+export function currentMovers() {
+  return movers
+}
+
+// Where a bullet meets the world (src/combat/ballistics.js). The solids are tested exactly, cell by cell of the
+// spatial hash along the ray (a ray against each turned box: its sides, its roof, a slab's underside), nearest
+// first; the ground (terrain, seafront, favela streets, floors) and the sea's surface are marched, in steps as
+// long as the ray's height over the ground allows (the ground rises at most GROUND_SLOPE a metre), then the
+// crossing found by halving. Cars are left to the caller (currentMovers()).
+const SEA = 0.05
+const GROUND_SLOPE = 0.8
+/** The seafront, squares, quays and favela streets stand at most this far over the terrain mesh (m). */
+const OVER_TERRAIN = 6
+// The ground's height on a grid, as the bullets have asked for it (the march only; the crossing and the normal
+// are exact): half-metre cells near the gun, coarser further off (`level` 0..3: 0.5, 1, 2, 4 m), so nearby shots
+// share them. Cleared when a shop's floor comes or goes, and when it grows large.
+const groundCache = new Map()
+function groundCached(x, z, level) {
+  const per = 2 / (1 << level)
+  const i = Math.round(x * per), j = Math.round(z * per)
+  const k = ((i + 20000) * 40000 + (j + 20000)) * 4 + level
+  let g = groundCache.get(k)
+  if (g === undefined) {
+    if (groundCache.size > 250000) groundCache.clear()
+    g = groundHere(i / per, j / per)
+    groundCache.set(k, g)
+  }
+  return g
+}
+const MIN_STEP = 0.3, MAX_STEP = 8
+const normalScratch = { nx: 0, ny: 1, nz: 0 }
+const boxHit = { t: 0, nx: 0, ny: 0, nz: 0 }
+
+/** Ray against one solid: the distance in (0 if it starts inside), filling boxHit's normal; or Infinity. */
+function rayIntoBox(b, ox, oy, oz, dx, dy, dz, max) {
+  const rx = ox - b.x, rz = oz - b.z
+  const lox = rx * b.c - rz * b.s, loz = rx * b.s + rz * b.c
+  const ldx = dx * b.c - dz * b.s, ldz = dx * b.s + dz * b.c
+  let t0 = 0, t1 = max, axis = -1
+  // x slab
+  if (Math.abs(ldx) < 1e-12) { if (lox < -b.hx || lox > b.hx) return Infinity }
+  else {
+    let a = (-b.hx - lox) / ldx, c = (b.hx - lox) / ldx
+    if (a > c) { const q = a; a = c; c = q }
+    if (a > t0) { t0 = a; axis = 0 }
+    if (c < t1) t1 = c
+    if (t0 > t1) return Infinity
+  }
+  if (Math.abs(ldz) < 1e-12) { if (loz < -b.hz || loz > b.hz) return Infinity }
+  else {
+    let a = (-b.hz - loz) / ldz, c = (b.hz - loz) / ldz
+    if (a > c) { const q = a; a = c; c = q }
+    if (a > t0) { t0 = a; axis = 1 }
+    if (c < t1) t1 = c
+    if (t0 > t1) return Infinity
+  }
+  const lo = b.bottom === -Infinity ? -1e9 : b.bottom
+  if (Math.abs(dy) < 1e-12) { if (oy < lo || oy > b.top) return Infinity }
+  else {
+    let a = (lo - oy) / dy, c = (b.top - oy) / dy
+    if (a > c) { const q = a; a = c; c = q }
+    if (a > t0) { t0 = a; axis = 2 }
+    if (c < t1) t1 = c
+    if (t0 > t1) return Infinity
+  }
+  boxHit.t = t0
+  if (axis === 0 || axis === 1) {
+    const nlx = axis === 0 ? -Math.sign(ldx) : 0, nlz = axis === 1 ? -Math.sign(ldz) : 0
+    boxHit.nx = nlx * b.c + nlz * b.s; boxHit.ny = 0; boxHit.nz = -nlx * b.s + nlz * b.c
+  } else { boxHit.nx = 0; boxHit.ny = dy < 0 ? 1 : -1; boxHit.nz = 0 }
+  if (axis === -1) { boxHit.nx = -dx; boxHit.ny = -dy; boxHit.nz = -dz } // started inside it
+  return t0
+}
+
+const solidHit = { t: 0, nx: 0, ny: 0, nz: 0, roof: false }
+/** The nearest solid along the ray within `max`, walking the hash's cells in order; its distance or Infinity. */
+function raySolids(ox, oy, oz, dx, dy, dz, max) {
+  visit++
+  let best = Infinity
+  const test = (b) => {
+    if (b.seen === visit || (room !== null && b === room.cut)) return
+    b.seen = visit
+    const t = rayIntoBox(b, ox, oy, oz, dx, dy, dz, Math.min(max, best))
+    if (t < best) {
+      best = t
+      solidHit.t = t; solidHit.nx = boxHit.nx; solidHit.ny = boxHit.ny; solidHit.nz = boxHit.nz
+      solidHit.roof = boxHit.ny > 0.5
+    }
+  }
+  // the cells the ray's shadow on the ground crosses, nearest first (Amanatides & Woo)
+  let i = Math.floor(ox / BUCKET), j = Math.floor(oz / BUCKET)
+  const stepI = dx > 0 ? 1 : -1, stepJ = dz > 0 ? 1 : -1
+  const dtI = Math.abs(dx) > 1e-12 ? BUCKET / Math.abs(dx) : Infinity
+  const dtJ = Math.abs(dz) > 1e-12 ? BUCKET / Math.abs(dz) : Infinity
+  let tI = Math.abs(dx) > 1e-12 ? ((dx > 0 ? (i + 1) * BUCKET - ox : ox - i * BUCKET) / Math.abs(dx)) : Infinity
+  let tJ = Math.abs(dz) > 1e-12 ? ((dz > 0 ? (j + 1) * BUCKET - oz : oz - j * BUCKET) / Math.abs(dz)) : Infinity
+  let tCell = 0
+  for (let guard = 0; guard < 4096; guard++) {
+    const list = buckets.get(bucketKey(i, j))
+    if (list) for (let k = 0; k < list.length; k++) test(list[k])
+    // nothing further on can be nearer than what's found in the cells so far
+    if (best <= Math.min(tI, tJ) || tCell > max) break
+    if (tI < tJ) { tCell = tI; tI += dtI; i += stepI } else { tCell = tJ; tJ += dtJ; j += stepJ }
+    if (tCell > max) break
+  }
+  if (room !== null) for (const p of room.pieces) test(p)
+  return best
+}
+
+/** Under the ground, in the sea, or above a room's or hall's ceiling at this point of the ray. */
+function groundBlocked(x, y, z) {
+  let g = groundHere(x, z)
+  if (g < SEA) g = SEA
+  if (y <= g) return true
+  if (room !== null && y > room.ceiling && inside(room, x, z)) return true
+  if (halls.length > 0) { const h = hallAt(x, z); if (h !== null && y > h.ceiling && y < h.roof) return true }
+  return false
+}
+
+/** Where the ray meets the ground (or the sea, or a ceiling) within `limit`; its distance or Infinity. */
+function rayGround(ox, oy, oz, dx, dy, dz, limit) {
+  const flat = Math.hypot(dx, dz)
+  const closing = GROUND_SLOPE * flat + Math.max(0, -dy)
+  let prev = 0
+  for (let t = 0, guard = 0; guard < 2000; guard++) {
+    const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t
+    // well over the terrain mesh, nothing on it can reach the ray: only look closer near it
+    const mesh = terrainAt(x, z)
+    let g = y - mesh > OVER_TERRAIN + 1 ? mesh + OVER_TERRAIN : groundCached(x, z, t < 20 ? 0 : t < 50 ? 1 : t < 100 ? 2 : 3)
+    if (g < SEA) g = SEA
+    let blocked = y <= g
+    if (!blocked && (room !== null || halls.length > 0)) blocked = groundBlocked(x, y, z)
+    if (blocked) {
+      if (t === 0) return 0
+      let a = prev, b = t
+      for (let k = 0; k < 8; k++) {
+        const m = (a + b) / 2
+        if (groundBlocked(ox + dx * m, oy + dy * m, oz + dz * m)) b = m
+        else a = m
+      }
+      return b
+    }
+    if (t >= limit) return Infinity
+    const step = closing > 1e-9 ? Math.max(MIN_STEP, Math.min(MAX_STEP, (y - g) / closing)) : MAX_STEP
+    prev = t
+    t = Math.min(limit, t + step)
+  }
+  return Infinity
+}
+
+/**
+ * The first solid thing along the ray (unit direction) within `maxDistance`: fills `out` with t, x, y, z, the
+ * surface normal nx, ny, nz, and `surface` ('wall' | 'roof' | 'ground' | 'water'), and returns true; false if
+ * nothing is hit.
+ */
+export function rayHit(ox, oy, oz, dx, dy, dz, maxDistance, out) {
+  const ts = raySolids(ox, oy, oz, dx, dy, dz, maxDistance)
+  const tg = rayGround(ox, oy, oz, dx, dy, dz, Math.min(maxDistance, ts))
+  if (ts === Infinity && tg === Infinity) return false
+  const t = Math.min(ts, tg)
+  out.t = t
+  out.x = ox + dx * t; out.y = oy + dy * t; out.z = oz + dz * t
+  if (tg <= ts) {
+    if (groundHere(out.x, out.z, normalScratch) < SEA && out.y <= SEA + 0.05) {
+      out.surface = 'water'; out.nx = 0; out.ny = 1; out.nz = 0
+    } else {
+      out.surface = 'ground'; out.nx = normalScratch.nx; out.ny = normalScratch.ny; out.nz = normalScratch.nz
+    }
+  } else {
+    out.surface = solidHit.roof ? 'roof' : 'wall'
+    out.nx = solidHit.nx; out.ny = solidHit.ny; out.nz = solidHit.nz
+  }
+  return true
 }

@@ -21,6 +21,10 @@ import { syncHead } from './world/headlight.js'
 import { ambience } from './audio/ambience.js'
 import { landmarks } from './world/landmarks/landmarks.js'
 import { Ride, boardingAt, vehicles, gazeAt } from './world/landmarks/rides.js'
+import { PlayerCombat } from './combat/playerCombat.js'
+import { attachMouse, releaseMouse, mouse } from './combat/mouse.js'
+import { fx } from './combat/fx.js'
+import { resetTouchInput } from './input.js'
 
 // The player's motorcycle: reads input, runs the rider at a fixed 60 Hz step
 // with interpolated rendering (as delivery-game does), drives the chase camera
@@ -38,6 +42,9 @@ import { Ride, boardingAt, vehicles, gazeAt } from './world/landmarks/rides.js'
 // on over the bars, tumbling and sliding to a stop, then up on foot; the bike
 // slides on, on its side, and lies there until the courier walks back and
 // lifts it (F, as getting on).
+//
+// On foot with the mouse captured (click the game), the gunplay (combat/): the mouse looks round on an orbit
+// camera, WASD walks relative to it, the right button aims over the shoulder, the left fires (PlayerCombat).
 
 const STEP = 1 / 60
 const look = new THREE.Vector3()
@@ -71,7 +78,13 @@ function readFoot(out, dt) {
 }
 
 export default function Bike() {
-  const { camera } = useThree()
+  const { camera, gl } = useThree()
+  const combat = useMemo(() => new PlayerCombat(), [])
+  useEffect(() => attachMouse(gl.domElement), [gl])
+  // in dev: the gunplay in the console (__combat.mouse.locked = true stands in for a captured mouse)
+  useEffect(() => {
+    if (import.meta.env.DEV) window.__combat = { combat, mouse, fx, arsenal: combat.arsenal, camera }
+  }, [combat, camera])
   const rider = useMemo(() => new Rider(SPAWN), [])
   const chase = useMemo(() => new ChaseCamera(camera), [camera])
   const { scene } = useThree()
@@ -90,6 +103,7 @@ export default function Bike() {
   }, [])
   const sim = useRef({ acc: 0, input: { throttle: 0, brake: 0, steer: 0 }, wasTitle: true, view: null, back: false,
     foot: false, park: 0, crash: null, fallen: false, ride: null, gaze: { x: 0, y: 0, z: 0, w: 0 }, camPose: { x: 0, y: 0, z: 0, heading: 0 }, footInput: { forward: 0, turn: 0, run: false, held: 0 },
+    freeInput: { wx: 0, wz: 0, run: false, aim: false, face: 0 }, moveKeys: { forward: 0, strafe: 0 },
     // the parked bike as the traffic sees it, and as a solid to the courier
     footPlayer: { x: 0, z: 0, heading: 0, also: { x: 0, z: 0 } },
     bikeBox: { x: 0, z: 0, hx: 0.24, hz: 0.8, c: 1, s: 0, top: 0, kind: 'bike', seen: 0 } })
@@ -248,10 +262,17 @@ export default function Bike() {
   }, [rider, chase, walker])
 
   useFrame((state, rawDt) => {
-    const dt = Math.min(rawDt, MAX_FRAME_DT)
+    // the weapon wheel open slows the world down (game.timeScale)
+    const dt = Math.min(rawDt, MAX_FRAME_DT) * (game.phase === 'riding' ? game.timeScale ?? 1 : 1)
     const s = sim.current
+    if (game.pauseRequest) {
+      // the browser let the mouse go (Esc): pause, as Esc does
+      game.pauseRequest = false
+      if (game.phase === 'riding') { game.phase = 'title'; resetTouchInput(); keys.clear() }
+    }
 
     if (game.phase !== 'riding') {
+      releaseMouse()
       headlight.intensity = 0
       syncHead(headlight)
       rider.object.visible = false
@@ -293,6 +314,7 @@ export default function Bike() {
       if (s.ride) endRide()
       if (s.foot || s.crash) getOn(true)
       if (game.mode === 'shift' && game.shift && game.shift.order) penalizeRespawn(game.shift)
+      combat.arsenal.refill()
       rider.respawn()
       chase.snap()
       s.acc = 0
@@ -321,8 +343,19 @@ export default function Bike() {
 
     if (s.ride && game.rideSkip) s.ride.skip()
     game.rideSkip = false
-    if (s.foot) readFoot(s.footInput, dt)
-    else readInput(s.input)
+    // the gun: on foot only (holstered on the bike, tumbling, or riding up a mountain)
+    const walking = s.foot && !s.crash && !s.ride
+    const armed = combat.frame(dt, walking, camera)
+    courier.setGun(walking && armed ? combat.arsenal.current : null)
+    if (s.foot) {
+      readFoot(s.footInput, dt)
+      if (combat.active) {
+        // steered with the mouse: WASD relative to the camera
+        s.moveKeys.forward = (any('KeyW', 'ArrowUp') ? 1 : 0) - (any('KeyS', 'ArrowDown') ? 1 : 0)
+        s.moveKeys.strafe = (any('KeyD', 'ArrowRight') ? 1 : 0) - (any('KeyA', 'ArrowLeft') ? 1 : 0)
+        combat.footInput(s.moveKeys, s.footInput.run, s.freeInput)
+      }
+    } else readInput(s.input)
     s.acc += dt
     const traffic = currentTraffic()
     const bikeBox = s.bikeBox, player = s.footPlayer
@@ -351,8 +384,10 @@ export default function Bike() {
         if (s.crash.done) endCrash()
         else if (s.crash.y < LOST_Y) getOn(true)
       } else if (s.foot) {
-        walker.step(STEP, s.footInput)
+        if (combat.active) walker.stepFree(STEP, s.freeInput)
+        else walker.step(STEP, s.footInput)
         if (walker.y < LOST_Y) getOn(true)
+        else if (armed) combat.step(STEP, camera, walker, courier, Math.min(1, Math.hypot(walker.vx, walker.vz) / 1.5))
       } else {
         rider.step(STEP, s.input)
       }
@@ -393,6 +428,7 @@ export default function Bike() {
       if (s.fallen) rider.renderParked(1, -rider.lean, 0.35)
       else rider.renderParked(s.park * s.park * (3 - 2 * s.park), PARKED_LEAN, PARKED_STEER)
       pose = walker.render(s.acc / STEP)
+      pose.gun = armed ? combat.pose(dt, pose) : null
       courier.update(pose)
       eye = courier.eye
       game.nearBike = Math.hypot(walker.x - rider.x, walker.z - rider.z) < FOOT.reach
@@ -407,7 +443,7 @@ export default function Bike() {
       eye = rider.eye
     }
     // looking back (held C, or the touch button): just the camera, so it lives here and not in the fixed step
-    const back = any('KeyC') || touchInput.lookBack
+    const back = (any('KeyC') || touchInput.lookBack) && !combat.active
     const first = game.view === 'first' && !back
     if (s.crash || s.ride) { s.wasFoot = null } // tumbling, or riding up: the chase view, whatever the view (below)
     else if (back !== s.back || first !== s.first || s.foot !== s.wasFoot) {
@@ -426,12 +462,28 @@ export default function Bike() {
       camera.up.set(0, 1, 0)
       camera.lookAt(c.lx, c.ly, c.lz)
       if (camera.fov !== c.fov) { camera.fov = c.fov; camera.updateProjectionMatrix() }
+    } else if (combat.active && s.foot) {
+      chase.orbit(dt, pose, combat.render, inRoom(pose.x, pose.z))
     } else if (s.crash && chase.view === 'first') {
       chase.view = 'near'
       chase.update(dt, pose, eye, back)
       chase.view = 'first'
     } else chase.update(dt, pose, eye, back)
 
+    // a shot shakes the view a little
+    if (game.shake > 0.001) {
+      const k = game.shake * 0.006
+      camera.rotateX((Math.random() - 0.5) * k)
+      camera.rotateY((Math.random() - 0.5) * k)
+      game.shake *= Math.exp(-14 * dt)
+    }
+    // what the crosshair is on, now the camera is placed (the next frame's aim)
+    // (every other frame: plenty for the gun's pitch and the crosshair)
+    s.aimFrame = (s.aimFrame || 0) + 1
+    if (armed && combat.active) { if (s.aimFrame % 2 === 0 || !combat.aimFresh) { combat.aimRay(camera, pose); combat.aimFresh = true } }
+    else { game.crosshairOn = 'none'; combat.aimFresh = false }
+
+    game.fov = camera.fov
     game.pos.set(pose.x, pose.y, pose.z)
     // the headlight follows the bike, pitched with it: aimed at the road `aim` metres on up or down the slope the
     // bike is on (pitch is positive nose up), so the low beam's cutoff runs up a climb with it; off while parked

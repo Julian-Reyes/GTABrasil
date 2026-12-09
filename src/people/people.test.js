@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { planStaticPeople, planTableware, outfit, blockRoute, parkRoute, makeRoute, routeAt, placeRnd, POSE, FLAG, TOP, SHOES } from './peoplePlan.js'
-import { Crowd, CROWD } from './crowd.js'
+import { Crowd, CROWD, PANIC } from './crowd.js'
+import { CIVILIAN_HEALTH } from '../combat/weapons.js'
 import { mulberry32 } from '../world/terrain.js'
 
 const flat = () => 0
@@ -180,6 +181,43 @@ test('someone in the rider’s path stops and steps aside', () => {
   for (let k = 0; k < 600; k++) crowd.update(1 / 60, { x: ax, z: az + 100, vx: 0, vz: 0 })
   assert.ok(Math.hypot(w.offX, w.offZ) < 0.05)
   assert.ok(Math.abs(w.speed - w.cruise) < 1e-6)
+})
+
+test('gunfire: the people near it run away from it, the ones further off carry on', () => {
+  const crowd = new Crowd(stubWorld(), { seed: 8 })
+  const rider = { x: 0, z: 0, vx: 0, vz: 0 }
+  crowd.update(0.016, rider)
+  const near = crowd.walkers.filter((w) => Math.hypot(w.x, w.z) < 40)
+  const far = crowd.walkers.filter((w) => Math.hypot(w.x, w.z) > 60)
+  assert.ok(near.length > 0 && far.length > 0)
+  const d0 = near.map((w) => Math.hypot(w.x, w.z))
+  crowd.alarm(0, 0, 50)
+  for (let k = 0; k < 180; k++) crowd.update(1 / 60, rider)
+  near.forEach((w, i) => {
+    assert.equal(w.mode, 'free')
+    assert.ok(Math.hypot(w.x, w.z) > d0[i] + 6, 'three seconds running away')
+    assert.ok(w.speed >= PANIC.speed[0] - 0.01)
+  })
+  for (const w of far) assert.notEqual(w.mode, 'free')
+})
+
+test('shot: hurt, they flinch and run; shot enough, they fall and stay down', () => {
+  const crowd = new Crowd(stubWorld(), { seed: 9 })
+  const rider = { x: 0, z: 0, vx: 0, vz: 0 }
+  crowd.update(0.016, rider)
+  const w = crowd.walkers[0]
+  assert.equal(crowd.hurt(w, CIVILIAN_HEALTH / 3, { dx: 1, dz: 0 }), false)
+  assert.ok(w.stagger > 0 && w.fleeing > 0)
+  assert.equal(crowd.hurt(w, CIVILIAN_HEALTH, { dx: 1, dz: 0 }), true)
+  const x = w.x, z = w.z
+  for (let k = 0; k < 120; k++) crowd.update(1 / 60, rider)
+  assert.ok(w.dead > 1.9)
+  assert.equal(w.x, x)
+  assert.equal(w.z, z)
+  assert.ok(w.deadKind === POSE.lieBack || w.deadKind === POSE.lieFront)
+  assert.equal(crowd.hurt(w, 100), false, 'already dead')
+  crowd.alarm(w.x, w.z, 10)
+  assert.equal(w.fleeing, 0, 'the dead stay down')
 })
 
 test('placeRnd is a stable hash of the place', () => {
