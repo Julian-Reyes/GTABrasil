@@ -54,6 +54,16 @@ export class Arsenal {
     return true
   }
 
+  /** Put the gun away at once (getting on the bike): unarmed, no reload going, nothing to hear. */
+  holster() {
+    this.current = 'unarmed'
+    this.reloadT = -1
+    this.drawT = 0
+    this.bloom = 0
+    this.trigger = false
+    this.raised = 0
+  }
+
   /** The next (dir 1) or previous (-1) weapon carried, in the mouse wheel's order. */
   cycle(dir) {
     const list = CYCLE.filter((id) => this.owns(id))

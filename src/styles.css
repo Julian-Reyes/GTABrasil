@@ -733,3 +733,7 @@ button.go-open:disabled { opacity: .45; cursor: default; transform: none; }
 .wheel-stat { display: grid; grid-template-columns: 58px 1fr; align-items: center; gap: 6px; font-size: 10px; text-align: left; opacity: 0.85; }
 .wheel-stat i { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
 .wheel-stat b { display: block; height: 100%; background: #fff; }
+
+.wheel-help { grid-area: 1 / 1; align-self: end; margin-bottom: max(24px, calc(50vh - 260px)); padding: 6px 14px; border-radius: 999px;
+  background: rgba(10, 14, 22, 0.6); color: rgba(255, 255, 255, 0.85); font-size: 13px; pointer-events: none; }
+.wheel-help b { color: #ffd84a; }

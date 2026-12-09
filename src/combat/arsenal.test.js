@@ -123,3 +123,18 @@ test('the mouse wheel cycles through what is carried', () => {
   assert.equal(a.current, 'rifle')
   assert.equal(a.select('smg'), false, 'not carried')
 })
+
+test('holster puts the gun away at once, silently, mid-reload', () => {
+  const a = new Arsenal()
+  a.select('rifle')
+  a.step(1, { trigger: false, aiming: false })
+  a.ammo.rifle.mag = 5
+  a.reload()
+  a.events.length = 0
+  a.holster()
+  assert.equal(a.current, 'unarmed')
+  assert.equal(a.weapon, null)
+  assert.equal(a.reloading, false)
+  assert.equal(a.events.length, 0)
+  assert.equal(a.ammo.rifle.mag, 5) // the half-empty magazine is still half empty
+})

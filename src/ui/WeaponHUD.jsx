@@ -6,12 +6,15 @@ import { WEAPONS, WHEEL } from '../combat/weapons.js'
 // The gunplay's HUD (src/combat/): the crosshair (opening with the gun's
 // spread, red over a person), the hit marker (red X on a kill), the ammunition
 // under the minimap, and the weapon wheel: hold Tab on foot, move the mouse
-// toward a slot (or point at it), let go of Tab to take that weapon. The world
+// toward a slot (or point at it), let go of Tab (or click) to take that
+// weapon; a quick tap of Tab keeps it open until a click or Tab again. The world
 // slows while the wheel is open. The crosshair and marker are moved every
 // frame through refs; the rest re-renders with the HUD's tick.
 
 const WHEEL_SLOW = 0.3
 const PICK_PX = 22 // how far the mouse moves before a slot is picked
+const TAP_MS = 220 // Tab let go sooner than this, without pointing, leaves the wheel open
+const HINT_S = 7 // how long after stepping off the hint to draw stays up
 const R_OUT = 190, R_IN = 92 // the wheel's ring, px
 
 /** Silhouettes, in a 100 × 40 box, facing right. */
@@ -44,40 +47,68 @@ export default function WeaponHUD({ touch }) {
   const marker = useRef()
   const [wheel, setWheel] = useState(null) // { hover } while open
   const wheelRef = useRef(null)
+  const wasFoot = useRef(false), footAt = useRef(0)
   const setWheelState = (w) => { wheelRef.current = w; setWheel(w) }
 
-  // hold Tab to open the wheel, let go to choose
+  // Tab opens the wheel: held, letting go takes the slot pointed at; tapped, it stays open until a slot is
+  // clicked or Tab comes again. With the mouse captured, moving it points at a slot; without, the cursor does.
+  const api = useRef({})
   useEffect(() => {
+    let openedAt = 0, moved = false
     const open = () => {
       if (game.phase !== 'riding' || !game.onFoot || wheelRef.current) return
       mouse.wheelOpen = true
       mouse.wx = mouse.wy = 0
+      mouse.left = false
       game.timeScale = WHEEL_SLOW
+      openedAt = performance.now()
+      moved = false
       const i = WHEEL.findIndex((s) => s.weapon === (game.arsenal?.current || 'unarmed'))
-      setWheelState({ hover: i >= 0 ? i : null })
+      setWheelState({ hover: i >= 0 ? i : null, sticky: false })
     }
-    const close = (choose) => {
+    const close = (choose, index) => {
       const w = wheelRef.current
       if (!w) return
       mouse.wheelOpen = false
+      mouse.left = false // the click that chose doesn't fire as the wheel goes
       game.timeScale = 1
-      const slot = w.hover != null ? WHEEL[w.hover] : null
+      const i = index ?? w.hover
+      const slot = i != null ? WHEEL[i] : null
       if (choose && slot?.weapon && game.arsenal?.owns(slot.weapon)) game.selectWeapon = slot.weapon
       setWheelState(null)
     }
+    api.current = { open, close, moved: () => { moved = true } }
     const down = (e) => {
       if (e.code !== 'Tab' || !game.onFoot || game.phase !== 'riding') return
       e.preventDefault()
-      if (!e.repeat) open()
+      if (e.repeat) return
+      const w = wheelRef.current
+      if (w?.sticky) close(true)
+      else open()
     }
-    const up = (e) => { if (e.code === 'Tab') close(true) }
+    const up = (e) => {
+      if (e.code !== 'Tab') return
+      const w = wheelRef.current
+      if (!w || w.sticky) return
+      // a quick tap without pointing anywhere leaves it open
+      if (performance.now() - openedAt < TAP_MS && !moved) setWheelState({ ...w, sticky: true })
+      else close(true)
+    }
+    // a click while it's open takes the slot (a captured mouse's clicks never reach the slots themselves)
+    const click = (e) => {
+      if (!wheelRef.current || e.button !== 0) return
+      e.preventDefault()
+      close(true)
+    }
     const blur = () => close(false)
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
+    window.addEventListener('mousedown', click, true)
     window.addEventListener('blur', blur)
     return () => {
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
+      window.removeEventListener('mousedown', click, true)
       window.removeEventListener('blur', blur)
       mouse.wheelOpen = false
       game.timeScale = 1
@@ -112,13 +143,19 @@ export default function WeaponHUD({ touch }) {
         m.style.setProperty('--grow', `${(h?.kill ? 1.25 : 1) + t * 1.5}`)
       }
       const w = wheelRef.current
-      if (w && mouse.locked) {
+      if (w && (game.phase !== 'riding' || !game.onFoot)) api.current.close(false)
+      else if (w && mouse.locked) {
         // keep the summed movement short, so turning back toward another slot is quick
         const l = Math.hypot(mouse.wx, mouse.wy)
         if (l > 90) { mouse.wx *= 90 / l; mouse.wy *= 90 / l }
         const hover = slotFrom(mouse.wx, mouse.wy)
-        if (hover != null && hover !== w.hover) setWheelState({ hover })
+        if (hover != null) api.current.moved()
+        if (hover != null && hover !== w.hover) setWheelState({ ...w, hover })
       }
+      // the hint, for a few seconds each time the courier steps off unarmed
+      const foot = game.phase === 'riding' && game.onFoot
+      if (foot && !wasFoot.current) footAt.current = performance.now()
+      wasFoot.current = foot
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
@@ -129,7 +166,10 @@ export default function WeaponHUD({ touch }) {
   const riding = game.phase === 'riding'
   const weapon = a?.weapon
   const ammo = weapon && a.ammo[weapon.id]
-  const hint = riding && game.onFoot && !touch && !game.combat?.active
+  const onFootFor = (performance.now() - footAt.current) / 1000
+  const locked = !!game.combat?.active
+  // without the mouse, say how to take it; with it and no gun out, for a while after stepping off, how to draw one
+  const hint = riding && game.onFoot && !touch && !wheel && (!locked || (!weapon && onFootFor < HINT_S))
 
   return <>
     <div ref={cross} className="crosshair"><i /><i /><i /><i /><b /></div>
@@ -139,7 +179,9 @@ export default function WeaponHUD({ touch }) {
       <div className="ammo-count"><b>{ammo.mag}</b><span>/ {ammo.reserve}</span></div>
       {a.reloading && <div className="ammo-reload"><i style={{ width: `${a.reloadProgress * 100}%` }} /></div>}
     </div>}
-    {hint && <div className="combat-hint">Click to aim with the mouse · <b>Tab</b> weapons</div>}
+    {hint && <div className="combat-hint">{locked
+      ? <>Hold <b>Tab</b> for the weapon wheel · scroll to draw a gun</>
+      : <>Click to take the mouse · hold <b>Tab</b> for the weapon wheel</>}</div>}
     {wheel && <div className="weapon-wheel">
       <svg viewBox={`${-R_OUT - 10} ${-R_OUT - 10} ${2 * R_OUT + 20} ${2 * R_OUT + 20}`} width={2 * R_OUT + 20} height={2 * R_OUT + 20}>
         <circle className="wheel-hub" r={R_IN - 8} />
@@ -153,7 +195,7 @@ export default function WeaponHUD({ touch }) {
           const mid = i * span, r = (R_IN + R_OUT) / 2
           const cx = Math.sin(mid) * r, cy = -Math.cos(mid) * r
           return <g key={slot.slot} className={`wheel-slot${owned ? '' : ' empty'}${wheel.hover === i ? ' hover' : ''}${current ? ' current' : ''}`}
-            onMouseEnter={() => setWheelState({ hover: i })}>
+            onMouseEnter={() => { api.current.moved?.(); setWheelState({ ...wheelRef.current, hover: i }) }}>
             <path className="slot-bg" d={d} />
             {owned && ICONS[slot.weapon] && <g transform={`translate(${cx - 32} ${cy - 13}) scale(0.64)`}><path className="slot-icon" d={ICONS[slot.weapon]} /></g>}
             {!owned && <text x={cx} y={cy + 4} textAnchor="middle">{slot.label}</text>}
@@ -176,6 +218,7 @@ export default function WeaponHUD({ touch }) {
           </div>}
         </div>
       })()}
+      <div className="wheel-help">{wheel.sticky ? <>Click to equip · <b>Tab</b> to close</> : <>Let go of <b>Tab</b> or click to equip</>}</div>
     </div>}
   </>
 }

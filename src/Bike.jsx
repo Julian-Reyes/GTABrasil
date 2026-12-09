@@ -146,6 +146,7 @@ export default function Bike() {
     }
     s.foot = false
     s.crash = null
+    combat.arsenal.holster() // the gun goes away on the bike; drawing it again is the player's choice
     if (s.fallen) {
       // lifting the bike back up off its side
       s.fallen = false

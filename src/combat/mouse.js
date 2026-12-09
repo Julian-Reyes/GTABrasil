@@ -10,6 +10,10 @@ import { game } from '../game.js'
 export const MOUSE = {
   sensitivity: 0.0022, // radians per pixel
   aimSensitivity: 0.0012, // aimed in close over the shoulder
+  /** Scroll (px) for one step through the weapons: a mouse notch is ~100, a trackpad sends many small deltas. */
+  scrollStep: 90,
+  /** A pause this long (s) in the scrolling ends a gesture; each gesture steps once at most. */
+  scrollPause: 0.12,
 }
 
 export const mouse = {
@@ -61,6 +65,7 @@ export function attachMouse(element) {
       }
       return
     }
+    if (e.defaultPrevented) return // taken by the weapon wheel (a click there picks a slot, it doesn't fire)
     if (e.button === 0) mouse.left = true
     if (e.button === 2) mouse.right = true
   }
@@ -80,9 +85,21 @@ export function attachMouse(element) {
       mouse.dy += e.movementY
     }
   }
+  // one weapon per gesture: a trackpad flick and its momentum are one stream of events with no pause in it, so
+  // after a step nothing more counts until the scrolling has stopped for a moment (a mouse's notches have gaps)
+  let scrolled = 0, lastEvent = 0, ready = true
   const onWheel = (e) => {
-    if (!mouse.locked) return
-    mouse.wheel += Math.sign(e.deltaY)
+    if (!mouse.locked || mouse.wheelOpen) return
+    const now = performance.now() / 1000
+    if (now - lastEvent > MOUSE.scrollPause) { scrolled = 0; ready = true }
+    lastEvent = now
+    if (!ready) return
+    scrolled += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY
+    if (Math.abs(scrolled) >= MOUSE.scrollStep) {
+      mouse.wheel += Math.sign(scrolled)
+      scrolled = 0
+      ready = false
+    }
   }
   const onLock = () => {
     mouse.locked = document.pointerLockElement === canvas
