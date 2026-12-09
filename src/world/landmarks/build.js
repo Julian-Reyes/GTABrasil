@@ -73,7 +73,8 @@ export const SHUTTERS = ['#2f6b4f', '#24507a', '#6b4a2f', '#8a3b2c', '#2b5d7a']
 /**
  * An old house: `{ x, z, y, w, d, ry, h, floors, paint, shutter, roof, faces, shop, balcony, seed }`. Local +z is its
  * front; `faces` lists the sides with windows (0 front, 1 right +x, 2 back, 3 left -x); `shop` opens its ground floor
- * front in arched doors (a bar or shop, lit inside at night), `balcony` gives the first floor's windows iron sacadas.
+ * front in arched doors (a bar or shop, lit inside at night), `balcony` gives the first floor's windows iron sacadas;
+ * `simple` leaves out the windows' frames, shutters and balconies (a house seen from afar).
  */
 export function sobrado(matte, glass, h) {
   const c = Math.cos(h.ry), s = Math.sin(h.ry)
@@ -143,6 +144,7 @@ export function sobrado(matte, glass, h) {
         const door = ground && f === 0 && k === Math.floor(n / 2) && !h.passage
         const on = !door && (seed * 3 + fl * 7 + k * 5 + f) % 5 < 2
         glass.box(x, z, door ? 1.4 : 1.05, 0.12, y, y + (door ? 2.7 : 2.0), ry, door ? '#4a3527' : GLASS, on ? WARM : null)
+        if (h.simple) continue // seen from afar: the glazing only, none of the frames, shutters or balconies
         matte.box(x, z, door ? 1.8 : 1.4, 0.16, y - 0.15, y, ry, STONE) // sill
         matte.box(x, z, door ? 1.8 : 1.4, 0.16, y + (door ? 2.7 : 2.0), y + (door ? 2.95 : 2.25), ry, STONE) // lintel
         if (!door && !(ground && h.shop)) for (const sd of [-1, 1]) { const [sx, sz] = place(a + sd * 0.82, off + 0.1); matte.box(sx, sz, 0.5, 0.08, y, y + 2.0, ry, h.shutter) }

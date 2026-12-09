@@ -438,7 +438,7 @@ export function gloriaY() {
 }
 // Santa Teresa: the ridge running from Corcovado's shoulder north-east down to Lapa, its old streets along the top
 // and the Selarón steps and the arches at its foot
-const SANTA_TERESA = [[1060, -1560, 330], [1500, -1740, 190], [1900, -1830, 120], [2200, -1840, 72], [2390, -1830, 34]]
+export const SANTA_TERESA = [[1060, -1560, 330], [1500, -1740, 190], [1900, -1830, 120], [2200, -1840, 72], [2390, -1830, 34]]
 function santaTeresa(x, z) {
   if (x < 900 || x > 2600 || z < -2150 || z > -1350) return 0
   let best = 0

@@ -9,7 +9,7 @@ import { PARKING } from './streetGrid.js'
 import { CROSSWALK } from './streets.js'
 
 /** Metres of street per pothole, on average. */
-export const SPACING = { street: 55, avenue: 150, favela: { avenue: 160, main: 60, steep: 50, ladeira: 38, lane: 34, edge: 90 } }
+export const SPACING = { street: 55, avenue: 150, favela: { avenue: 160, main: 60, steep: 50, ladeira: 38, lane: 34, edge: 90, bairro: 50 } }
 const R = [0.34, 0.7] // radius range, metres
 
 /**

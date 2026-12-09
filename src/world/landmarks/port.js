@@ -15,6 +15,8 @@ import { terrainAt } from '../terrainGrid.js'
 import { DECK_Y } from '../quays.js'
 import { POSE, FLAG } from '../../people/peoplePlan.js'
 
+/** The pools' coping (its top above the pier) and the water's level under it. */
+export const POOL = { coping: 0.55, water: 0.42, lip: 0.6 }
 export const MUSEUM = { x0: 3062, x1: 3152, z: -2525, half: 12, H: 9.5, roof: { x0: 3026, x1: 3226, half: 19, edge: 10.5, ridge: 15 } }
 export const MAR = {
   palacete: { x0: 2898, x1: 2926, z0: -2532, z1: -2488, H: 15 },
@@ -86,13 +88,13 @@ export function planPort() {
   // ---- the Museu do Amanhã ----
   const M = MUSEUM
   box(M.x0, M.x1, M.z - M.half, M.z + M.half, Y + M.H)
-  // its pools: either side of the body and under the bay's cantilever, a low stone rim round each
+  // its pools: either side of the body and under the bay's cantilever, a stone coping round each; walls to the rider
   const pools = [
-    { x0: 3046, x1: 3212, z0: M.z - M.half - 12, z1: M.z - M.half - 3 },
-    { x0: 3046, x1: 3212, z0: M.z + M.half + 3, z1: M.z + M.half + 12 },
+    { x0: 3046, x1: 3212, z0: M.z - M.half - 17, z1: M.z - M.half - 3 },
+    { x0: 3046, x1: 3212, z0: M.z + M.half + 3, z1: M.z + M.half + 17 },
     { x0: M.x1 + 4, x1: 3214, z0: M.z - M.half + 1, z1: M.z + M.half - 1 },
   ]
-  for (const p of pools) box(p.x0, p.x1, p.z0, p.z1, Y + 0.45, 'prop')
+  for (const p of pools) box(p.x0, p.x1, p.z0, p.z1, Y + POOL.coping + 0.3, 'wall')
   // the garden between the square and the museum: palms along the pier's edges
   for (let x = 3016; x <= 3044; x += 7) {
     for (const z of [M.z - 20, M.z + 20]) {
@@ -100,16 +102,16 @@ export function planPort() {
       solids.push({ x, z, sx: 0.6, sz: 0.6, ry: 0, top: Y + 8, kind: 'tree' })
     }
   }
-  for (let x = 3060; x <= 3200; x += 20) for (const z of [M.z - M.half - 15.5, M.z + M.half + 15.5]) lamps.push({ x, y: Y, z, ry: 0 })
+  for (let x = 3060; x <= 3200; x += 20) for (const z of [M.z - M.half - 19.5, M.z + M.half + 19.5]) lamps.push({ x, y: Y, z, ry: 0 })
   for (let x = 3050; x <= 3210; x += 16) {
-    for (const [z, ry] of [[M.z - M.half - 14, Math.PI], [M.z + M.half + 14, 0]]) {
+    for (const [z, ry] of [[M.z - M.half - 18.2, Math.PI], [M.z + M.half + 18.2, 0]]) {
       benches.push({ x, y: Y, z, ry })
       solids.push({ x, z, sx: 1.8, sz: 0.6, ry: 0, top: Y + 0.8, kind: 'prop' })
     }
   }
   for (let k = 0; k < 26; k++) {
     const side = rnd() < 0.5 ? -1 : 1
-    const x = 3010 + rnd() * 200, z = M.z + side * (M.half + 13 + rnd() * 5)
+    const x = 3010 + rnd() * 200, z = M.z + side * (x < 3044 ? M.half + 13 + rnd() * 5 : M.half + 19 + rnd() * 4)
     crowd.push({ x, y: Y, z, ry: rnd() * 6.28, pose: POSE.stand, setting: 'park', day: 0.55, night: 0.1, pace: 0.7 + rnd() * 0.6 })
   }
 

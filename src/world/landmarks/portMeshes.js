@@ -1,17 +1,86 @@
 // Draws the old port (port.js): Praça Mauá's granite and Mauá on his column, the Museu do Amanhã on the pier, the MAR
 // under its wave, the A Noite tower, the boulevard's warehouses and their mural, Pedra do Sal and its largo, the old
-// houses round them. Merged geometry by material (matte, glass, water), vertex colours, windows that light up at night
+// houses round them. Merged geometry by material (matte, glass), vertex colours, windows that light up at night
 // (`aLit`, times the shared NIGHT uniform); the benches, lamps, table and chairs are the city's own instanced props.
 import * as THREE from 'three'
 import { MAUA } from '../terrain.js'
 import { terrainAt } from '../terrainGrid.js'
 import { builder, nightMaterial, sobrado } from './build.js'
 import { skyEnvironment } from '../skyEnvironment.js'
+import { NIGHT } from '../env.js'
 import { makeInstanced } from '../instancing.js'
 import { propMaterial, tableGeo, chairGeo } from '../propParts.js'
 import { benchGeo, parkLampGeo } from '../parkMeshes.js'
 import { deckMaterial } from '../quayMeshes.js'
-import { MUSEUM, MAR, A_NOITE, STATUE, PEDRA_DO_SAL, roofAt } from './port.js'
+import { MUSEUM, MAR, A_NOITE, STATUE, PEDRA_DO_SAL, POOL, roofAt } from './port.js'
+
+// ---- the museum's pools: water that reads from the deck (its own shader: blue-green, deeper toward the middle, the
+// light rippling on the floor, a breeze over the surface reflecting the sky, aglow at night) ----
+const POOL_VERT = /* glsl */ `attribute vec4 aPool; varying vec4 vPool; varying vec3 vWP;`
+const POOL_FRAG = /* glsl */ `
+  uniform float uTime; uniform float uNight; varying vec4 vPool; varying vec3 vWP;
+  float ph12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+  float pvn(vec2 p) { vec2 i = floor(p), u = fract(p); u = u * u * (3.0 - 2.0 * u);
+    return mix(mix(ph12(i), ph12(i + vec2(1.0, 0.0)), u.x), mix(ph12(i + vec2(0.0, 1.0)), ph12(i + vec2(1.0, 1.0)), u.x), u.y); }
+  // the water's surface: a slow breeze over it, small ripples on longer swells
+  float poolH(vec2 p) {
+    float t = uTime;
+    return 0.6 * pvn(p * 0.9 + vec2(t * 0.35, t * 0.12)) + 0.3 * pvn(p * 2.3 - vec2(t * 0.5, -t * 0.4)) + 0.12 * pvn(p * 6.0 + vec2(t * 0.9, t * 0.7));
+  }
+`
+function poolMesh(pools, Y) {
+  const pos = [], attr = [], idx = []
+  for (const p of pools) {
+    const x0 = p.x0 + POOL.lip, x1 = p.x1 - POOL.lip, z0 = p.z0 + POOL.lip, z1 = p.z1 - POOL.lip
+    const w = x1 - x0, d = z1 - z0, nx = Math.max(1, Math.round(w / 4)), nz = Math.max(1, Math.round(d / 4)), base = pos.length / 3
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+      pos.push(x0 + (w * i) / nx, Y + POOL.water, z0 + (d * j) / nz)
+      attr.push((w * i) / nx, (d * j) / nz, w, d)
+    }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const a = base + j * (nx + 1) + i, b = a + 1, c = a + nx + 1, e = c + 1
+      idx.push(a, c, b, b, c, e)
+    }
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('aPool', new THREE.Float32BufferAttribute(attr, 4))
+  geo.setIndex(idx)
+  geo.computeVertexNormals()
+  const uniforms = { uTime: { value: 0 }, uNight: NIGHT }
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.16, metalness: 0.0, envMap: skyEnvironment(), envMapIntensity: 0.3 })
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + POOL_VERT)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPool = aPool; vWP = (modelMatrix * vec4(position, 1.0)).xyz;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + POOL_FRAG)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          // shallow and bright along the walls, deep blue-green toward the middle, the pool's floor of pale stone showing through
+          float edge = min(min(vPool.x, vPool.z - vPool.x), min(vPool.y, vPool.w - vPool.y));
+          float deep = smoothstep(0.2, 2.6, edge);
+          vec3 c = mix(vec3(0.22, 0.66, 0.72), vec3(0.02, 0.30, 0.42), deep);
+          // light caught by the ripples on the floor
+          float k = poolH(vWP.xz * 1.7 + 3.0);
+          c *= 0.9 + 0.35 * smoothstep(0.55, 0.85, k) * (1.0 - 0.6 * uNight);
+          diffuseColor.rgb = c;
+        }`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        {
+          float e = 0.08, h0 = poolH(vWP.xz), hx = poolH(vWP.xz + vec2(e, 0.0)), hz = poolH(vWP.xz + vec2(0.0, e));
+          vec3 nW = normalize(vec3(-(hx - h0) / e * 0.06, 1.0, -(hz - h0) / e * 0.06));
+          normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+        }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.18 * uNight;')
+  }
+  mat.customProgramCacheKey = () => 'museum-pool'
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.receiveShadow = true
+  mesh.onBeforeRender = () => { uniforms.uTime.value = performance.now() / 1000 }
+  return mesh
+}
 
 // ---- the mural: big portraits made of coloured facets, in the spirit of the boulevard's (not a copy of it) ----
 function muralTexture() {
@@ -94,7 +163,7 @@ function muralTexture() {
 const WHITE = '#f4f2ec', OFFWHITE = '#e6e3da', GLASS = '#2c3f4f', WARM = '#ffd9a0', COOL = '#cfe4ff'
 
 export function portMeshes(P) {
-  const matte = builder(), glass = builder(), water = builder()
+  const matte = builder(), glass = builder()
   const Y = P.Y
 
   // ---- Praça Mauá: the square's granite, a dark ring round the column ----
@@ -175,11 +244,15 @@ export function portMeshes(P) {
       }
     }
   }
-  // the pools round it, a low stone rim to each
+  // the pools round it: a pale granite coping, the inner walls wet and dark at the waterline, the water just under it
   for (const p of P.pools) {
-    water.add(new THREE.PlaneGeometry(p.x1 - p.x0 - 0.8, p.z1 - p.z0 - 0.8).rotateX(-Math.PI / 2).translate((p.x0 + p.x1) / 2, Y + 0.18, (p.z0 + p.z1) / 2), '#3a7f9a')
-    for (const [x, z, sx, sz] of [[(p.x0 + p.x1) / 2, p.z0 + 0.2, p.x1 - p.x0, 0.4], [(p.x0 + p.x1) / 2, p.z1 - 0.2, p.x1 - p.x0, 0.4], [p.x0 + 0.2, (p.z0 + p.z1) / 2, 0.4, p.z1 - p.z0], [p.x1 - 0.2, (p.z0 + p.z1) / 2, 0.4, p.z1 - p.z0]]) {
-      matte.box(x, z, sx, sz, Y, Y + 0.45, 0, '#bfb9ad')
+    const L = POOL.lip
+    for (const [x, z, sx, sz] of [[(p.x0 + p.x1) / 2, p.z0 + L / 2, p.x1 - p.x0, L], [(p.x0 + p.x1) / 2, p.z1 - L / 2, p.x1 - p.x0, L], [p.x0 + L / 2, (p.z0 + p.z1) / 2, L, p.z1 - p.z0 - 2 * L], [p.x1 - L / 2, (p.z0 + p.z1) / 2, L, p.z1 - p.z0 - 2 * L]]) {
+      matte.box(x, z, sx, sz, Y, Y + POOL.coping - 0.08, 0, '#a9a397')
+      matte.box(x, z, sx + 0.06, sz + 0.06, Y + POOL.coping - 0.08, Y + POOL.coping, 0, '#ddd8cc')
+    }
+    for (const [x, z, sx, sz] of [[(p.x0 + p.x1) / 2, p.z0 + L + 0.01, p.x1 - p.x0 - 2 * L, 0.02], [(p.x0 + p.x1) / 2, p.z1 - L - 0.01, p.x1 - p.x0 - 2 * L, 0.02], [p.x0 + L + 0.01, (p.z0 + p.z1) / 2, 0.02, p.z1 - p.z0 - 2 * L], [p.x1 - L - 0.01, (p.z0 + p.z1) / 2, 0.02, p.z1 - p.z0 - 2 * L]]) {
+      matte.box(x, z, sx, sz, Y + POOL.water - 0.06, Y + POOL.water + 0.05, 0, '#3d4a48')
     }
   }
   // the garden between the square and the museum
@@ -326,7 +399,7 @@ export function portMeshes(P) {
     plaza.mesh(deckMaterial(), { cast: false }),
     matte.mesh(nightMaterial()),
     glass.mesh(nightMaterial({ roughness: 0.18, metalness: 0.45, envMap: env, envMapIntensity: 0.9 }), { cast: false }),
-    water.mesh(nightMaterial({ roughness: 0.05, metalness: 0.7, envMap: env, envMapIntensity: 1.2 }), { cast: false }),
+    poolMesh(P.pools, Y),
     muralMesh,
   ]
   const props = propMaterial()

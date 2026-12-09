@@ -35,6 +35,8 @@ export const PLACES = [
     { name: 'Catedral', at: [2468, -1898], face: [2492, -1933] },
     { name: 'Escadaria Selarón', at: [2448, -1795], face: [2420, -1795] },
     { name: 'Bonde de Santa Teresa', ride: 2 },
+    { name: 'Largo dos Guimarães', at: [2008, -1806], face: [2060, -1795] },
+    { name: 'Santa Teresa · Largo do Curvelo', at: [2297, -1816], face: [2290, -1840] },
   ] },
   { group: 'Flamengo · Botafogo', items: [
     { name: 'Praia de Botafogo', at: [1387, -827], h: 0.85 },

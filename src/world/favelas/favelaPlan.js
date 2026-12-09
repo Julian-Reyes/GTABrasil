@@ -28,6 +28,7 @@ export const KINDS = {
   ladeira: { half: 2.2, grade: 0.22, surface: 2, rank: 1 }, // climbing streets
   lane: { half: 1.8, grade: 0.2, surface: 1, rank: 0 }, // terrace lanes along the contours
   edge: { half: 3.6, grade: 0.13, surface: 0, rank: 2 }, // the roads round the city's edge (edgeRoads.js)
+  bairro: { half: 3, grade: 0.13, surface: 2, rank: 2 }, // Santa Teresa's cobbled streets (landmarks/santaTeresa.js)
 }
 /** Turning pads at dead ends, and the squares at the top of each main road. */
 export const PAD = 5
