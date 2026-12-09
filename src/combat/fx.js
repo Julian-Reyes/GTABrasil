@@ -303,6 +303,7 @@ class Effects {
       this.group.add(f)
     }
     this.flashNext = 0
+    this.lightVel = new THREE.Vector3()
     // the flash of light (always there, so turning it on and off recompiles nothing)
     this.light = new THREE.PointLight('#ffb35a', 0, 9, 1.6)
     this.lightT = 0
@@ -331,9 +332,10 @@ class Effects {
 
   /**
    * A shot leaves the muzzle at `m` along the unit `d`; `scale` the flash's size (the rifle's is biggest).
-   * `eject` / `right`: the ejection port and the gun's right, for the casing.
+   * `eject` / `right`: the ejection port and the gun's right, for the casing. `vel` (optional): the shooter's
+   * velocity, which the flash, the smoke and the brass carry on with (a shot from a moving bike).
    */
-  muzzle(m, d, scale, eject, right) {
+  muzzle(m, d, scale, eject, right, vel = null) {
     if (!this.ready) return
     const f = this.flashes[this.flashNext]
     this.flashNext = (this.flashNext + 1) % FLASH_MAX
@@ -346,15 +348,18 @@ class Effects {
     f.userData.star.scale.setScalar(0.75 + rnd() * 0.3)
     f.userData.age = 0
     f.userData.life = 0.035 + rnd() * 0.02
+    f.userData.vel = (f.userData.vel || new THREE.Vector3()).set(vel ? vel.x : 0, vel ? vel.y : 0, vel ? vel.z : 0)
     this.light.position.copy(m).addScaledVector(d, 0.3)
+    this.lightVel.set(vel ? vel.x : 0, vel ? vel.y : 0, vel ? vel.z : 0)
     this.light.intensity = 9 * scale
     this.lightT = 0.05
     // a whiff of smoke out of the muzzle
-    for (let k = 0; k < 2; k++) this.dust.add(m.x, m.y, m.z, d.x * 1.2 + (rnd() - 0.5) * 0.3, d.y * 1.2 + 0.3, d.z * 1.2 + (rnd() - 0.5) * 0.3, 0.75, 0.74, 0.72, 0.06, 0.5, 0.18, 0.7 + rnd() * 0.5, -0.4, 2.2)
-    if (eject) this.casing(eject, right)
+    const vx = vel ? vel.x * 0.85 : 0, vy = vel ? vel.y * 0.85 : 0, vz = vel ? vel.z * 0.85 : 0
+    for (let k = 0; k < 2; k++) this.dust.add(m.x, m.y, m.z, vx + d.x * 1.2 + (rnd() - 0.5) * 0.3, vy + d.y * 1.2 + 0.3, vz + d.z * 1.2 + (rnd() - 0.5) * 0.3, 0.75, 0.74, 0.72, 0.06, 0.5, 0.18, 0.7 + rnd() * 0.5, -0.4, 2.2)
+    if (eject) this.casing(eject, right, vel)
   }
 
-  casing(at, right) {
+  casing(at, right, vel = null) {
     const c = this.casings[this.casingNext]
     this.casingNext = (this.casingNext + 1) % CASING_MAX
     c.live = true
@@ -365,6 +370,7 @@ class Effects {
     c.v.y += 1.8 + rnd() * 1.2
     c.v.x += (rnd() - 0.5) * 0.6
     c.v.z += (rnd() - 0.5) * 0.6
+    if (vel) c.v.add(vel)
     c.q.random()
     c.spin.set((rnd() - 0.5) * 40, (rnd() - 0.5) * 40, (rnd() - 0.5) * 40)
   }
@@ -465,10 +471,12 @@ class Effects {
 
     for (const f of this.flashes) {
       if (!f.visible) continue
+      if (f.userData.vel) f.position.addScaledVector(f.userData.vel, dt)
       f.userData.age += dt
       if (f.userData.age > f.userData.life) f.visible = false
     }
     this.lightT -= dt
+    if (this.lightT > 0) this.light.position.addScaledVector(this.lightVel, dt)
     this.light.intensity = this.lightT > 0 ? this.light.intensity * Math.max(0, 1 - dt * 30) : 0
 
     const scale = viewHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) * (camera.zoom || 1)

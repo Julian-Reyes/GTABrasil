@@ -338,17 +338,12 @@ export default function HUD({ quality, level, onQuality }) {
           if (e.code === 'KeyX' && cancelOrder(game.shift)) saveShiftResult()
           if (e.code === 'Enter' || e.code === 'Space') dismissResult(game.shift)
         }
-        if (e.code === 'Tab') {
-          e.preventDefault()
-          // on foot Tab is the weapon wheel (WeaponHUD.jsx); on the bike, the phone
-          if (!game.onFoot) {
-            const { group, up } = phoneNow.current
-            setPhoneChoice({ group, up: !up })
-          }
-        }
-        // R reloads with a gun in hand on foot; otherwise it puts you back at the start
+        // Tab: on foot the weapon wheel (WeaponHUD.jsx); on the bike a tap is the phone (on letting go, below)
+        // and holding it the weapon wheel
+        if (e.code === 'Tab') e.preventDefault()
+        // R reloads with a gun in hand; otherwise it puts you back at the start
         if (e.code === 'KeyR') {
-          if (game.onFoot && game.arsenal?.weapon) game.reloadRequest = true
+          if (game.armed && game.arsenal?.weapon) game.reloadRequest = true
           else game.respawn = true
         }
         if (e.code === 'KeyF') game.footToggle = true
@@ -381,8 +376,26 @@ export default function HUD({ quality, level, onQuality }) {
         else chooseBike('shift')
       }
     }
+    // on the bike, a Tab let go before the weapon wheel opened (WeaponHUD.jsx) raises or lowers the phone
+    let tabOnBike = false
+    const onTabDown = (e) => { if (e.code === 'Tab' && !e.repeat) tabOnBike = game.phase === 'riding' && !game.onFoot }
+    const onTabUp = (e) => {
+      if (e.code !== 'Tab') return
+      if (tabOnBike && !game.tabWheel && game.phase === 'riding' && !game.onFoot) {
+        const { group, up } = phoneNow.current
+        setPhoneChoice({ group, up: !up })
+      }
+      tabOnBike = false
+      game.tabWheel = false
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onTabDown)
+    window.addEventListener('keyup', onTabUp)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onTabDown)
+      window.removeEventListener('keyup', onTabUp)
+    }
   }, [])
 
   const begin = () => { setMapOpen(false); chooseBike('free'); setTick((t) => t + 1) }

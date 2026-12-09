@@ -102,7 +102,7 @@ export default function Bike() {
     return c
   }, [])
   const sim = useRef({ acc: 0, input: { throttle: 0, brake: 0, steer: 0 }, wasTitle: true, view: null, back: false,
-    foot: false, park: 0, crash: null, fallen: false, ride: null, gaze: { x: 0, y: 0, z: 0, w: 0 }, camPose: { x: 0, y: 0, z: 0, heading: 0 }, footInput: { forward: 0, turn: 0, run: false, held: 0 },
+    foot: false, park: 0, crash: null, fallen: false, ride: null, gaze: { x: 0, y: 0, z: 0, w: 0 }, camPose: { x: 0, y: 0, z: 0, heading: 0 }, shotVel: new THREE.Vector3(), footInput: { forward: 0, turn: 0, run: false, held: 0 },
     freeInput: { wx: 0, wz: 0, run: false, aim: false, face: 0 }, moveKeys: { forward: 0, strafe: 0 },
     // the parked bike as the traffic sees it, and as a solid to the courier
     footPlayer: { x: 0, z: 0, heading: 0, also: { x: 0, z: 0 } },
@@ -344,10 +344,13 @@ export default function Bike() {
 
     if (s.ride && game.rideSkip) s.ride.skip()
     game.rideSkip = false
-    // the gun: on foot only (holstered on the bike, tumbling, or riding up a mountain)
+    // the gun: on foot, or one-handed from the bike (not tumbling, or riding up a mountain)
     const walking = s.foot && !s.crash && !s.ride
-    const armed = combat.frame(dt, walking, camera)
+    const onBike = !s.foot && !s.crash && !s.ride
+    const armed = combat.frame(dt, walking ? 'foot' : onBike ? 'bike' : null, camera, rider.heading)
     courier.setGun(walking && armed ? combat.arsenal.current : null)
+    rider.model.setGun(onBike && armed ? combat.arsenal.current : null)
+    rider.model.gunPose = null
     if (s.foot) {
       readFoot(s.footInput, dt)
       if (combat.active) {
@@ -388,9 +391,10 @@ export default function Bike() {
         if (combat.active) walker.stepFree(STEP, s.freeInput)
         else walker.step(STEP, s.footInput)
         if (walker.y < LOST_Y) getOn(true)
-        else if (armed) combat.step(STEP, camera, walker, courier, Math.min(1, Math.hypot(walker.vx, walker.vz) / 1.5))
+        else if (armed) combat.step(STEP, Math.min(1, Math.hypot(walker.vx, walker.vz) / 1.5))
       } else {
         rider.step(STEP, s.input)
+        if (armed && onBike) combat.step(STEP, rider.speed)
       }
       if (game.mode === 'shift' && game.shift) {
         game.shift.night = NIGHT.value > 0 // night shift: better tips on the next boards
@@ -439,6 +443,8 @@ export default function Bike() {
     } else {
       game.board = null
       chase.gaze = null
+      // a gun out: the rider turns to the aim, the gun hand off the bars (posed from last frame's position)
+      if (armed) rider.model.gunPose = combat.pose(dt, rider.pose)
       rider.render(s.acc / STEP)
       pose = rider.pose
       eye = rider.eye
@@ -465,12 +471,21 @@ export default function Bike() {
       if (camera.fov !== c.fov) { camera.fov = c.fov; camera.updateProjectionMatrix() }
     } else if (combat.active && s.foot) {
       chase.orbit(dt, pose, combat.render, inRoom(pose.x, pose.z))
+    } else if (combat.active && onBike) {
+      chase.orbit(dt, pose, combat.render, false, rider.eye)
     } else if (s.crash && chase.view === 'first') {
       chase.view = 'near'
       chase.update(dt, pose, eye, back)
       chase.view = 'first'
     } else chase.update(dt, pose, eye, back)
 
+    // the shots the gun let go this frame, from where it is now
+    if (armed && combat.pending > 0) {
+      const v = s.shotVel
+      if (s.foot) v.set(walker.vx || 0, 0, walker.vz || 0)
+      else v.set(Math.sin(rider.heading) * rider.speed, rider.vy || 0, Math.cos(rider.heading) * rider.speed)
+      combat.flush(camera, pose, s.foot ? courier : rider.model, v)
+    } else combat.pending = 0
     // a shot shakes the view a little
     if (game.shake > 0.001) {
       const k = game.shake * 0.006

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { seg, Parts, bikeMaterials, box, roundedBox, profile, tube, bent, drum, lamp, ball, lathe, arcBand, spring, sprocket, loft } from './bikeGeometry.js'
 import { sportFrame, sportFrontEnd, sportWheel, backpack, SPORT } from './sportBike.js'
+import { makeGun } from '../combat/gunModels.js'
 
 // The delivery rider and their bike: a Rio motoboy on the kind of 150–160 cc
 // air-cooled single (no brand) that carries most of the city's deliveries.
@@ -581,6 +582,25 @@ export function joint(from, to, upper, lower, bend, out) {
 const SIDES = [1, -1]
 
 /**
+ * Shooting from the saddle (src/combat/): a one-handed gun out at arm's length, the other hand on the bars. The
+ * right hand holds it unless the aim swings well round to the left (`SWAP`: the yaws, left positive, past which
+ * each hand gives it to the other; straight behind, whichever has it keeps it). The upper body turns toward the
+ * aim by `twist` of its yaw (at most `maxTwist`), the head by `head` (at most `maxHead`). `reach`: the grip's
+ * distance from the shoulder; `kick`: back (m) and up (rad) at a shot. `low`: the gun's turn as it comes up off
+ * the grip (pointing forward and down).
+ */
+const SADDLE_GUN = {
+  toLeft: [0.45, 2.75], toRight: [-2.75, 0.1],
+  twist: 0.32, maxTwist: 0.85, head: 0.75, maxHead: 1.3,
+  reach: 0.5, drop: 0.035, kick: [0.035, 0.3], low: [0.7, 0],
+  elbow: [0.7, -0.7, -0.1],
+  chest: [0, 1.35, -0.12],
+}
+const smoothstep = (t) => t * t * (3 - 2 * t)
+const gq = new THREE.Quaternion(), gq2 = new THREE.Quaternion(), ge = new THREE.Euler(0, 0, 0, 'YXZ')
+const gm = new THREE.Matrix4(), gm2 = new THREE.Matrix4(), gv = new Vector3(), gv2 = new Vector3(), GONE = new Vector3(1, 1, 1)
+
+/**
  * How the rider sits on each bike. `seat`/`tilt`: where the body's pivot
  * (BODY_PIVOT, the base of the spine as riderBody() builds it) goes and how
  * far the whole upper body tips forward from the CG's upright posture; the
@@ -676,12 +696,115 @@ export class BikeModel {
     this.helmet = helmet()
     this.torso.visible = this.helmet.visible = this.limbs.mesh.visible = rider
     this.helmet.position.set(0, 1.71, -0.01).applyMatrix4(this.torso.matrix)
+    this.helmet.rotation.order = 'YXZ'
     this.helmet.rotation.x = pose.helmetTilt
+    this.torsoBase = this.torso.matrix.clone()
+    this.twist = 0
+    // the gun in hand on the bike (built when first drawn); `gunPose` is set before each update() by Bike.jsx
+    this.guns = {}
+    this.gun = null
+    this.gunId = null
+    this.gunPose = null
+    this.gunSide = -1 // the hand holding it: -1 right, 1 left
+    this.gunT = 0 // how far it's up this update (0 on the grip .. 1 aimed)
+    this.holder = new THREE.Group()
+    this.holder.matrixAutoUpdate = false
+    this.holder.visible = false
+    this.object.add(this.holder)
+    this.aimLocal = new Vector3()
+    this.aimDir = new Vector3()
+    this.gunWrist = new Vector3()
+    this.gunPalm = new Vector3()
+    this.gunRight = new Vector3()
+    this.inverse = new THREE.Matrix4()
     // first person: where the eyes are, or (tucked over the tank) a little back and up, behind the screen
     if (pose.eye) this.eye.position.copy(pose.eye)
     else this.eye.position.set(0, 1.69, 0.04).applyMatrix4(this.torso.matrix)
     this.eye.rotation.set(pose.eyeTilt, Math.PI, 0, 'YXZ')
     this.object.add(this.torso, this.helmet, this.limbs.mesh, this.eye)
+  }
+
+  /** The gun in hand: 'pistol' | 'smg', or null (holstered). */
+  setGun(id) {
+    if (id === this.gunId) return
+    if (this.gun) this.gun.mesh.visible = false
+    this.gunId = id
+    this.gun = null
+    if (!id) return
+    if (!this.guns[id]) {
+      this.guns[id] = makeGun(id)
+      this.holder.add(this.guns[id].mesh)
+    }
+    this.gun = this.guns[id]
+    this.gun.mesh.visible = true
+  }
+
+  /** A point on the gun (its frame, metres) in the world: the muzzle, the ejection port. */
+  gunPoint(name, out) {
+    if (!this.gun || !this.holder.visible) return null
+    this.object.updateWorldMatrix(true, true)
+    return out.copy(this.gun.points[name]).applyMatrix4(this.holder.matrixWorld)
+  }
+
+  /** The gun's own right (out of the ejection port) and forward (down the barrel) in the world. */
+  gunAxes(right, forward) {
+    this.holder.matrixWorld.decompose(gv, gq, gv2)
+    right.set(-1, 0, 0).applyQuaternion(gq)
+    forward.set(0, 0, 1).applyQuaternion(gq)
+  }
+
+  /**
+   * Where the gun goes this update, and which hand has it: the aim (`gunPose.target`, a point in the world) taken
+   * into the bike's frame, the body turned toward it, the gun out from the shoulder along it. Sets `gunT`.
+   */
+  aimGun() {
+    const G = this.gunPose, C = SADDLE_GUN
+    const t = this.gun && G ? smoothstep(Math.max(0, Math.min(1, G.aim))) : 0
+    this.gunT = t
+    let yaw = 0
+    if (t > 0) {
+      this.object.updateWorldMatrix(true, false)
+      this.aimLocal.copy(G.target).applyMatrix4(this.inverse.copy(this.object.matrixWorld).invert())
+      this.aimDir.set(this.aimLocal.x - C.chest[0], this.aimLocal.y - C.chest[1], this.aimLocal.z - C.chest[2]).normalize()
+      yaw = Math.atan2(this.aimDir.x, this.aimDir.z)
+      if (this.gunSide < 0 && yaw > C.toLeft[0] && yaw < C.toLeft[1]) this.gunSide = 1
+      else if (this.gunSide > 0 && yaw > C.toRight[0] && yaw < C.toRight[1]) this.gunSide = -1
+    } else this.gunSide = -1
+    // the upper body and the head turned toward it
+    const twist = Math.max(-C.maxTwist, Math.min(C.maxTwist, yaw * C.twist)) * t
+    if (Math.abs(twist - this.twist) > 1e-4) {
+      this.twist = twist
+      const seat = this.pose.seat
+      gm.makeTranslation(seat.x, seat.y, seat.z).multiply(gm2.makeRotationY(twist))
+      gm.multiply(gm2.makeTranslation(-seat.x, -seat.y, -seat.z)).multiply(this.torsoBase)
+      this.torso.matrix.copy(gm)
+      this.torso.matrixWorldNeedsUpdate = true
+      this.helmet.position.set(0, 1.71, -0.01).applyMatrix4(this.torso.matrix)
+    }
+    this.helmet.rotation.y = Math.max(-C.maxHead, Math.min(C.maxHead, yaw * C.head)) * t
+    this.holder.visible = t > 0.2
+    if (t <= 0) return
+    // out from the gun hand's shoulder, along the line to the aim
+    const side = this.gunSide
+    this.shoulder.set(side * 0.178, 1.395, -0.08).applyMatrix4(this.torso.matrix)
+    const d = this.aimDir.subVectors(this.aimLocal, this.shoulder).normalize()
+    const kick = G.kick || 0
+    ge.set(-Math.asin(Math.max(-1, Math.min(1, d.y))) - C.kick[1] * kick, Math.atan2(d.x, d.z), 0, 'YXZ')
+    gq.setFromEuler(ge)
+    // coming up off the grip: pointing forward and down until it's aimed
+    ge.set(C.low[0], C.low[1], 0, 'YXZ')
+    gq2.setFromEuler(ge)
+    gq2.slerp(gq, t)
+    const pts = this.gun.points
+    gv.copy(this.shoulder).addScaledVector(d, C.reach - C.kick[0] * kick)
+    gv.y -= C.drop
+    // the grip there (while it comes up, between the bar's grip and there: see update())
+    gv2.copy(pts.grip).applyQuaternion(gq2)
+    this.gunPalm.copy(gv)
+    this.holder.matrix.compose(gv.sub(gv2), gq2, GONE)
+    this.holder.matrixWorldNeedsUpdate = true
+    this.gunWrist.set(0, -0.012, -0.06).add(pts.grip).applyQuaternion(gq2).add(this.holder.position.setFromMatrixPosition(this.holder.matrix))
+    this.gunRight.set(-1, 0, 0).applyQuaternion(gq2)
   }
 
   /** In first person the camera sits inside the helmet, so hide it. */
@@ -721,6 +844,7 @@ export class BikeModel {
     this.rearWheel.rotation.x = wheel
     if (!this.hasRider || this.riderOff) return
 
+    this.aimGun()
     const L = this.limbs
     L.begin()
     for (const side of SIDES) {
@@ -758,6 +882,13 @@ export class BikeModel {
       this.elbowBend.set(side * P.elbowBend[0], P.elbowBend[1], P.elbowBend[2])
       this.reachDir.subVectors(this.grip, this.shoulder).normalize()
       this.wrist.copy(this.grip).addScaledVector(this.reachDir, -0.085)
+      const gunHand = side === this.gunSide && this.gunT > 0
+      if (gunHand) {
+        // the gun hand: off the grip and out toward the aim
+        const t = this.gunT, E = SADDLE_GUN.elbow
+        this.wrist.lerp(this.gunWrist, t)
+        this.elbowBend.lerp(gv.set(side * E[0], E[1], E[2]), t)
+      }
       joint(this.shoulder, this.wrist, UPPER_ARM, FOREARM, this.elbowBend, this.elbow)
       // the sleeve, its top rounded into the shoulder
       L.pathStart().pathBones(this.shoulder, this.elbow, this.wrist, 0.06, 6)
@@ -768,6 +899,14 @@ export class BikeModel {
       L.segment(this.band0, this.band1, 0.106, 0.108, 0.103, 0.104, REFLECTIVE)
       this.band0.lerpVectors(this.elbow, this.wrist, 0.86)
       L.segment(this.band0, this.wrist, 0.084, 0.08, 0.088, 0.084, JACKET_DARK)
+      if (gunHand) {
+        // the glove closed round the gun's grip (or on its way there)
+        this.palm.copy(this.grip).lerp(this.gunPalm, this.gunT)
+        L.pathStart().pathLine(this.wrist, this.palm, 3, true)
+        L.sleeve(HAND, GLOVES, this.gunRight)
+        L.ball(this.palm, 0.045, GLOVES, 1, 1.1, 1.25)
+        continue
+      }
       // the glove: the back of the hand over the grip, the fingers wrapped round it
       this.barPoint(side * P.barOut[0], P.barOut[1], P.barOut[2], steer, this.barOut)
       this.barAxis.subVectors(this.barOut, this.grip).normalize()

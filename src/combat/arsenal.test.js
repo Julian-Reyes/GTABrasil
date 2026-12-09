@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Arsenal, RELOAD_STAGES } from './arsenal.js'
+import { Arsenal, RELOAD_STAGES, usable } from './arsenal.js'
 import { WEAPONS, WHEEL, CYCLE } from './weapons.js'
 
 const STEP = 1 / 60
@@ -137,4 +137,14 @@ test('holster puts the gun away at once, silently, mid-reload', () => {
   assert.equal(a.reloading, false)
   assert.equal(a.events.length, 0)
   assert.equal(a.ammo.rifle.mag, 5) // the half-empty magazine is still half empty
+})
+
+test('on the bike the wheel steps through the one-handed guns only', () => {
+  const a = new Arsenal()
+  assert.equal(usable('rifle', true), false)
+  assert.equal(usable('smg', true), true)
+  a.cycle(1, true); assert.equal(a.current, 'pistol')
+  a.cycle(1, true); assert.equal(a.current, 'smg')
+  a.cycle(1, true); assert.equal(a.current, 'unarmed')
+  a.cycle(-1, true); assert.equal(a.current, 'smg')
 })

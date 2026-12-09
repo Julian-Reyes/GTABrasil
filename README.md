@@ -21,7 +21,9 @@ npm run build   # dist/index.html, a single self-contained file
 
 **Riding:** W / ↑ throttle, S / ↓ / Space brake (hold it when stopped to back up), A/D or ←/→ steer, V camera, F off and on the bike, R respawn, M mute, Esc menu.
 
-**On foot:** click the game to take the mouse. The mouse looks around, WASD moves (Shift runs), right mouse aims, left mouse fires, R reloads, the mouse wheel changes weapon, and Tab opens the weapon wheel (the world slows while it's open): hold it, point at a gun and let go, or tap it and click one. You always step off the bike unarmed. There are three guns for now: a pistol, a submachine gun and an assault rifle. Esc lets the mouse go and pauses.
+**On foot:** click the game to take the mouse. The mouse looks around, WASD moves (Shift runs), right mouse aims, left mouse fires, R reloads, the mouse wheel changes weapon, and Tab opens the weapon wheel (the world slows while it's open): hold it, point at a gun and let go, or tap it and click one. You always step off the bike unarmed.
+
+**Shooting from the bike:** the pistol and the SMG work one-handed on the bike. With the mouse captured, scroll or hold Tab to draw one (a quick tap of Tab is still the phone). The mouse then looks around the bike, right mouse aims, left mouse fires, R reloads, and the keys keep riding. There are three guns for now: a pistol, a submachine gun and an assault rifle. Esc lets the mouse go and pauses.
 
 To try it on a phone during development, run `npm run dev -- --host 0.0.0.0` and open the network URL on the same Wi-Fi.
 

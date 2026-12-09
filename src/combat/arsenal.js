@@ -13,6 +13,11 @@ export const RELOAD_STAGES = { magOut: 0.15, magIn: 0.68, rack: 0.86 }
 /** After a shot from the hip, the gun stays up this long (s), as if aimed. */
 export const HIP_HOLD = 0.7
 
+/** Whether a weapon (or 'unarmed') can be held on the bike (`onBike`), or at all. */
+export function usable(id, onBike) {
+  return id === 'unarmed' || !!(WEAPONS[id] && (!onBike || WEAPONS[id].oneHanded))
+}
+
 export class Arsenal {
   constructor(owned = ['pistol', 'smg', 'rifle']) {
     /** id → { mag, reserve } for every gun carried. */
@@ -64,9 +69,12 @@ export class Arsenal {
     this.raised = 0
   }
 
-  /** The next (dir 1) or previous (-1) weapon carried, in the mouse wheel's order. */
-  cycle(dir) {
-    const list = CYCLE.filter((id) => this.owns(id))
+  /**
+   * The next (dir 1) or previous (-1) weapon carried, in the mouse wheel's order; `oneHanded` only those that can
+   * be fired from the bike.
+   */
+  cycle(dir, oneHanded = false) {
+    const list = CYCLE.filter((id) => this.owns(id) && (!oneHanded || usable(id, true)))
     const i = list.indexOf(this.current)
     return this.select(list[(i + dir + list.length) % list.length])
   }

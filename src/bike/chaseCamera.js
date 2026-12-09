@@ -56,6 +56,14 @@ const ORBIT = {
   indoor: { distance: 1.8 },
   minArm: 0.35,
 }
+/** The same round the rider with a gun out on the bike: further back (the bike's length), lower (seated). */
+const ORBIT_BIKE = {
+  free: { distance: 4.4, height: 1.42, side: 0.25, fov: 62 },
+  aim: { distance: 2.3, height: 1.4, side: 0.55, fov: 50 },
+  indoor: { distance: 1.8 },
+  minArm: 0.6,
+}
+const eyeAt = new THREE.Vector3()
 
 export class ChaseCamera {
   constructor(camera) {
@@ -83,16 +91,18 @@ export class ChaseCamera {
   /**
    * On foot, steered with the mouse: `look` = { yaw (the camera's heading, as the rider's), pitch (up positive),
    * aim (0..1, eased: in over the shoulder), first (through the courier's eyes) }. The arm and the shoulder offset
-   * are shortened by walls as the chase arm is.
+   * are shortened by walls as the chase arm is. `eye` (the bike's rider): orbit the bike's rig, and in first
+   * person look from that eye.
    */
-  orbit(dt, pose, look, indoor = false) {
+  orbit(dt, pose, look, indoor = false, eye = null) {
     const camera = this.camera
     camera.up.set(0, 1, 0)
     const k = look.aim
-    const A = ORBIT.free, B = ORBIT.aim
+    const R = eye ? ORBIT_BIKE : ORBIT
+    const A = R.free, B = R.aim
     const mix = (a, b) => a + (b - a) * k
     let distance = mix(A.distance, B.distance)
-    if (indoor) distance = Math.min(distance, ORBIT.indoor.distance)
+    if (indoor) distance = Math.min(distance, R.indoor.distance)
     const fov = look.first ? FIRST_PERSON_FIELD_OF_VIEW - 20 * k : mix(A.fov, B.fov)
     if (Math.abs(camera.fov - fov) > 0.05 || camera.near !== NEAR_PLANE) {
       camera.fov = fov
@@ -107,6 +117,13 @@ export class ChaseCamera {
     this.y += (pose.y - this.y) * dampFactor(14, dt)
     const cp = Math.cos(look.pitch)
     const fx = Math.sin(look.yaw) * cp, fy = Math.sin(look.pitch), fz = Math.cos(look.yaw) * cp
+    if (look.first && eye) {
+      eye.updateWorldMatrix(true, false)
+      eyeAt.setFromMatrixPosition(eye.matrixWorld)
+      camera.position.copy(eyeAt)
+      camera.lookAt(eyeAt.x + fx, eyeAt.y + fy, eyeAt.z + fz)
+      return
+    }
     if (look.first) {
       camera.position.set(pose.x + Math.sin(look.yaw) * 0.1, this.y + 1.62, pose.z + Math.cos(look.yaw) * 0.1)
       camera.lookAt(camera.position.x + fx, camera.position.y + fy, camera.position.z + fz)
@@ -121,7 +138,7 @@ export class ChaseCamera {
     const px = hx + rx * s, pz = hz + rz * s
     // and back along the look, pulled in at once by a wall, easing out again
     const clear = rayDistance(px, hy, pz, -fx, -fy, -fz, distance + WALL_MARGIN)
-    const allowed = Math.max(ORBIT.minArm, Math.min(distance, clear - WALL_MARGIN))
+    const allowed = Math.max(R.minArm, Math.min(distance, clear - WALL_MARGIN))
     this.orbitArm = allowed < this.orbitArm ? allowed : this.orbitArm + (allowed - this.orbitArm) * dampFactor(4, dt)
     const arm = Math.min(this.orbitArm, distance)
     const cx = px - fx * arm, cz = pz - fz * arm
