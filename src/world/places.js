@@ -41,6 +41,8 @@ export const PLACES = [
   { group: 'Flamengo · Botafogo', items: [
     { name: 'Praia de Botafogo', at: [1387, -827], h: 0.85 },
     { name: 'Aterro do Flamengo', at: [1985, -1150], h: 2.45 },
+    { name: 'Aterro · footbridge', at: [1874.9, -1028.2], h: 2.38 }, // the foot of a ramp up over the road
+    { name: 'Aterro · crossing by the MAM', at: [2604, -1522], h: 0.45 },
     { name: 'Marina da Glória', at: [2441, -1392], h: 1.28 },
     { name: 'Monumento aos Pracinhas', at: [2528, -1483], h: 0.74 },
     { name: 'MAM', at: [2668, -1541], h: 0.33 },

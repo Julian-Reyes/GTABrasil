@@ -70,7 +70,7 @@ export class Traffic {
     this.near = [] // scratch: the vehicles a probe checks
   }
 
-  /** Advance everything one fixed step. `player` is the rider: { x, z, heading }, on foot with `also`, the parked bike { x, z }. */
+  /** Advance everything one fixed step. `player` is the rider: { x, z, heading, y (optional) }, on foot with `also`, the parked bike { x, z }. */
   step(dt, player) {
     this.time += dt
     this.horns.length = 0
@@ -226,7 +226,8 @@ export class Traffic {
       }
     }
     const pdx0 = player.x - v.x, pdz0 = player.z - v.z
-    const playerNear = pdx0 * pdx0 + pdz0 * pdz0 < (range + 2) ** 2
+    // not the player up on a footbridge over the road
+    const playerNear = pdx0 * pdx0 + pdz0 * pdz0 < (range + 2) ** 2 && !(player.y > v.y + 3)
     // the player's parked bike, while they're off it on foot: waited for too
     const also = player.also
     const alsoNear = !!also && (also.x - v.x) ** 2 + (also.z - v.z) ** 2 < (range + 2) ** 2

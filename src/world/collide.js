@@ -10,6 +10,9 @@
 // trunks...), registered by City.jsx while it builds the scenery. They reach
 // down into the ground, so each is a column from below the terrain up to its
 // roof. A roof can be ridden on; a wall pushes the rider's circle back out.
+// Two variations (the Aterro's footbridges): a ramp, whose roof rises `rise`
+// metres along its local x to `top` at its +x end, and a slab, with a
+// `bottom` the rider passes under when there is head room.
 import { inland, HALF, FORT, fortDist, onQuayDeck, squareAt, squareY } from './terrain.js'
 import { DECK_Y } from './quays.js'
 import { TERRAIN_SEG, terrainGrid, terrainAt } from './terrainGrid.js'
@@ -108,10 +111,12 @@ export function allSolids() {
 /**
  * Register a box obstacle: centre (x, z), width w along its local x, depth d
  * along its local z, turned by ry about the vertical (three.js rotation.y),
- * with its roof at `top`. `kind` is only used to colour the minimap.
+ * with its roof at `top`. `kind` is only used to colour the minimap. `shape`
+ * (optional): { rise } makes it a ramp (its roof `rise` lower at its -x end),
+ * { bottom } a slab with open space under it.
  */
-export function addSolid(x, z, w, d, ry, top, kind = 'wall') {
-  const b = makeSolid(x, z, w, d, ry, top, kind)
+export function addSolid(x, z, w, d, ry, top, kind = 'wall', shape = null) {
+  const b = makeSolid(x, z, w, d, ry, top, kind, shape)
   solids.push(b)
   const r = Math.hypot(b.hx, b.hz)
   for (let i = Math.floor((x - r) / BUCKET); i <= Math.floor((x + r) / BUCKET); i++) {
@@ -125,9 +130,13 @@ export function addSolid(x, z, w, d, ry, top, kind = 'wall') {
 }
 
 /** A solid box like addSolid()'s, not registered (for the room's furniture and walls). */
-export function makeSolid(x, z, w, d, ry, top, kind = 'wall') {
-  return { x, z, hx: w / 2, hz: d / 2, c: Math.cos(ry), s: Math.sin(ry), top, kind, seen: 0 }
+export function makeSolid(x, z, w, d, ry, top, kind = 'wall', shape = null) {
+  return { x, z, hx: w / 2, hz: d / 2, c: Math.cos(ry), s: Math.sin(ry), top, kind, seen: 0, rise: shape?.rise || 0, bottom: shape?.bottom ?? -Infinity }
 }
+/** A solid's roof at its local x (a ramp's slopes along it). */
+const roofAt = (b, lx) => (!b.rise ? b.top : b.top - (b.rise * (b.hx - Math.max(-b.hx, Math.min(b.hx, lx)))) / (2 * b.hx))
+/** Head room the rider needs to pass under a slab, metres over the ground it's on. */
+const HEAD = 2.1
 
 /** The registered solid centred at (x, z) with roof `top`, or null. */
 export function findSolid(x, z, top) {
@@ -218,13 +227,13 @@ const inside = (b, x, z) => {
   return Math.abs(dx * b.c - dz * b.s) <= b.hx && Math.abs(dx * b.s + dz * b.c) <= b.hz
 }
 
-/** Highest solid thing at (x, z): the terrain or a roof. For camera rays. */
-export function solidTopAt(x, z) {
+/** Highest solid thing at (x, z): the terrain or a roof (not a slab whose underside is above `y`). For camera rays. */
+export function solidTopAt(x, z, y = Infinity) {
   let h = groundHere(x, z)
   const n = near(x, z, 0, true)
   for (let i = 0; i < n; i++) {
     const b = found[i]
-    if (b.top > h && inside(b, x, z)) h = b.top
+    if (b.top > h && !(b.bottom >= y) && inside(b, x, z)) h = Math.max(h, roofAt(b, (x - b.x) * b.c - (z - b.z) * b.s))
   }
   return h
 }
@@ -238,14 +247,24 @@ export function surfaceAt(x, z, reachY, out) {
   let h = groundHere(x, z, out)
   out.roof = false
   const n = near(x, z, 0)
+  let ramp = null
   for (let i = 0; i < n; i++) {
     const b = found[i]
-    if (b.top > h && b.top <= reachY && inside(b, x, z)) {
-      h = b.top
+    if (b.top <= h || !inside(b, x, z)) continue
+    const top = roofAt(b, (x - b.x) * b.c - (z - b.z) * b.s)
+    if (top > h && top <= reachY) {
+      h = top
       out.roof = true
+      ramp = b.rise ? b : null
     }
   }
-  if (out.roof) {
+  if (ramp) {
+    // up its slope: the local x axis is (c, -s) in the world
+    const g = ramp.rise / (2 * ramp.hx), k = 1 / Math.sqrt(1 + g * g)
+    out.nx = -g * ramp.c * k
+    out.ny = k
+    out.nz = g * ramp.s * k
+  } else if (out.roof) {
     out.nx = 0
     out.ny = 1
     out.nz = 0
@@ -297,12 +316,13 @@ function pushOut(y) {
   const n = near(P.x, P.z, R)
   for (let i = 0; i < n; i++) {
     const b = found[i]
-    if (b.top <= y + STEP_UP) continue
+    if (b.top <= y + STEP_UP || b.bottom > y + HEAD) continue
     const dx = P.x - b.x, dz = P.z - b.z
     let lx = dx * b.c - dz * b.s
     let lz = dx * b.s + dz * b.c
     const qx = Math.max(-b.hx, Math.min(b.hx, lx))
     const qz = Math.max(-b.hz, Math.min(b.hz, lz))
+    if (b.rise && roofAt(b, qx) <= y + STEP_UP) continue // up a ramp from its foot
     const ex = lx - qx, ez = lz - qz
     const d2 = ex * ex + ez * ez
     if (d2 >= R * R) continue
@@ -327,9 +347,10 @@ function overlapsWall(y) {
   const n = near(P.x, P.z, R)
   for (let i = 0; i < n; i++) {
     const b = found[i]
-    if (b.top <= y + STEP_UP) continue
+    if (b.top <= y + STEP_UP || b.bottom > y + HEAD) continue
     const dx = P.x - b.x, dz = P.z - b.z
     const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c
+    if (b.rise && roofAt(b, lx) <= y + STEP_UP) continue
     const ex = lx - Math.max(-b.hx, Math.min(b.hx, lx))
     const ez = lz - Math.max(-b.hz, Math.min(b.hz, lz))
     if (ex * ex + ez * ez < R * R) return true
@@ -423,7 +444,7 @@ export function rayDistance(ox, oy, oz, dx, dy, dz, maxDistance) {
   const step = 0.25
   for (let t = step; t < maxDistance; t += step) {
     const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t
-    if (solidTopAt(x, z) > y) return t - step
+    if (solidTopAt(x, z, y) > y) return t - step
     if (room !== null && y > room.ceiling && inside(room, x, z)) return t - step
     if (halls.length > 0) { const h = hallAt(x, z); if (h !== null && y > h.ceiling && y < h.roof) return t - step }
   }

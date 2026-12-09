@@ -366,7 +366,7 @@ function buildCity() {
   for (const s of fort().solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, s.kind === 'wall' ? 'building' : s.kind === 'tree' ? 'tree' : 'prop')
   // the halls you walk into: their walls, steps and furniture as solids, their floors and ceilings as halls
   for (const h of [colombo(), gabinete()]) addHall(h.hall)
-  for (const s of [...port().solids, ...historic().solids, ...colombo().solids, ...gabinete().solids, ...lapa().solids, ...cinelandia().solids, ...flamengo().solids, ...airport().solids]) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, s.kind === 'wall' ? 'building' : s.kind === 'tree' ? 'tree' : 'prop')
+  for (const s of [...port().solids, ...historic().solids, ...colombo().solids, ...gabinete().solids, ...lapa().solids, ...cinelandia().solids, ...flamengo().solids, ...airport().solids]) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, s.kind === 'wall' ? 'building' : s.kind === 'tree' ? 'tree' : s.kind === 'bridge' ? 'bridge' : 'prop', s)
   // the shops you can walk into (interiors/): their pickups are collected at the counter
   const interiors = planInteriors(details.storefronts, plan.buildings, (x, z) => groundAt(x, z))
   if (import.meta.env.DEV) console.info(`Interiors: ${interiors.length} shops to walk into`)
@@ -389,7 +389,7 @@ function buildCity() {
   setTraffic(traffic)
   if (import.meta.env.DEV) window.__traffic = traffic
   // the avenue's traffic lights stream and run with the streets'
-  for (const k of ['lightPoles', 'arms', 'heads', 'signs']) if (props[k]) props[k].push(...coast.signals[k])
+  for (const k of ['lightPoles', 'arms', 'heads', 'signs']) if (props[k]) props[k].push(...coast.signals[k], ...flamengo().signals[k]) // and the Aterro's crossings'
   return { meshes: [...buildingMeshes(plan, details), ...quayMeshes(), ...coastMeshes(coast), ...favelaMeshes(favelas), potholeMesh(potholes)], props, beach: coastStreamed(coast), coast, favelas, interiors }
 }
 

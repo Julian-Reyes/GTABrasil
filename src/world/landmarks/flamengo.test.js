@@ -59,3 +59,41 @@ test('the boats float: the cove\'s yachts in open water, the marina\'s off the q
   for (const b of cove) assert.ok(heightAt(b.x, b.z) < -2.5)
   for (const b of marina) assert.ok(bayDist(b.x, b.z) < -QUAY.wall, `${b.x.toFixed(0)},${b.z.toFixed(0)}`)
 })
+
+test('a footbridge is ridden up its ramp, across the deck and down the other, with the road clear under it', async () => {
+  const { addSolid, resetSolids, slideRider, surfaceAt } = await import('../collide.js')
+  const { BRIDGE } = await import('./flamengo.js')
+  const P = flamengo()
+  resetSolids()
+  for (const s of P.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, s.kind, s)
+  const br = P.bridges[0], em = (br.e0 + br.e1) / 2, ru = BRIDGE.w / 2
+  const at = (u, s) => ({ x: br.x + br.tx * u - br.tz * s, z: br.z + br.tz * u + br.tx * s })
+  // the road under the deck: head room for a bus
+  const mid = at(0, br.half * 0.5)
+  assert.ok(br.y - 0.6 - terrainAt(mid.x, mid.z) > 5.2, 'clear over the road')
+  // the ramps meet the lawn at their feet, and the ground there is paved for them
+  br.feet.forEach((gy, k) => {
+    const f = at(-ru - BRIDGE.ramp - 2, (k ? 1 : -1) * em)
+    assert.ok(Math.abs(gy - terrainAt(f.x, f.z)) < 0.4, 'the foot is at the ground')
+    assert.equal(aterroSurface(f.x, f.z), 'path')
+  })
+  // ride: up the city side's ramp, onto its landing, across, onto the far landing
+  const g = {}, out = { x: 0, z: 0 }
+  let p = at(-ru - BRIDGE.ramp - 3, -em), y = terrainAt(p.x, p.z)
+  const go = (tu, ts, steps) => {
+    for (let i = 0; i < steps; i++) {
+      const goal = at(tu, ts), dx = goal.x - p.x, dz = goal.z - p.z, d = Math.hypot(dx, dz)
+      if (d < 0.3) break
+      slideRider(p.x, y, p.z, (dx / d) * 0.15, (dz / d) * 0.15, out)
+      p = { x: p.x + out.x, z: p.z + out.z }
+      y = surfaceAt(p.x, p.z, y + 0.5, g)
+    }
+  }
+  go(0, -em, 600)
+  assert.ok(Math.abs(y - br.y) < 0.1, `up on the landing (${(br.y - y).toFixed(2)} m short)`)
+  go(0, em, 600)
+  const end = at(0, em)
+  assert.ok(Math.hypot(p.x - end.x, p.z - end.z) < 0.5, 'across the deck to the far landing')
+  assert.ok(Math.abs(y - br.y) < 0.1, 'still up on it')
+  resetSolids()
+})

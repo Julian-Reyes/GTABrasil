@@ -3,7 +3,10 @@
 // through the junctions joining them; plus the seafront avenue's lanes, joined
 // to the cross streets where they come down to it. Built from the street plan
 // (streets.js) and the seafront plan (coast.js), so the lanes are exactly the
-// ones the ground shader paints. Tested in Node.
+// ones the ground shader paints; and the Aterro do Flamengo's road (terrain.js
+// ATERRO, painted by flamengoMeshes.js), three lanes each way between narrow
+// ends that join the grid's junctions, stopping at its signalled crossings.
+// Tested in Node.
 //
 // An edge is a polyline the vehicle's centre follows: { key, pts (x, z
 // pairs), cum (distance at each point), length, limit (m/s), stop (the signal
@@ -15,14 +18,15 @@
 // Lanes are numbered from the right-hand kerb: lane 0 is the rightmost. Facing
 // +z the right is -x (heading 0 faces +z; forward is (sin h, cos h), right is
 // (-cos h, sin h)). Brazil drives on the right.
-import { CITY, cityCols, cityRows } from '../world/terrain.js'
+import { CITY, cityCols, cityRows, aterroLine, aterroReach } from '../world/terrain.js'
+import { CROSSINGS, CROSSING, crossingOffset } from '../world/landmarks/flamengo.js'
 import { PARKING } from '../world/streetGrid.js'
 import { CROSSWALK } from '../world/streets.js'
 import { junctionOffset } from '../world/streetSigns.js'
 import { N, LANE, GUTTER, SPANS, coastPoint, coastAxes, openingOffset } from '../world/coast.js'
 
 /** Speed limits, m/s: side streets, main streets and avenues, the seafront avenue. */
-export const SPEED = { street: 8.5, main: 12, seafront: 14 }
+export const SPEED = { street: 8.5, main: 12, seafront: 14, aterro: 16 }
 /** Most sideways acceleration a vehicle takes in a turn, m/s², which sets its speed through the junction. */
 const LATERAL = 3.2
 /** Through a junction with no lights everyone goes carefully. */
@@ -192,6 +196,56 @@ export function buildTrafficNet(streets, coast = null) {
       })
     }
   }
+  // ---- the Aterro's road: t along its line from Botafogo, s across (positive on the bay's side, the right going +t) --
+  // Two carriageways of three lanes either side of the median where the road is wide (the shader's switch at a half
+  // width of 9 m), one lane each way at its narrow ends, each end joining a grid junction as an extra arm.
+  const AT = aterroLine(), ATL = AT.length
+  const hwAt = (t) => aterroReach(Math.max(0, Math.min(ATL, t))).half
+  let tw0 = 0, tw1 = ATL
+  while (hwAt(tw0) < 9.4) tw0 += 1
+  while (hwAt(tw1) < 9.4) tw1 -= 1
+  const NARROW = 14 // metres the narrow lane stops short of the wide ones, to change across
+  /** The lane's offset across the road at t: lane 0 by the outer kerb. */
+  const aterroLat = (t, d, i, wide) => {
+    const hw = hwAt(t)
+    if (!wide) return d * hw * 0.5
+    return d * (2.4 + (2.5 - i) * ((hw - 2.8) / 3))
+  }
+  function aterroEdge(key, d, i, wide, t0, t1, props) {
+    const pts = [], steps = Math.max(1, Math.ceil(Math.abs(t1 - t0) / 4))
+    for (let k = 0; k <= steps; k++) {
+      const t = t0 + ((t1 - t0) * k) / steps, p = AT.pts[Math.max(0, Math.min(AT.pts.length - 1, Math.round(t / 2)))]
+      const dt = t - p.t, s = aterroLat(t, d, i, wide)
+      pts.push(p.x + p.tx * dt - p.tz * s, p.z + p.tz * dt + p.tx * s)
+    }
+    const hw = hwAt((t0 + t1) / 2)
+    return makeEdge(key, pts, { kind: 'aterro', limit: SPEED.aterro, lane: i, lanes: wide ? 3 : 1, laneW: wide ? (hw - 2.8) / 3 : hw, ...props })
+  }
+  // the stop lines, in each direction's order: before each crossing as it is met
+  const crossings = [...CROSSINGS].filter((c) => c > tw0 + 20 && c < tw1 - 20).sort((a, b) => a - b)
+  // in pieces of about 100 m (the traffic starts on lanes whose middle is a few hundred metres off), the last before
+  // each crossing stopping at it
+  const stretches = { 1: [], [-1]: [] }
+  const piece = (list, t0, t1, stop) => {
+    const n = Math.max(1, Math.round(Math.abs(t1 - t0) / 100))
+    for (let k = 0; k < n; k++) list.push({ t0: t0 + ((t1 - t0) * k) / n, t1: t0 + ((t1 - t0) * (k + 1)) / n, stop: k === n - 1 ? stop : null })
+  }
+  {
+    const up = [tw0, ...crossings.map((c) => c - CROSSING.stop), tw1]
+    for (let k = 0; k + 1 < up.length; k++) piece(stretches[1], up[k], up[k + 1], k + 1 < up.length - 1 ? crossings[k] : null)
+    const down = [tw1, ...crossings.slice().reverse().map((c) => c + CROSSING.stop), tw0]
+    for (let k = 0; k + 1 < down.length; k++) piece(stretches[-1], down[k], down[k + 1], k + 1 < down.length - 1 ? crossings[crossings.length - 1 - k] : null)
+  }
+  // the junction each end meets: the nearest one with streets, within a few metres of the end of the line
+  const aterroEnds = [0, ATL].map((t, end) => {
+    const p = AT.pts[end ? AT.pts.length - 1 : 0]
+    const c = Math.round((p.x - CITY.x0) / cell), r = Math.round((p.z - CITY.z0) / cell)
+    if (Math.hypot(jx(c) - p.x, jz(r) - p.z) > 18 || armCount(c, r) === 0) return null
+    return { end, c, r }
+  })
+  const joins = new Map() // junction "c,r" → the Aterro's end there
+  for (const e of aterroEnds) if (e) joins.set(`${e.c},${e.r}`, e)
+
   // westbound: before each cross street (where a right turn leaves), then the stop line past it
   const T = (sp, j) => sp.openings[j].t + sp.openings[j].half + 1
   const S = (sp, j) => sp.openings[j].t - sp.openings[j].half + 1.2
@@ -319,6 +373,26 @@ export function buildTrafficNet(streets, coast = null) {
       e.avenue = { si, j, dir: 1 }
       return e
     }
+    if (kind === 'xn') {
+      // the Aterro's narrow ends, one lane each way: end 0 at Botafogo, 1 by the airport; in (onto the Aterro) or out
+      const d = +p[1], end = +p[2]
+      if (!aterroEnds[end]) return null
+      const into = (end === 0) === (d > 0)
+      const tEnd = end === 0 ? 0 : ATL, tWide = end === 0 ? tw0 - NARROW : tw1 + NARROW
+      const e = into ? aterroEdge(key, d, 0, false, tEnd, tWide) : aterroEdge(key, d, 0, false, tWide, tEnd)
+      e.aterro = { d, end, into }
+      return e
+    }
+    if (kind === 'xw') {
+      // a stretch of the wide road, direction d, lane i: from the last crossing (or the narrow end) to the next stop line
+      const d = +p[1], k = +p[2], i = +p[3]
+      const st = stretches[d]?.[k]
+      if (!st || i > 2) return null
+      const e = aterroEdge(key, d, i, true, st.t0, st.t1)
+      if (st.stop != null) e.stop = { group: 0, offset: crossingOffset(st.stop) }
+      e.aterro = { d, k }
+      return e
+    }
     return null
   }
 
@@ -364,11 +438,43 @@ export function buildTrafficNet(streets, coast = null) {
     }
     let out = options(true)
     if (!out.length) out = options(false)
+    // where the Aterro ends here: onto it, from the lane its side of the road (straight on from any)
+    const join = joins.get(`${c},${r}`)
+    if (join) {
+      const to = edge(`xn:${join.end === 0 ? 1 : -1}:${join.end}`)
+      if (to) {
+        const kind = turnKind(fx, fz, to.pts[2] - to.pts[0], to.pts[3] - to.pts[1])
+        if (!out.length || kind === 'straight' || (kind === 'right' ? i === 0 : i === nIn - 1)) out.push(turn(e, to, sig))
+      }
+    }
     if (!out.length && hasArm(c, r, a) && allowed(c, r, a)) {
       // a dead end: turn round
       const nOut = streetOf(c, r, a).lanes
       const to = edge(`g:${c}:${r}:${a}:${nOut - 1}`)
       if (to) out.push(turn(e, to, sig))
+    }
+    return out
+  }
+
+  /** Whether heading (dx, dz) from heading (fx, fz) is straight on, a right turn or a left one (right of (fx, fz) is (-fz, fx)). */
+  function turnKind(fx, fz, dx, dz) {
+    const l = Math.hypot(dx, dz) || 1, f = (dx * fx + dz * fz) / l, rt = (dx * -fz + dz * fx) / l
+    return f > 0.7 ? 'straight' : rt > 0 ? 'right' : 'left'
+  }
+  /** Off the Aterro's end into the junction it meets: every street out of it the traffic may take. */
+  function aterroExits(e) {
+    const { c, r } = aterroEnds[e.aterro.end]
+    const n = e.pts.length
+    const fx = e.pts[n - 2] - e.pts[n - 4], fz = e.pts[n - 1] - e.pts[n - 3], fl = Math.hypot(fx, fz) || 1
+    const out = []
+    for (let k = 0; k < 4; k++) {
+      if (!hasArm(c, r, k) || !allowed(c, r, k)) continue
+      const nOut = streetOf(c, r, k).lanes, kind = turnKind(fx / fl, fz / fl, ARM[k][0], ARM[k][1])
+      const lanes = kind === 'right' ? [0] : kind === 'left' ? [nOut - 1] : [...Array(nOut).keys()]
+      for (const j of lanes) {
+        const to = edge(`g:${c}:${r}:${k}:${j}`)
+        if (to) out.push(turn(e, to, signalled(c, r)))
+      }
     }
     return out
   }
@@ -436,6 +542,21 @@ export function buildTrafficNet(streets, coast = null) {
       const to = edge(`aw:${si}:${j - 1}:${e.lane}:S`)
       return to ? [to] : []
     }
+    if (kind === 'xn') {
+      if (!e.aterro.into) return aterroExits(e)
+      // onto the wide road: into any of its three lanes
+      const out = []
+      for (let i = 0; i < 3; i++) { const to = edge(`xw:${e.aterro.d}:0:${i}`); if (to) out.push(turn(e, to, true)) }
+      return out
+    }
+    if (kind === 'xw') {
+      const { d, k } = e.aterro
+      const on = edge(`xw:${d}:${k + 1}:${e.lane}`)
+      if (on) return [on]
+      // the end of the wide road: the three lanes into the one
+      const end = d > 0 ? 1 : 0, to = edge(`xn:${d}:${end}`)
+      return to ? [turn(e, to, true)] : []
+    }
     if (kind === 'ae') {
       const { si, j } = e.avenue
       if (e.exitC != null) {
@@ -477,13 +598,17 @@ export function buildTrafficNet(streets, coast = null) {
       }
     }
   }
+  for (const d of [1, -1]) {
+    for (let end = 0; end < 2; end++) { const e = edge(`xn:${d}:${end}`); if (e) lanes.push(e) }
+    for (let k = 0; k < stretches[d].length; k++) for (let i = 0; i < 3; i++) { const e = edge(`xw:${d}:${k}:${i}`); if (e) lanes.push(e) }
+  }
   const BUCKET = 100
   const buckets = new Map()
   for (const e of lanes) {
     const m = pointAt(e, e.length / 2, {})
     e.mid = { x: m.x, z: m.z }
     // busier roads get more of the traffic
-    e.share = e.length * (e.kind === 'avenue' ? 4 : e.limit > SPEED.street ? 2 : 1)
+    e.share = e.length * (e.kind === 'avenue' || e.kind === 'aterro' ? 4 : e.limit > SPEED.street ? 2 : 1)
     const k = `${Math.floor(m.x / BUCKET)},${Math.floor(m.z / BUCKET)}`
     if (!buckets.has(k)) buckets.set(k, [])
     buckets.get(k).push(e)

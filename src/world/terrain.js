@@ -163,14 +163,14 @@ export function runwayDist(x, z) {
 /**
  * The landfill park along the bay from Botafogo's beach round the seawall at the foot of Morro da Viúva, up Flamengo
  * to the Glória marina, past the Monumento aos Pracinhas and the MAM, and on as the airport's road past Santos
- * Dumont's terminal. `pts` is the centre line of its road (Av. Infante Dom Henrique; Catmull-Rom through them), `half`
+ * Dumont's terminal, turning in at its end to meet the street there (row 20's east end). `pts` is the centre line of its road (Av. Infante Dom Henrique; Catmull-Rom through them), `half`
  * its asphalt's half width at full size (two carriageways of three lanes either side of a narrow median), narrowing to
  * a street's at the ends; `park` how far either side of the line the park reaches, so the blocks give way to it.
  */
 export const ATERRO = {
   pts: [[1450, -556], [1418, -596], [1386, -640], [1360, -700], [1366, -760], [1400, -826], [1500, -884], [1640, -848], [1720, -820],
     [1800, -822], [1850, -866], [1856, -960], [1928, -1059], [2058, -1164], [2198, -1267], [2338, -1361], [2450, -1412], [2560, -1478],
-    [2660, -1516], [2750, -1505], [2930, -1589], [3110, -1673], [3180, -1716], [3150, -1790]],
+    [2660, -1516], [2750, -1505], [2930, -1589], [3110, -1673], [3180, -1716], [3174, -1752], [3152, -1769], [3127, -1770]],
   half: 12.5, endHalf: 6.5, park: 73, endPark: 20, step: 2,
 }
 let aterroCache = null
