@@ -11,6 +11,7 @@
 import { aterroLine, aterroAt, aterroReach, bayDist, bayShore, SHORE, QUAY, runwayDist, heightAt, mulberry32, GLORIA_TOP, gloriaY } from '../terrain.js'
 import { terrainAt } from '../terrainGrid.js'
 import { POSE, FLAG } from '../../people/peoplePlan.js'
+import { signalPost } from '../streetSigns.js'
 
 // ---- the layout, in the Aterro's frame ----
 /** Burle Marx's paths: each wanders along beside the road, `side` of it, `base` metres off its edge. */
@@ -21,6 +22,22 @@ export const PATHS = [
 ]
 /** Footbridges over the road (t), each with a straight path across the park from the city to the beach. */
 export const BRIDGES = [1010, 1290, 1560]
+/**
+ * A footbridge, in its own straight frame at its t (u along the road, s across): the deck `w` wide over the road from
+ * kerb to kerb and `margin` beyond, `clear` metres over the road, a square landing at each end and from each landing a
+ * ramp `ramp` metres long down beside the road toward -t (about 1 in 6.5: steep, but the bike rides up it), all railed.
+ */
+export const BRIDGE = { w: 3.2, margin: 3, clear: 6.2, ramp: 40, rail: 1.1 }
+/** Signalled zebra crossings over the road (t): the traffic stops for them at the stop line `stop` metres short. */
+export const CROSSINGS = [340, 700, 1850]
+export const CROSSING = { half: 2, stop: 4 }
+/** Where a crossing's lights are in their cycle (0..1); the traffic reads it too. */
+export const crossingOffset = (t) => Math.abs((Math.sin(t * 7.233) * 24634.6345) % 1)
+/** Where a bridge's ramp runs, for the ground: its band across (the landing's) and how far back along it reaches. */
+export function bridgeBand(half) {
+  const e0 = half + BRIDGE.margin
+  return { e0, e1: e0 + BRIDGE.w, back: BRIDGE.w / 2 + BRIDGE.ramp + 8 }
+}
 /** Football pitches on the landward lawns: t0..t1 along, s0..s1 across. */
 export const PITCHES = [
   { t0: 1080, t1: 1124, s0: -40, s1: -16 },
@@ -72,7 +89,7 @@ export function aterroSurface(x, z, cityGap = Infinity) {
   if (f.t < 0 || f.t > L) return null
   const { park, half } = aterroReach(f.t)
   const as = Math.abs(f.s)
-  if (as < half) return as < 2 && half > 9 ? 'median' : 'road'
+  if (as < half) return as < 2 && half > 9 && !CROSSINGS.some((c) => Math.abs(f.t - c) < CROSSING.half + 0.5) ? 'median' : 'road'
   if (as < half + 0.4) return 'kerb'
   if (as > park + 6) return null
   // by the airport, its own ground on the runway's side
@@ -85,7 +102,13 @@ export function aterroSurface(x, z, cityGap = Infinity) {
   if (heightAt(x, z) > 4.2) return null // Morro da Viúva's slope
   for (const q of PLAZAS) if (f.t > q.t0 && f.t < q.t1 && f.s > q.s0 && f.s < q.s1) return 'plaza'
   for (const q of PITCHES) if (f.t > q.t0 && f.t < q.t1 && f.s > q.s0 && f.s < q.s1) return 'pitch'
-  for (const t0 of BRIDGES) if (Math.abs(f.t - t0) < 1.6) return 'path'
+  for (const t0 of BRIDGES) {
+    if (Math.abs(f.t - t0) < 1.6) return 'path'
+    // under the ramp and on from its foot
+    const b = bridgeBand(half)
+    if (f.t > t0 - b.back && f.t < t0 && as > b.e0 - 0.6 && as < b.e1 + 0.6) return 'path'
+  }
+  for (const t0 of CROSSINGS) if (Math.abs(f.t - t0) < 1.6) return 'path'
   for (const p of PATHS) {
     if (p.side > 0 && n < P.b1 + 6) continue
     if (Math.abs(f.s - pathS(p, f.t, half)) < p.w / 2) return 'path'
@@ -106,6 +129,7 @@ export function planFlamengo() {
   const rnd = mulberry32(1965)
   const A = aterroLine(), L = A.length
   const solids = [], towers = [], trees = [], benches = [], lamps = [], crowd = [], goals = [], bridges = []
+  const signals = { lightPoles: [], arms: [], heads: [], signs: [], solids }
   const free = (x, z, pad = 1.5) => {
     for (const [dx, dz] of [[0, 0], [pad, 0], [-pad, 0], [0, pad], [0, -pad]]) if (aterroSurface(x + dx, z + dz) !== 'lawn') return false
     return true
@@ -198,15 +222,57 @@ export function planFlamengo() {
     }
   }
 
-  // footbridges over the road: a deck between two ramps running down beside it
+  // footbridges over the road: the deck from landing to landing, a ramp down from each beside the road; ridden and
+  // walked on (the deck a slab the traffic passes under, the ramps sloping roofs), railed all round but where they join
   for (const t of BRIDGES) {
-    const { half } = aterroReach(t)
-    const a = aterroToWorld(t, -(half + 5)), b = aterroToWorld(t, half + 5)
-    const y = Math.max(g(a.x, a.z), g(b.x, b.z)) + 6.2
-    bridges.push({ t, half, y, a, b })
-    for (const s of [-(half + 3.5), 0, half + 3.5]) {
-      const p = aterroToWorld(t, s)
-      solids.push({ x: p.x, z: p.z, sx: 1.0, sz: 1.0, ry: Math.atan2(-p.tz, p.tx), top: y, kind: 'wall' })
+    const { half } = aterroReach(t), O = aterroToWorld(t, 0), tx = O.tx, tz = O.tz, ry = Math.atan2(-tz, tx)
+    const at = (u, s) => ({ x: O.x + tx * u - tz * s, z: O.z + tz * u + tx * s })
+    const W = BRIDGE.w, R = BRIDGE.ramp, { e0, e1 } = bridgeBand(half), em = (e0 + e1) / 2
+    let road = -Infinity
+    for (let s = -e1; s <= e1; s += 2) road = Math.max(road, g(at(0, s).x, at(0, s).z))
+    const y = road + BRIDGE.clear
+    // a box in the bridge's frame: u0..u1 along, s0..s1 across, its roof `top` (at u1, for a ramp rising `rise` to it)
+    const put = (u0, u1, s0, s1, top, shape = {}) => {
+      const c = at((u0 + u1) / 2, (s0 + s1) / 2)
+      solids.push({ x: c.x, z: c.z, sx: u1 - u0, sz: s1 - s0, ry, top, kind: 'bridge', ...shape })
+    }
+    const rail = 0.15, ru = W / 2
+    put(-ru, ru, -e0, e0, y, { bottom: y - 0.6 }) // the deck
+    for (const u of [-ru, ru - rail]) put(u, u + rail, -e0, e0, y + BRIDGE.rail, { bottom: y }) // its rails
+    put(-0.5, 0.5, -0.6, 0.6, y - 0.6) // the pier on the median
+    const feet = []
+    for (const side of [-1, 1]) {
+      const lo = side < 0 ? -e1 : e0, hi = side < 0 ? -e0 : e1, out = side < 0 ? lo : hi - rail
+      const foot = at(-ru - R, side * em), gy = g(foot.x, foot.z)
+      feet.push(gy)
+      put(-ru, ru, lo, hi, y) // the landing
+      put(-ru, ru, out, out + rail, y + BRIDGE.rail) // its rail on the far side
+      put(ru - rail, ru, lo, hi, y + BRIDGE.rail) // and along its end
+      put(-ru - R, -ru, lo, hi, y, { rise: y - gy }) // the ramp
+      for (const s of [lo, hi - rail]) put(-ru - R, -ru, s, s + rail, y + BRIDGE.rail, { rise: y - gy })
+    }
+    bridges.push({ t, half, y, x: O.x, z: O.z, tx, tz, e0, e1, feet })
+    // someone leaning on the rail looking at the traffic now and then
+    if (rnd() < 0.7) { const p = at(ru - 0.5, (rnd() - 0.5) * 2 * half); stand(p.x, y, p.z, Math.atan2(tx, tz), 'promenade', 0.5, 0.15) }
+  }
+
+  // the crossings' lights: for each carriageway a pole at the kerb before the zebra, its arm over the lanes, and a post
+  // on the median; the traffic stops at the line in front of them (trafficNet.js), on the same cycle
+  for (const c of CROSSINGS) {
+    const { half } = aterroReach(c), lw = (half - 2.8) / 3, off = crossingOffset(c)
+    for (const d of [1, -1]) {
+      const t = c - d * (CROSSING.half + 0.9), O = aterroToWorld(t, 0)
+      const face = Math.atan2(-d * O.tx, -d * O.tz) // toward the drivers coming
+      const pole = aterroToWorld(t, d * (half + 0.9)), py = g(pole.x, pole.z)
+      // the arm reaches in from the kerb (-s for the bay side's lanes) to over the middle lane
+      signalPost(signals, pole.x, py, pole.z, face, half + 0.9 - (2.4 + 1.5 * lw), d * O.tz, -d * O.tx, 0, off)
+      const m = aterroToWorld(t, d * 1.1)
+      signalPost(signals, m.x, g(m.x, m.z), m.z, face, 0, d * O.tz, -d * O.tx, 0, off, 3.4)
+    }
+    // a few people waiting to cross
+    for (let k = 0; k < 3; k++) {
+      const side = rnd() < 0.5 ? -1 : 1, p = aterroToWorld(c + (rnd() - 0.5) * 3, side * (half + 1.2 + rnd() * 1.5))
+      if (rnd() < 0.6) stand(p.x, g(p.x, p.z), p.z, Math.atan2(side * p.tz, -side * p.tx), 'promenade', 0.5, 0.15)
     }
   }
 
@@ -327,5 +393,5 @@ export function planFlamengo() {
     return { x: G.x, z: G.z, y, ry, steps, walls, rails, W }
   })()
 
-  return { solids, towers, trees, benches, lamps, crowd, goals, bridges, mam, pracinhas, pontoons, boats, gloria }
+  return { solids, towers, trees, benches, lamps, crowd, goals, bridges, signals, mam, pracinhas, pontoons, boats, gloria }
 }

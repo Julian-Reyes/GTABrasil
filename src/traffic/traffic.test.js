@@ -6,6 +6,8 @@ import { planCoast, coastPoint, N } from '../world/coast.js'
 import { signalState, SIGNAL } from '../world/streetSigns.js'
 import { cityCols, cityRows } from '../world/terrain.js'
 import { buildTrafficNet, pointAt, ARM } from './trafficNet.js'
+import { aterroAt } from '../world/terrain.js'
+import { aterroSurface, CROSSINGS, CROSSING } from '../world/landmarks/flamengo.js'
 import { Traffic } from './traffic.js'
 
 const city = planCity()
@@ -208,4 +210,57 @@ test('a motorbike rides past a car stopped in its lane', () => {
     if (bike.route[0] !== lane || bike.s > car.s + 3) passed = true
   }
   assert.ok(passed, 'got past')
+})
+
+test('the Aterro: three lanes each way on the road, on the right, stopping at every crossing', () => {
+  const at = net.lanes.filter((e) => e.kind === 'aterro')
+  assert.ok(at.length >= 20, `${at.length} lanes`)
+  const f = {}
+  for (const e of at) {
+    for (let s = 2; s <= e.length - 2; s += 10) {
+      pointAt(e, s, P)
+      assert.equal(aterroSurface(P.x, P.z), 'road', `${e.key} on the road at ${s.toFixed(0)}`)
+      // going +t (from Botafogo) on the bay's side (s > 0), the other way on the city's
+      aterroAt(P.x, P.z, 40, f)
+      assert.ok(Math.sign(f.s) === e.aterro.d, `${e.key} keeps right`)
+    }
+  }
+  for (const d of [1, -1]) {
+    const wide = at.filter((e) => e.key.startsWith(`xw:${d}:`))
+    assert.equal(new Set(wide.map((e) => e.lane)).size, 3)
+    // every crossing stops every lane, just short of its zebra
+    for (const c of CROSSINGS) {
+      const stops = wide.filter((e) => e.stop && (pointAt(e, e.length, P), aterroAt(P.x, P.z, 40, f), Math.abs(f.t - (c - d * CROSSING.stop)) < 0.6))
+      assert.equal(stops.length, 3, `crossing ${c}, way ${d}`)
+    }
+  }
+})
+
+test('the Aterro joins the grid at both ends, in and out', () => {
+  for (const key of ['xn:1:0', 'xn:-1:1']) {
+    const e = net.edge(key)
+    assert.ok(e, key)
+    // reached from a grid street
+    assert.ok(net.lanes.some((g) => g.key.startsWith('g:') && net.next(g).some((t) => t.next[0] === e)), `${key} is reached from the streets`)
+  }
+  for (const key of ['xn:-1:0', 'xn:1:1']) {
+    const e = net.edge(key)
+    assert.ok(net.next(e).length > 0 && net.next(e).every((t) => t.next[0].key.startsWith('g:')), `${key} leaves into the streets`)
+  }
+  // all the way along: from the Botafogo end to the airport's
+  let e = net.edge('xn:1:0'), n = 0
+  while (e && !e.key.startsWith('g:') && n++ < 40) e = net.next(e)[0].kind === 'turn' ? net.next(e)[0].next[0] : net.next(e)[0]
+  assert.ok(e && e.key.startsWith('g:'), 'drove the length of it into the streets')
+})
+
+test('traffic drives the Aterro, and doesn\'t wait for the player up on a footbridge', () => {
+  const lane = net.lanes.find((e) => e.key.startsWith('xw:1:') && e.lane === 1 && !e.stop && e.length > 90)
+  const traffic = new Traffic(net, { seed: 2, counts: { cars: 0, bikes: 0 } })
+  const car = traffic.make(lane, 2, false)
+  traffic.vehicles.push(car)
+  const p = pointAt(lane, 60, {})
+  const player = { x: p.x, z: p.z, y: 8 } // on a bridge over the lane
+  for (let i = 0; i < 60 * 8; i++) traffic.step(1 / 60, player)
+  assert.ok(car.s > 80 || car.route[0] !== lane, `drove on under the player (${car.s.toFixed(0)} m)`)
+  assert.ok(car.speed > 10, `at speed (${car.speed.toFixed(1)} m/s)`)
 })

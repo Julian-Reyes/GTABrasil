@@ -162,7 +162,7 @@ export class ChaseCamera {
     const cameraX = focusX + dirX * arm
     const cameraZ = focusZ + dirZ * arm
     // Never let a hill crest or a roof come between the camera and the ground under it.
-    const top = solidTopAt(cameraX, cameraZ)
+    const top = solidTopAt(cameraX, cameraZ, cameraY) // a footbridge's deck overhead doesn't count
     if (cameraY < top + GROUND_CLEARANCE) cameraY = Math.min(top + GROUND_CLEARANCE, cameraY + 3 + GROUND_CLEARANCE)
 
     camera.position.set(cameraX, cameraY, cameraZ)

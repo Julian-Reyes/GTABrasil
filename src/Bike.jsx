@@ -331,7 +331,7 @@ export default function Bike() {
       const off = s.foot || !!s.crash // the player is the courier, the bike is left where it lies or stands
       const me = s.ride ? s.ride.pose : s.crash || (s.foot ? walker : rider)
       if (off) {
-        player.x = me.x; player.z = me.z; player.heading = me.heading
+        player.x = me.x; player.y = me.y; player.z = me.z; player.heading = me.heading
         player.also.x = rider.x; player.also.z = rider.z
         // the bike as a solid: standing on its stand, or lying on its side (wider, low)
         bikeBox.x = rider.x; bikeBox.z = rider.z; bikeBox.top = rider.y + (s.fallen ? 0.6 : 1)

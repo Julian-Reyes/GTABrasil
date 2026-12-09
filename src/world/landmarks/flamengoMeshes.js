@@ -15,7 +15,7 @@ import { makeInstanced } from '../instancing.js'
 import { propMaterial, part, box, cyl, WHITE } from '../propParts.js'
 import { benchGeo, parkLampGeo } from '../parkMeshes.js'
 import { builder, nightMaterial, figure, GLASS, WARM, IRON } from './build.js'
-import { PATHS, BRIDGES, PITCHES, PLAZAS, PROMENADE, MAM, PRACINHAS, MARINA, TOWER } from './flamengo.js'
+import { PATHS, BRIDGES, BRIDGE, bridgeBand, CROSSINGS, CROSSING, PITCHES, PLAZAS, PROMENADE, MAM, PRACINHAS, MARINA, TOWER } from './flamengo.js'
 
 const CONCRETE = '#b8b2a6', WHITEWASH = '#f2efe6', GRANITE = '#9a948a', TILE = '#a8573a', DARK = '#2b2a28'
 const f = (v) => (Number.isInteger(v) ? v.toFixed(1) : String(v))
@@ -53,6 +53,7 @@ const AREA_FUNCS = /* glsl */ `
   uniform vec4 uPlazas[${PLAZAS.length}];
   uniform vec4 uPitches[${PITCHES.length}];
   uniform float uBridges[${BRIDGES.length}];
+  uniform float uCrossings[${CROSSINGS.length}];
   float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   float vn(vec2 p) { vec2 i = floor(p), u = fract(p); u = u * u * (3.0 - 2.0 * u);
     return mix(mix(h12(i), h12(i + vec2(1.0, 0.0)), u.x), mix(h12(i + vec2(0.0, 1.0)), h12(i + vec2(1.0, 1.0)), u.x), u.y); }
@@ -90,8 +91,11 @@ const AREA_FRAG = /* glsl */ `
     float fine = 1.0 - smoothstep(4.0, 9.0, pxS);
     vec3 PAINT = vec3(0.74, 0.74, 0.70), YELLOW = vec3(0.78, 0.6, 0.12), STONE = vec3(0.64, 0.62, 0.57), BLACK = vec3(0.06, 0.06, 0.07);
     vec3 c;
+    // the crossings: how far along from the nearest, and which side of it the traffic comes from
+    float xc = 1e5;
+    for (int i = 0; i < ${CROSSINGS.length}; i++) { float d = t - uCrossings[i]; if (abs(d) < abs(xc)) xc = d; }
     if (as < hw) {
-      if (as < 2.0 && hw > 9.0) {
+      if (as < 2.0 && hw > 9.0 && abs(xc) > ${f(CROSSING.half + 0.5)}) {
         // the median: a strip of grass between low kerbs
         c = lawn(vXZ, ts, px);
         c = mix(c, vec3(0.55, 0.54, 0.51), 1.0 - smoothstep(0.25, 0.3 + px, 2.0 - as));
@@ -103,6 +107,12 @@ const AREA_FRAG = /* glsl */ `
           float lv = as - 2.0, w = hw - 2.0, lane = (w - 0.8) / 3.0;
           m = max(line(lv, 0.35, 0.14, pxS), line(lv, w - 0.35, 0.14, pxS));
           m = max(m, max(line(lv, 0.4 + lane, 0.12, pxS), line(lv, 0.4 + lane * 2.0, 0.12, pxS)) * dashes(t, 8.0, 0.38, pxT));
+          // at a crossing: no lane lines over it, the zebra across the whole road, the stop line before it
+          float zone = abs(xc) < ${f(CROSSING.stop + 0.3)} ? 1.0 : 0.0;
+          m *= 1.0 - zone * step(0.0, lv);
+          float zebra = (1.0 - smoothstep(${f(CROSSING.half)} - px, ${f(CROSSING.half)}, abs(xc))) * step(0.5, fract(s / 1.0 + 0.25));
+          float stopL = line(xc * sign(s), ${f(-CROSSING.stop)}, 0.4, pxT) * step(2.0, as) * step(as, hw - 0.3);
+          m = max(m, max(zebra, stopL));
           c = mix(c, PAINT, m * fine);
         } else {
           // narrowing to a street at its ends: a lane each way, a double yellow line between
@@ -161,7 +171,14 @@ const AREA_FRAG = /* glsl */ `
         }
         if (done < 0.5) {
           float path = 0.0, pw = 3.0;
-          for (int i = 0; i < ${BRIDGES.length}; i++) path = max(path, 1.0 - smoothstep(1.6, 1.6 + px, abs(t - uBridges[i])));
+          for (int i = 0; i < ${BRIDGES.length}; i++) {
+            float bt = uBridges[i];
+            path = max(path, 1.0 - smoothstep(1.6, 1.6 + px, abs(t - bt)));
+            // under the ramp and on from its foot (bridgeBand())
+            float e0 = hw + ${f(BRIDGE.margin)}, e1 = e0 + ${f(BRIDGE.w)};
+            if (t > bt - ${f(bridgeBand(0).back)} && t < bt && as > e0 - 0.6 && as < e1 + 0.6) path = 1.0;
+          }
+          for (int i = 0; i < ${CROSSINGS.length}; i++) path = max(path, 1.0 - smoothstep(1.6, 1.6 + px, abs(t - uCrossings[i])));
           ${PATHS.map((p) => `if (${p.side > 0 ? `n > b1 + 6.0` : 'true'}) path = max(path, 1.0 - smoothstep(${f(p.w / 2)}, ${f(p.w / 2)} + px, abs(s - pathS(${f(p.side)}, ${f(p.base)}, ${f(p.amp)}, ${f(p.wave)}, ${f(p.ph)}, t, hw))));`).join('\n          ')}
           if (path > 0.0) {
             vec3 pv = STONE * stones(vXZ, px);
@@ -180,6 +197,7 @@ function areaMaterial() {
     uPlazas: { value: PLAZAS.map((q) => new THREE.Vector4(q.t0, q.t1, q.s0, q.s1)) },
     uPitches: { value: PITCHES.map((q) => new THREE.Vector4(q.t0, q.t1, q.s0, q.s1)) },
     uBridges: { value: BRIDGES.slice() },
+    uCrossings: { value: CROSSINGS.slice() },
   }
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
@@ -326,29 +344,31 @@ export function flamengoMeshes(P) {
     }
   }
 
-  // ---- the footbridges: a deck over the road between two ramps running down beside it ----
+  // ---- the footbridges: the deck over the road, a landing at each end, a ramp from each down beside the road ----
   for (const br of P.bridges) {
-    const dx = br.b.x - br.a.x, dz = br.b.z - br.a.z, len = Math.hypot(dx, dz), ry = Math.atan2(-dz / len, dx / len)
-    const mx = (br.a.x + br.b.x) / 2, mz = (br.a.z + br.b.z) / 2
-    matte.box(mx, mz, len, 3.2, br.y - 0.6, br.y, ry, WHITEWASH)
-    for (const side of [-1, 1]) matte.box(mx + Math.sin(ry) * side * 1.5, mz + Math.cos(ry) * side * 1.5, len, 0.15, br.y, br.y + 1.1, ry, '#dcd8ce')
-    // the ramps: from each end of the deck down along the road, 34 m to the ground
-    for (const end of [br.a, br.b]) {
-      const tx = end.tx, tz = end.tz, gy = terrainAt(end.x - tx * 34, end.z - tz * 34)
-      beam(matte, [end.x - tx * 34, gy - 0.25, end.z - tz * 34], [end.x, br.y - 0.3, end.z], 3.0, 0.5, WHITEWASH)
-      for (const side of [-1, 1]) {
-        const ox = -tz * side * 1.45, oz = tx * side * 1.45
-        beam(matte, [end.x - tx * 34 + ox, gy + 0.55, end.z - tz * 34 + oz], [end.x + ox, br.y + 0.55, end.z + oz], 0.15, 1.1, '#dcd8ce')
+    const ry = Math.atan2(-br.tz, br.tx), F = frame(matte, br.x, br.z, 0, ry)
+    const ru = BRIDGE.w / 2, R = BRIDGE.ramp, rl = BRIDGE.rail, y = br.y, em = (br.e0 + br.e1) / 2, RAIL = '#dcd8ce'
+    const ground = (u, w) => { const [x, z] = F.at(u, w); return terrainAt(x, z) }
+    F.box(-ru, ru, -br.e1, br.e1, y - 0.6, y, WHITEWASH) // the deck and its landings, one slab
+    for (const u of [-ru, ru - 0.12]) F.box(u, u + 0.12, -br.e0, br.e0, y, y + rl, RAIL)
+    F.box(-0.45, 0.45, -0.6, 0.6, ground(0, 0) - 0.3, y - 0.6, CONCRETE) // the pier on the median
+    ;[-1, 1].forEach((side, k) => {
+      const lo = side < 0 ? -br.e1 : br.e0, hi = side < 0 ? -br.e0 : br.e1, out = side < 0 ? lo : hi - 0.12
+      F.box(-ru, ru, out, out + 0.12, y, y + rl, RAIL)
+      F.box(ru - 0.12, ru, lo, hi, y, y + rl, RAIL)
+      F.box(-0.45, 0.45, side * em - 0.45, side * em + 0.45, ground(0, side * em) - 0.3, y - 0.6, CONCRETE)
+      // the ramp: a slab from the ground at its foot up to the landing, rails both sides, piers under it
+      const gy = br.feet[k], [fx, fz] = F.at(-ru - R, side * em), [tx, tz] = F.at(-ru, side * em)
+      beam(matte, [fx, gy - 0.25, fz], [tx, y - 0.25, tz], BRIDGE.w, 0.5, WHITEWASH)
+      for (const w of [lo + 0.06, hi - 0.06]) {
+        const [ax, az] = F.at(-ru - R, w), [bx, bz] = F.at(-ru, w)
+        beam(matte, [ax, gy + rl / 2, az], [bx, y + rl / 2, bz], 0.12, rl, RAIL)
       }
-      for (let k = 1; k < 4; k++) {
-        const u = (k / 4) * 34, x = end.x - tx * u, z = end.z - tz * u, y = br.y - 0.3 - ((br.y - 0.3 - gy) * u) / 34
-        matte.box(x, z, 0.6, 0.6, terrainAt(x, z) - 0.3, y - 0.25, 0, CONCRETE)
+      for (let i = 1; i < 4; i++) {
+        const u = -ru - (i / 4) * R, top = y - 0.5 - ((y - gy) * i) / 4
+        F.box(u - 0.3, u + 0.3, side * em - 0.3, side * em + 0.3, ground(u, side * em) - 0.3, top, CONCRETE)
       }
-    }
-    for (const s of [-(br.half + 3.5), 0, br.half + 3.5]) {
-      const x = mx + Math.cos(ry) * s, z = mz - Math.sin(ry) * s
-      matte.box(x, z, 0.9, 0.9, terrainAt(x, z) - 0.3, br.y - 0.6, ry, CONCRETE)
-    }
+    })
   }
 
   // ---- the MAM ----

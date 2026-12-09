@@ -75,3 +75,34 @@ test('a fast rider cannot skip through a thin pole', () => {
   }
   resetSolids()
 })
+
+test('a ramp can be ridden up from its foot and is a wall from its sides; a slab can be passed under', () => {
+  resetSolids()
+  const X = 600, Z = -700, t = terrainAt(X, Z)
+  // a ramp 30 m long along x, rising 5 m to its east end, and a slab 5.5 m up across the way north of it
+  addSolid(X, Z, 30, 3, 0, t + 5, 'bridge', { rise: 5 })
+  addSolid(X - 30, Z, 3, 12, 0, t + 6, 'bridge', { bottom: t + 5.4 })
+  const out = { x: 0, z: 0 }, g = {}
+  // up it from the west end
+  let x = X - 15.5, z = Z
+  for (let i = 0; i < 230; i++) {
+    const y = surfaceAt(x, z, surfaceAt(x, z, 100, g) + 0.5, g)
+    slideRider(x, y, z, 0.12, 0, out)
+    x += out.x
+    z += out.z
+  }
+  const y = surfaceAt(x, z, t + 5.5, g)
+  assert.ok(x > X + 10, `rode up it (${(x - X).toFixed(1)})`)
+  assert.ok(Math.abs(y - (t + 5 * ((x - X + 15) / 30))) < 0.3, 'standing on its slope')
+  assert.ok(g.nx < -0.1 && g.ny > 0.9, 'its normal leans back down the slope')
+  // its side, from the ground beside its high end, is a wall
+  x = X + 10; z = Z - 4
+  for (let i = 0; i < 30; i++) { slideRider(x, terrainAt(x, z), z, 0, 0.12, out); x += out.x; z += out.z }
+  assert.ok(z < Z - 1.5, 'stopped by its side')
+  // under the slab, along the ground
+  x = X - 30; z = Z - 8
+  for (let i = 0; i < 100; i++) { slideRider(x, terrainAt(x, z), z, 0, 0.16, out); x += out.x; z += out.z }
+  assert.ok(z > Z + 6, 'rode under the slab')
+  assert.ok(surfaceAt(X - 30, Z, t + 7, g) > t + 5.9, 'and it can be stood on from above')
+  resetSolids()
+})

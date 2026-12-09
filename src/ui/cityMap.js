@@ -15,7 +15,7 @@ import { airToWorld, RUNWAY, TAXIWAY, APRONS, TERMINAL } from '../world/landmark
 // the phone's map app and the menu's map) both draw it.
 
 export const BAKE = { x0: -3300, x1: 3500, z0: -3400, z1: 1000, mpp: 4 } // metres per pixel
-const SOLID_COLORS = { building: '#6b655c', house: '#9a5a3c', wall: '#55504a' }
+const SOLID_COLORS = { building: '#6b655c', house: '#9a5a3c', wall: '#55504a', bridge: '#e4e0d6' }
 const JARDIM_COLORS = { lawn: [132, 170, 104], path: [196, 160, 128], lake: [60, 120, 120] }
 const ATERRO_COLORS = { road: [150, 148, 144], median: [130, 165, 110], kerb: [150, 148, 144], calcadao: [222, 220, 212], bike: [190, 90, 70], lawn: [122, 162, 94], path: [214, 208, 192], pitch: [96, 150, 80], plaza: [204, 198, 186] }
 const COAST_COLORS = { sand: [236, 214, 162], calcadao: [222, 220, 212], bike: [190, 90, 70], road: [150, 148, 144], median: [130, 165, 110], sidewalk: [214, 208, 196] }
