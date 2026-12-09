@@ -8,6 +8,7 @@ import { planFavelaHouses } from './favelaHouses.js'
 import { planFavelaSpots } from './favelaSpots.js'
 import { planFavelaLife } from './favelaLife.js'
 import { planEdgeRoads, EDGE_AREA } from './edgeRoads.js'
+import { planSantaTeresaRoads, planSantaTeresa, setSantaTeresa, stArea, ST_AREA, GUIMARAES } from '../landmarks/santaTeresa.js'
 
 let world = null
 export const favelaWorld = () => world
@@ -20,9 +21,16 @@ export function buildFavelaWorld(built, streets, edge = null) {
   const favelas = planFavelas(built, streets)
   const city = cityMask(built, streets)
   const plan = { ...favelas, roads: [...favelas.roads], pads: [...favelas.pads], areas: [...favelas.areas] }
-  let edgeArms = null
+  let edgeArms = null, st = null
   if (edge) {
-    const e = planEdgeRoads({ built, why: edge.why, streets, city, buildings: edge.buildings, existing: favelas.roads })
+    // Santa Teresa's streets (landmarks/santaTeresa.js): one patch of finer ground along them all
+    st = planSantaTeresaRoads({ built, why: edge.why, streets, city, existing: favelas.roads })
+    plan.roads.push(...st.roads)
+    plan.pads.push(...st.pads)
+    if (st.roads.length) plan.areas.push({ name: ST_AREA, edge: true, x: GUIMARAES.x, z: GUIMARAES.z, r: 0 })
+    // the edge roads keep off its hill
+    const avoid = (x, z, m) => city(x, z, m) || stArea(x, z, 20)
+    const e = planEdgeRoads({ built, why: edge.why, streets, city: avoid, buildings: edge.buildings, existing: plan.roads })
     // each its own patch of finer ground
     for (const r of e.roads) {
       r.area = `${EDGE_AREA} ${r.id}`
@@ -30,11 +38,13 @@ export function buildFavelaWorld(built, streets, edge = null) {
     }
     plan.roads.push(...e.roads)
     plan.pads.push(...e.pads)
-    edgeArms = e.arms
+    edgeArms = new Set([...e.arms, ...st.arms])
   }
   const ground = buildFavelaGround(plan, (x, z) => city(x, z, 1) || onCoast(x, z))
   // the houses, their doors and street life only along the favelas' own roads (whose ids come first)
   const houses = planFavelaHouses(favelas, ground)
-  world = { plan, edgeArms, edgeRoads: plan.roads.slice(favelas.roads.length), ground, houses, spots: planFavelaSpots(favelas, houses.doors), life: planFavelaLife(favelas, houses, ground) }
+  // Santa Teresa's houses, walls, trees and lamps along its streets, now the ground is there to stand them on
+  if (st) setSantaTeresa({ roads: st.roads, pads: st.pads, ...planSantaTeresa(st.roads, st.pads, ground, city) })
+  world = { plan, edgeArms, edgeRoads: plan.roads.slice(favelas.roads.length + (st ? st.roads.length : 0)), ground, houses, spots: planFavelaSpots(favelas, houses.doors), life: planFavelaLife(favelas, houses, ground) }
   return world
 }

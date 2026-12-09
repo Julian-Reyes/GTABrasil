@@ -33,6 +33,7 @@ import { gabinete } from './landmarks/gabinete.js'
 import { lapa } from './landmarks/lapa.js'
 import { cinelandia } from './landmarks/cinelandia.js'
 import { flamengo } from './landmarks/flamengo.js'
+import { santaTeresa } from './landmarks/santaTeresa.js'
 import { airport } from './landmarks/airport.js'
 import Landmarks from './landmarks/Landmarks.jsx'
 import { favelaMeshes, planGuardWalls } from './favelas/favelaMeshes.js'
@@ -353,6 +354,9 @@ function buildCity() {
   // roads round the city's edge, which the street signs at the junctions they leave from need to know of
   const favelas = buildFavelaWorld(cityTop, streets, { why: blockSites().why, buildings: plan.buildings })
   if (import.meta.env.DEV) window.__favelas = favelas
+  // Santa Teresa's houses, garden walls, lamps and trees (landmarks/santaTeresa.js, planned with the favelas' world)
+  const st = santaTeresa()
+  if (st) for (const s of st.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, s.kind === 'wall' ? 'building' : s.kind === 'tree' ? 'tree' : 'prop')
   const props = planStreetProps(plan, details, streets, favelas.edgeArms)
   for (const s of props.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // kiosks, parked bikes and cars, crates, street trees and lights
   for (const s of coast.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop') // its signal posts too
@@ -427,7 +431,7 @@ function buildTrees(coast, props) {
   for (const t of summit) addSolid(t.x, t.z, 0.6, 0.6, 0, t.y + 3, 'tree')
   fringe.push(...summit)
   // the fort's palms (their solids come with the fort's)
-  fringe.push(...fort().palms, ...port().palms, ...historic().palms, ...lapa().trees, ...cinelandia().trees, ...flamengo().trees)
+  fringe.push(...fort().palms, ...port().palms, ...historic().palms, ...lapa().trees, ...cinelandia().trees, ...flamengo().trees, ...(santaTeresa()?.trees || []))
   trees.push(...parks.trees, ...jardim.trees, ...fringe, ...coast.props.trees, ...(props.trees || []))
   return { meshes: [...parkMeshes(parks), ...jardimMeshes(jardim)], trees, parkLamps: parks.lamps, parks, jardim }
 }
@@ -632,7 +636,7 @@ export default function City() {
     // night mode: the lamps' pools of light, on the ground the rider rides on
     const cp = city.coast.props
     const pools = planLightPools({ streetLights: city.props.lights, promenadeLamps: cp.lamps, seaLamps: cp.seaLamps, cityLamps: cp.cityLamps,
-      parkLamps: [...greenery.parkLamps, ...fort().lamps, ...port().lamps, ...historic().lamps, ...lapa().lamps, ...cinelandia().lamps, ...flamengo().lamps], favelaLamps: city.favelas.life.lampPoles, masts: cp.masts, towers: [...flamengo().towers, ...airport().masts] })
+      parkLamps: [...greenery.parkLamps, ...fort().lamps, ...port().lamps, ...historic().lamps, ...lapa().lamps, ...cinelandia().lamps, ...flamengo().lamps, ...(santaTeresa()?.lamps || [])], favelaLamps: city.favelas.life.lampPoles, masts: cp.masts, towers: [...flamengo().towers, ...airport().masts] })
     const gn = { nx: 0, ny: 1, nz: 0 }
     for (const p of pools) {
       const y = groundAt(p.x, p.z, gn)
@@ -649,10 +653,11 @@ export default function City() {
     const lp = lapa() // Lapa's nights: under the Arcos, along Mem de Sá, in the Circo Voador; the Selarón steps
     const cn = cinelandia() // Cinelândia: the bar's tables on the square, the Theatro's steps
     const fl = flamengo() // the Aterro's lawns and pitches, the MAM, the Pracinhas, the Glória's terrace
-    const peopleWorld = makePeopleWorld({ tables: [...city.props.tables, ...life.tables, ...ft.tables, ...pt.tables, ...hc.tables, ...cn.tables], chairs: [...city.props.chairs, ...life.chairs, ...ft.chairs, ...pt.chairs, ...hc.chairs, ...cn.chairs], kiosks: cp.kiosks, parks: squares })
+    const sv = santaTeresa() || { crowd: [], tables: [], chairs: [] } // the Largo dos Guimarães' bars
+    const peopleWorld = makePeopleWorld({ tables: [...city.props.tables, ...life.tables, ...ft.tables, ...pt.tables, ...hc.tables, ...cn.tables, ...sv.tables], chairs: [...city.props.chairs, ...life.chairs, ...ft.chairs, ...pt.chairs, ...hc.chairs, ...cn.chairs, ...sv.chairs], kiosks: cp.kiosks, parks: squares })
     const statics = planStaticPeople({ chairs: [...city.props.chairs, ...life.chairs, ...ft.chairs], kioskChairs: cp.chairs, benches: [...greenery.parks.benches, ...ft.benches, ...pt.benches, ...hc.benches, ...lp.benches, ...cn.benches, ...fl.benches],
-      beachChairs: cp.beachChairs, towels: cp.towels, nets: cp.nets, tents: cp.tents, waterline: peopleWorld.waterline(), crowd: [...pt.crowd, ...hc.crowd, ...lp.crowd, ...cn.crowd, ...fl.crowd, ...airport().crowd] })
-    const tableware = planTableware([...city.props.tables, ...life.tables, ...cp.tables, ...ft.tables, ...pt.tables, ...hc.tables, ...cn.tables], statics)
+      beachChairs: cp.beachChairs, towels: cp.towels, nets: cp.nets, tents: cp.tents, waterline: peopleWorld.waterline(), crowd: [...pt.crowd, ...hc.crowd, ...lp.crowd, ...cn.crowd, ...fl.crowd, ...airport().crowd, ...sv.crowd] })
+    const tableware = planTableware([...city.props.tables, ...life.tables, ...cp.tables, ...ft.tables, ...pt.tables, ...hc.tables, ...cn.tables, ...sv.tables], statics)
     if (import.meta.env.DEV) console.info(`People: ${statics.length} places to sit, lie or stand; ${tableware.length} bottles and glasses on the tables`)
     // the world's sounds: where the sea is, how green it is (audio/)
     const t0 = performance.now()

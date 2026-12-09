@@ -18,6 +18,8 @@ import { flamengo } from './flamengo.js'
 import { flamengoMeshes } from './flamengoMeshes.js'
 import { airport, planePose, airToWorld, airYaw, AIR } from './airport.js'
 import { airportMeshes, flyerMeshes } from './airportMeshes.js'
+import { santaTeresa } from './santaTeresa.js'
+import { santaTeresaMeshes, updateSantaTeresaDetail } from './santaTeresaMeshes.js'
 import { cinelandiaMeshes } from './cinelandiaMeshes.js'
 import { lapaMeshes, tramGeometry } from './lapaMeshes.js'
 import { TRAM } from './bonde.js'
@@ -49,13 +51,14 @@ export default function Landmarks() {
     const tram = new THREE.Group()
     tram.rotation.order = 'YXZ'
     tram.add(tramGeometry())
-    return { statics: [...m.statics, ...fortMeshes(fort()), ...portMeshes(port()), ...historicMeshes(historic()), ...lapaMeshes(lapa(), lm.bonde), ...cinelandiaMeshes(cinelandia()), ...flamengoMeshes(flamengo()), ...airportMeshes(airport())], cabins, cars, tram, flyer: flyerMeshes() }
+    return { statics: [...m.statics, ...fortMeshes(fort()), ...portMeshes(port()), ...historicMeshes(historic()), ...lapaMeshes(lapa(), lm.bonde), ...cinelandiaMeshes(cinelandia()), ...flamengoMeshes(flamengo()), ...airportMeshes(airport()), ...santaTeresaMeshes(santaTeresa())], cabins, cars, tram, flyer: flyerMeshes() }
   }, [lm])
   const tmp = useRef({ a: {}, b: {}, c: {}, p: {}, m: new THREE.Object3D() }).current
   if (import.meta.env.DEV) window.__plane = tmp.p // the airliner's pose (airport.js planePose)
 
   useFrame((state, dt) => {
     ambient(Math.min(dt, 0.1), lm, game.pos)
+    updateSantaTeresaDetail(state.camera) // Santa Teresa's houses in full near the camera, simple far off
     const t = state.clock.elapsedTime
     // the airliner landing at Santos Dumont, taxiing round and taking off again
     {

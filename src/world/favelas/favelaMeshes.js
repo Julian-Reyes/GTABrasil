@@ -241,8 +241,9 @@ export function favelaMeshes(world) {
   for (const [kind, spec] of Object.entries(KINDS)) {
     const roads = plan.roads.filter((r) => r.kind === kind)
     if (!roads.length) continue
-    // the squares at the top of the main roads (and Niemeyer's) are asphalt, the dead ends' turning pads concrete
-    const pads = plan.pads.filter((p) => (kind === 'main' ? p.r >= 8 : kind === 'lane' && p.r < 8))
+    // the squares at the top of the main roads (and Niemeyer's) are asphalt, the dead ends' turning pads concrete,
+    // a pad that says its kind (Santa Teresa's largos and lanes' ends) paved like it
+    const pads = plan.pads.filter((p) => (p.kind ? p.kind === kind : kind === 'main' ? p.r >= 8 : kind === 'lane' && p.r < 8))
     const geo = roadGeometry(roads, pads, ground)
     const mat = roadMaterial(PAVING_OF[spec.surface], spec.rank, kind === 'avenue' || kind === 'edge')
     for (const g of [geo.strip, geo.pads]) {
