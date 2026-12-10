@@ -86,6 +86,49 @@ function lettering(text, w, h, at, ry, { color = '#2b2b2b', bg = null, font = 70
   return m
 }
 
+/**
+ * Pedra portuguesa: Copacabana's black waves on white, laid as stones about 6 cm across with dark joints, painted
+ * once on a canvas `r` metres in radius about the square's centre.
+ */
+function plazaMesh(x, y, z, r) {
+  const S = 2048, canvas = document.createElement('canvas')
+  canvas.width = canvas.height = S
+  const ctx = canvas.getContext('2d')
+  const px = S / (2 * r) // pixels a metre
+  const wave = (u, v) => Math.sin((u / 3.2) * Math.PI * 2 + Math.sin(v * 0.11) * 0.6) * 0.75 // the waves' line, in metres
+  // the stones: jittered cells, each white or black by which band of the wave it sits in
+  ctx.fillStyle = '#4a4741'
+  ctx.fillRect(0, 0, S, S)
+  const cell = 0.065, n = Math.ceil((2 * r) / cell)
+  let seed = 1914
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const u = -r + (i + 0.5) * cell, v = -r + (j + 0.5) * cell
+      if (u * u + v * v > r * r) continue
+      const band = Math.floor((v - wave(u, v)) / 1.6)
+      const black = band % 2 !== 0
+      const tone = black ? 30 + rnd() * 22 : 214 + rnd() * 30
+      const warm = black ? 0 : 6 * rnd()
+      ctx.fillStyle = `rgb(${tone + warm},${tone + warm * 0.6},${tone - 4})`
+      const w = cell * (0.78 + 0.14 * rnd()) * px, h = cell * (0.78 + 0.14 * rnd()) * px
+      const cx = (u + r + (rnd() - 0.5) * cell * 0.2) * px, cy = (v + r + (rnd() - 0.5) * cell * 0.2) * px
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.rotate((rnd() - 0.5) * 0.5)
+      ctx.fillRect(-w / 2, -h / 2, w, h)
+      ctx.restore()
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 8
+  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }))
+  m.position.set(x, y, z)
+  m.receiveShadow = true
+  return m
+}
+
 export function fortMeshes(F) {
   const big = [], fine = [], Y = F.Y
   const fr = F.fortress
@@ -110,8 +153,8 @@ export function fortMeshes(F) {
   big.push(tris(apronTris, C.apron))
   // the square outside the gate: pale stone, a black band round it
   const P = F.plaza
-  big.push(part(new THREE.CylinderGeometry(10.6, 10.6, 0.05, 24), C.plazaBand, 0, { x: P.x, y: FORT.y + 0.02, z: P.z }))
-  big.push(part(new THREE.CylinderGeometry(9.8, 9.8, 0.06, 24), C.plaza, 0, { x: P.x, y: FORT.y + 0.03, z: P.z }))
+  big.push(part(new THREE.CylinderGeometry(10.6, 10.6, 0.05, 32), '#3a3936', 0, { x: P.x, y: FORT.y + 0.02, z: P.z })) // its granite kerb
+  const plaza = plazaMesh(P.x, FORT.y + 0.055, P.z, 10.45)
 
   // ---- the walls -------------------------------------------------------------------------------------------
   for (const w of F.walls) {
@@ -256,7 +299,7 @@ export function fortMeshes(F) {
   const mat = flatMat()
   const props = propMaterial()
   const objects = [
-    mesh(big, mat), mesh(fine, mat), cafeGlass, letters, museumSign, cafeSign,
+    mesh(big, mat), mesh(fine, mat), plaza, cafeGlass, letters, museumSign, cafeSign,
     makeInstanced(benchGeo(), props, F.benches, { cast: false }),
     makeInstanced(parkLampGeo(), props, F.lamps, { cast: false }),
     makeInstanced(tableGeo(), props, F.tables, { cast: false }),
