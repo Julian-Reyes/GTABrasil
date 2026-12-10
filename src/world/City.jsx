@@ -112,8 +112,10 @@ const FAVELA_FACADE = /* glsl */ `
           // what each storey is finished in: 0 paint, 1 bare brick in a concrete frame, 2 grey render
           float fr = towerHash(vec2(storey, vSeed * 53.0));
           float finish = 0.0;
-          if (storey > 0.5) finish = fr < 0.42 ? 1.0 : (fr < 0.57 ? 2.0 : 0.0);
-          else if (s7 < 0.12) finish = 1.0; // never painted at all
+          // (most of a real hillside is bare brick and grey block; paint is the minority, and mostly at street level)
+          if (storey > 0.5) finish = fr < 0.52 ? 1.0 : (fr < 0.72 ? 2.0 : 0.0);
+          else if (s7 < 0.24) finish = 1.0; // never painted at all
+          else if (s7 < 0.36) finish = 2.0; // rendered, never painted
           vec3 wall = diffuseColor.rgb;
           if (finish > 1.5) wall = vec3(0.60, 0.58, 0.54) * (0.92 + 0.12 * fr);
           if (finish > 0.5 && finish < 1.5) {
