@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { game } from '../game.js'
 import { timeOfDay } from '../world/env.js'
-import { personGeometry, personMaterial, dogGeometry, dogMaterial, blobGeometry, blobMaterial, sleevedBottleGeometry, beerGlassGeometry } from './peopleMeshes.js'
+import { castNear } from '../world/nearShadow.js'
+import { personGeometry, personMaterial, personDepthMaterial, dogGeometry, dogMaterial, dogDepthMaterial, blobGeometry, blobMaterial, sleevedBottleGeometry, beerGlassGeometry } from './peopleMeshes.js'
 import { propMaterial } from '../world/propParts.js'
 import { POSE, FLAG } from './peoplePlan.js'
 import { Crowd, PANIC } from './crowd.js'
@@ -68,6 +69,10 @@ export default function People({ statics, tableware = [], world }) {
     const people = instanced(personGeometry(), personMaterial(clock), MAX_PEOPLE, [['aPose', 4], ['aStyle', 4], ['aPants', 3], ['aSkin', 3], ['aHair', 3]])
     people.receiveShadow = true
     const dogs = instanced(dogGeometry(), dogMaterial(clock), MAX_DOGS, [['aPose', 4]])
+    // into the near shadow cascade (world/nearShadow.js), posed in the shadow pass too, and in the shade
+    people.customDepthMaterial = personDepthMaterial(clock)
+    dogs.customDepthMaterial = dogDepthMaterial(clock)
+    for (const m of [people, dogs]) { castNear(m); m.receiveShadow = true }
     dogs.receiveShadow = true
     const blobs = new THREE.InstancedMesh(blobGeometry(), blobMaterial(), MAX_PEOPLE + MAX_DOGS)
     blobs.instanceMatrix.setUsage(THREE.DynamicDrawUsage)

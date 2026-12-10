@@ -248,6 +248,22 @@ export function personMaterial(clock, indoor = false) {
   return mat
 }
 
+/**
+ * The shadow pass's material for the people (as the mesh's customDepthMaterial): the same pose, so the
+ * shadow walks, sits and gestures with the figure (the near shadow cascade, world/nearShadow.js).
+ */
+export function personDepthMaterial(clock) {
+  const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = clock
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${PERSON_VERTEX}`)
+      .replace('#include <begin_vertex>', PERSON_POSE + 'vec3 transformed = personPos;')
+  }
+  mat.customProgramCacheKey = () => 'person-depth'
+  return mat
+}
+
 // ---- dogs ----------------------------------------------------------------------
 
 const D = { body: 0, head: 1, fl: 2, fr: 3, bl: 4, br: 5, tail: 6 }
@@ -272,9 +288,31 @@ export function dogMaterial(clock) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uTime;\nattribute float aPart;\nattribute vec4 aPose;\n
-        vec3 turnX(vec3 p, vec3 c, float a) { p -= c; float s = sin(a), k = cos(a); return c + vec3(p.x, p.y * k - p.z * s, p.y * s + p.z * k); }`)
-      .replace('#include <color_vertex>', /* glsl */ `
+      .replace('#include <common>', `#include <common>\n${DOG_VERTEX}`)
+      .replace('#include <color_vertex>', DOG_POSE + /* glsl */ `
+        vColor = instanceColor.rgb * ((part == 1.0 && position.z > 0.37) || (part == 1.0 && position.y > 0.6) ? 0.55 : 1.0);`)
+      .replace('#include <begin_vertex>', 'vec3 transformed = dogPos;')
+  }
+  mat.customProgramCacheKey = () => 'dog'
+  return mat
+}
+
+/** The dogs' shadow-pass material, posed the same (see personDepthMaterial). */
+export function dogDepthMaterial(clock) {
+  const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = clock
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${DOG_VERTEX}`)
+      .replace('#include <begin_vertex>', DOG_POSE + 'vec3 transformed = dogPos;')
+  }
+  mat.customProgramCacheKey = () => 'dog-depth'
+  return mat
+}
+
+const DOG_VERTEX = /* glsl */ `uniform float uTime;\nattribute float aPart;\nattribute vec4 aPose;\n
+        vec3 turnX(vec3 p, vec3 c, float a) { p -= c; float s = sin(a), k = cos(a); return c + vec3(p.x, p.y * k - p.z * s, p.y * s + p.z * k); }`
+const DOG_POSE = /* glsl */ `
         float part = floor(aPart + 0.5);
         float t = uTime * aPose.z + aPose.y;
         bool moving = aPose.x < 0.5;
@@ -291,13 +329,7 @@ export function dogMaterial(clock) {
           p = vec3(0.0, 0.47, -0.24) + vec3(q.x * cos(a) + q.z * sin(a), q.y, -q.x * sin(a) + q.z * cos(a));
         }
         if (moving) p.y += 0.015 * abs(sin(t));
-        vec3 dogPos = p;
-        vColor = instanceColor.rgb * ((part == 1.0 && position.z > 0.37) || (part == 1.0 && position.y > 0.6) ? 0.55 : 1.0);`)
-      .replace('#include <begin_vertex>', 'vec3 transformed = dogPos;')
-  }
-  mat.customProgramCacheKey = () => 'dog'
-  return mat
-}
+        vec3 dogPos = p;`
 
 /** A soft dark disc on the ground under each figure. */
 export function blobMaterial() {
