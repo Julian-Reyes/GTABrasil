@@ -9,7 +9,7 @@ import { Crash, CRASH } from './bike/crash.js'
 import { ChaseCamera } from './bike/chaseCamera.js'
 import { radio } from './radio/radio.js'
 import { bikeAudio } from './bike/bikeAudio.js'
-import { isPaved, slideRider, setMovers, inRoom } from './world/collide.js'
+import { isPaved, slideRider, setMovers, inRoom, carGroundAt } from './world/collide.js'
 import { Walker, LOST_Y } from './foot/walker.js'
 import { CourierModel } from './foot/courierModel.js'
 import { PARKED_LEAN, PARKED_STEER } from './bike/parkedBikes.js'
@@ -389,6 +389,20 @@ export default function Bike() {
     }
     game.walker = walker
     game.rider = rider
+    // the capture harness's car route (src/dev/, development and profiling builds only): off the bike and
+    // straight into a fresh car of yours at a point, no break-in and no crime
+    if (import.meta.env.DEV || import.meta.env.MODE === 'profile') game.devCar = (x, z, heading, model = 1, paint = 0x8a8f96) => {
+      const s = sim.current
+      if (s.inCar || s.enter || s.crash || s.ride) return false
+      if (!s.foot) getOff()
+      if (!s.foot) return false
+      const car = new Car(model, paint)
+      car.place(x, carGroundAt(x, z, 50), z, heading)
+      keepCar(car)
+      walker.place(x + Math.cos(heading) * (car.hw + 0.7), z - Math.sin(heading) * (car.hw + 0.7), heading)
+      beginEnter({ kind: 'mine', ref: car })
+      return true
+    }
     if (import.meta.env.DEV) window.__delivery = {
       get world() { return deliveryWorld() },
       goTarget() {
@@ -409,6 +423,7 @@ export default function Bike() {
     }
     return () => {
       game.teleport = null
+      game.devCar = null
       game.rider = null
       game.walker = null
       if (import.meta.env.DEV) delete window.__delivery

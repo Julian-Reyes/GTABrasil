@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "build:profile": "vite build --mode profile --outDir dist-profile",
+    "preview:profile": "vite preview --mode profile --outDir dist-profile",
     "test": "node --test \"src/**/*.test.js\""
   },
   "keywords": [],

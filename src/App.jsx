@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { PerformanceMonitor } from '@react-three/drei'
 import { EffectComposer, Bloom, Vignette, ToneMapping, SMAA } from '@react-three/postprocessing'
@@ -15,10 +15,13 @@ import DeliveryMarkers from './delivery/DeliveryMarkers.jsx'
 import CombatFX from './combat/CombatFX.jsx'
 import Lights from './Lights.jsx'
 import HUD from './ui/HUD.jsx'
-import RevampHarness from './dev/RevampHarness.jsx'
 import { QUALITY_LEVELS, AUTO_START, AUTO_FALLBACK, loadQuality, saveQuality } from './quality.js'
 
-const revampParams = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null
+// The revamp's capture harness (src/dev/): in development and in the profiling build
+// (`npm run build:profile`, Rio-Revamp.md P0) only; a release build leaves it out.
+const PROFILE = import.meta.env.DEV || import.meta.env.MODE === 'profile'
+const RevampHarness = PROFILE ? lazy(() => import('./dev/RevampHarness.jsx')) : null
+const revampParams = PROFILE ? new URLSearchParams(window.location.search) : null
 const hideRevampHud = revampParams?.has('revamp') && revampParams.get('hud') !== '1'
 const showRevampHarness = revampParams?.has('revamp') || revampParams?.get('stats') === '1'
 const initialQuality = () => {
@@ -125,7 +128,7 @@ export default function App() {
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
           <SMAA preset={q.smaa} />
         </EffectComposer>
-        {showRevampHarness && <RevampHarness quality={level} />}
+        {showRevampHarness && <Suspense fallback={null}><RevampHarness quality={level} composer={composer} /></Suspense>}
       </Canvas>
       {!hideRevampHud && <HUD quality={quality} level={level} onQuality={chooseQuality} />}
     </>
