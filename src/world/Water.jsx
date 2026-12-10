@@ -9,6 +9,8 @@ import { SUN_DIR, SUN_COLOR, HORIZON, ZENITH, NIGHT } from './env.js'
 // sky gradient, and a sun glint with twinkling sparkles.
 const vert = /* glsl */ `
   uniform float uTime;
+  uniform sampler2D uDepth;
+  uniform float uMapSize;
   ${LAGOA_GLSL}
   varying vec3 vWorld;
   #include <fog_pars_vertex>
@@ -17,6 +19,12 @@ const vert = /* glsl */ `
     float w = sin(wp.x * 0.018 + uTime * 1.1) * 0.7
             + sin(wp.z * 0.025 - uTime * 0.9) * 0.6
             + sin((wp.x + wp.z) * 0.043 + uTime * 1.7) * 0.3;
+    // the swell dies away over the shallows: the mesh's cells are 60 m wide, and a tilted one cut the gently
+    // sloping beaches along a sawtooth of 20-30 m teeth; flat there, the waterline follows the sand
+    vec2 duv = wp.xz / uMapSize + 0.5;
+    float depth = 40.0;
+    if (duv.x > 0.0 && duv.x < 1.0 && duv.y > 0.0 && duv.y < 1.0) depth = texture2D(uDepth, duv).r * 40.0;
+    w *= smoothstep(0.5, 10.0, depth);
     // the lagoon is sheltered: barely any swell
     wp.y += w * mix(0.1, 1.0, smoothstep(1.15, 1.6, lagoaE(wp.xz)));
     vWorld = wp.xyz;
@@ -143,13 +151,14 @@ const frag = /* glsl */ `
     col = mix(col, white, clamp(foam, 0.0, 1.0) * 0.85);
     // the swash zone: a film of water over wet sand, glistening with the sky, and the thin lacy edge of
     // each wave running up the beach and sliding back (it used to be painted solid foam, a white strip)
-    float film = (1.0 - lagoon) * (1.0 - smoothstep(0.04, 0.55 + fn * 0.35, depth));
+    float sd = max(depth - 0.3, 0.0); // depth under the water's mean level (the mesh sits at -0.3; the bake measures from 0)
+    float film = (1.0 - lagoon) * (1.0 - smoothstep(0.02, 0.45 + fn * 0.3, sd));
     vec3 wetSand = vec3(0.30, 0.235, 0.14) * (0.75 + 0.5 * max(uSunDir.y, 0.0)) * mix(1.0, 0.05, uNight);
     vec3 wet = mix(wetSand, sky, 0.05 + 0.5 * fres);
     col = mix(col, wet, film * 0.85) + uSunColor * spec * film * 1.2; // (the glint off the film)
     float run = 0.5 + 0.5 * sin(uTime * 0.55 + fn * 4.0); // each wave's reach up the beach
-    float front = 0.06 + 0.42 * run;
-    float edge = (1.0 - smoothstep(0.0, 0.045 + 0.03 * fn, abs(depth - front))) * (0.45 + 0.55 * lace);
+    float front = 0.03 + 0.3 * run;
+    float edge = (1.0 - smoothstep(0.0, 0.04 + 0.03 * fn, abs(sd - front))) * (0.45 + 0.55 * lace);
     col = mix(col, white, (1.0 - lagoon) * edge * 0.75);
 
     gl_FragColor = vec4(col, 1.0);
