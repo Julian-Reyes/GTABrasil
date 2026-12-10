@@ -1,5 +1,5 @@
 // A test scene for the trees (open the game with ?treelab): the city's
-// current tree beside the five new species, a row of variants of each, and
+// old tree beside the current species, a row of variants of each, and
 // each species at its three levels of detail, with orbit controls, wind and
 // triangle counts. Nothing here touches the city.
 import { useMemo } from 'react'
@@ -9,75 +9,83 @@ import * as THREE from 'three'
 import { buildTree, SPECIES } from './treeGen.js'
 import { treeMaterials, updateTreeWind, treeWind } from './treeMaterials.js'
 import { roundTreeGeo, propMaterial } from '../propParts.js'
-import { SUN_DIR, SUN_COLOR, FOG_COLOR } from '../env.js'
+import { mulberry32 } from '../terrain.js'
+import { SUN_DIR, SUN_COLOR, FOG_COLOR, FOG, TIMES, timeOfDay } from '../env.js'
+import { skyEnvironment } from '../skyEnvironment.js'
+import Sky from '../Sky.jsx'
 
-const NEW = ['sibipiruna', 'flamboyant', 'ipe', 'amendoeira', 'palm']
-// the foliage bodies sit inside the leaf cards, so they're painted the leaves' average colour
-export const FOLIAGE = { sibipiruna: 0x5c8040, flamboyant: 0x617c3c, ipe: 0xb8901e, amendoeira: 0x4e7636, palm: 0x6e5a3a }
-const CARD_TINT = { sibipiruna: 0xffffff, flamboyant: 0xffffff, ipe: 0xffffff, amendoeira: 0xffffff, palm: 0xf2f4e8 }
+const SPECIES_ORDER = Object.keys(SPECIES)
 
-/** One tree as three instanced meshes (count 1), the way the city would draw them. */
-function treeObjects(species, seed, lod, x, z, rnd) {
+/** One tree, instanced the same way as in the city. */
+function treeObjects(species, seed, lod, x, z) {
   const m = treeMaterials()
   const t = buildTree(species, seed, lod)
   const group = new THREE.Group()
+  const rnd = mulberry32(seed * 839 + species.length * 173)
   const ry = rnd() * Math.PI * 2
   const s = 0.9 + rnd() * 0.25
-  const add = (geometry, material, color, cast = true) => {
+  const matrix = new THREE.Matrix4().compose(
+    new THREE.Vector3(x, 0, z),
+    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry),
+    new THREE.Vector3(s, s * (0.92 + rnd() * 0.16), s),
+  )
+  const add = (geometry, material) => {
     if (!geometry) return
     const mesh = new THREE.InstancedMesh(geometry, material, 1)
-    mesh.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry), new THREE.Vector3(s, s * (0.92 + rnd() * 0.16), s)))
-    mesh.setColorAt(0, new THREE.Color(color).offsetHSL((rnd() - 0.5) * 0.02, (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.05))
-    mesh.castShadow = cast
+    mesh.setMatrixAt(0, matrix)
+    mesh.setColorAt(0, new THREE.Color().multiplyScalar(0.95 + rnd() * 0.05))
+    mesh.castShadow = true
     mesh.receiveShadow = true
     if (material === m.cards) mesh.customDepthMaterial = m.cardDepth
     group.add(mesh)
   }
-  add(t.wood, m.wood, 0xffffff)
-  add(t.canopy, m.canopy, FOLIAGE[species])
-  add(t.cards, m.cards, CARD_TINT[species])
+  add(t.wood, m.wood)
+  add(t.canopy, m.canopy)
+  add(t.cards, m.cards)
   return { group, triangles: t.triangles, height: t.height * s }
 }
 
-function Scene() {
+function Scene({ species, lod }) {
   const { objects, labels } = useMemo(() => {
     const objects = [], labels = []
-    let seed = 1
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-    // row 0: the current tree, then the five species
+    if (species) {
+      const t = treeObjects(species, 1, lod, 0, 0)
+      return { objects: [t.group], labels }
+    }
+    // row 0: the old tree and the current species
     const oldGeo = roundTreeGeo()
     const old = new THREE.InstancedMesh(oldGeo, propMaterial(), 1)
     old.setMatrixAt(0, new THREE.Matrix4().makeTranslation(-18, 0, 0))
     old.setColorAt(0, new THREE.Color(0x356b2c))
     old.castShadow = true
     objects.push(old)
-    labels.push({ x: -18, y: 9, z: 0, text: `Current tree\n${oldGeo.attributes.position.count / 3} tris` })
-    NEW.forEach((sp, i) => {
+    labels.push({ x: -18, y: 9, z: 0, text: `Old tree\n${oldGeo.attributes.position.count / 3} tris` })
+    SPECIES_ORDER.forEach((sp, i) => {
       const x = -4 + i * 16
-      const t = treeObjects(sp, 1, 0, x, 0, rnd)
+      const t = treeObjects(sp, 1, 0, x, 0)
       objects.push(t.group)
       labels.push({ x, y: t.height + 2.5, z: 0, text: `${SPECIES[sp].name}\n${t.triangles} tris` })
     })
     // row 1: four more of each, from other seeds: height, crown, branching and colour all vary
-    NEW.forEach((sp, i) => {
+    SPECIES_ORDER.forEach((sp, i) => {
       for (let v = 0; v < 4; v++) {
-        const t = treeObjects(sp, 2 + v, 0, -8 + i * 16 + (v % 2) * 8, -20 - Math.floor(v / 2) * 12, rnd)
+        const t = treeObjects(sp, 2 + v, 0, -8 + i * 16 + (v % 2) * 8, -20 - Math.floor(v / 2) * 12)
         objects.push(t.group)
       }
     })
     labels.push({ x: -22, y: 2, z: -26, text: 'Variants →' })
-    // row 2: each species at its three levels of detail
-    NEW.forEach((sp, i) => {
+    // One row per LOD so silhouettes can be compared without overlapping.
+    SPECIES_ORDER.forEach((sp, i) => {
       for (let lod = 0; lod < 3; lod++) {
-        const x = -10 + i * 16 + lod * 6
-        const t = treeObjects(sp, 1, lod, x, -52, rnd)
+        const x = -4 + i * 16, z = -52 - lod * 15
+        const t = treeObjects(sp, 1, lod, x, z)
         objects.push(t.group)
-        labels.push({ x, y: t.height + 1.5, z: -52, text: `LOD ${lod}\n${t.triangles}` })
+        labels.push({ x, y: t.height + 1.5, z, text: `LOD ${lod}\n${t.triangles}` })
       }
     })
     labels.push({ x: -22, y: 2, z: -52, text: 'Levels of detail →' })
     return { objects, labels }
-  }, [])
+  }, [species, lod])
 
   useFrame(({ clock }) => updateTreeWind(clock.elapsedTime))
 
@@ -108,29 +116,50 @@ function Ground() {
 }
 
 export default function TreeLab() {
+  const query = new URLSearchParams(window.location.search)
+  const selection = query.get('treelab')
+  const species = SPECIES_ORDER.includes(selection) ? selection : null
+  const requestedLod = Number(query.get('lod'))
+  const lod = [0, 1, 2].includes(requestedLod) ? requestedLod : 0
+  const preset = TIMES[timeOfDay]
+  const environment = useMemo(() => skyEnvironment(), [])
   const sun = SUN_DIR.clone().multiplyScalar(80)
+  const distance = [12, 80, 240][lod]
+  const angle = Math.atan2(SUN_DIR.z, SUN_DIR.x) + (query.has('backlit') ? Math.PI - 0.22 : 0.92)
+  const position = species ? [Math.cos(angle) * distance, 1.65, Math.sin(angle) * distance] : [30, 19, 78]
+  const target = species ? [0, SPECIES[species].height[0] * 0.72, 0] : [30, 4, 0]
+  const shadowSize = species ? 12 : 83
   return (
     <>
-      <Canvas shadows camera={{ fov: 45, position: [22, 9, 26], near: 0.5, far: 1000 }} style={{ position: 'fixed', inset: 0 }} gl={{ antialias: true }}>
+      <Canvas
+        shadows
+        camera={{ fov: 45, position, near: 0.5, far: 1500 }}
+        style={{ position: 'fixed', inset: 0 }}
+        gl={{ antialias: true }}
+        onCreated={({ scene }) => { scene.environmentIntensity = preset.env }}
+      >
         <color attach="background" args={[FOG_COLOR]} />
-        <fog attach="fog" args={[FOG_COLOR, 120, 400]} />
-        <hemisphereLight args={['#c4d8ff', '#9a7a5a', 1.05]} />
-        <ambientLight intensity={0.15} />
+        <fog attach="fog" args={[FOG_COLOR, FOG.near, FOG.far]} />
+        <primitive attach="environment" object={environment} />
+        <hemisphereLight args={preset.hemi} />
+        <ambientLight intensity={preset.ambient} />
         <directionalLight
-          position={[sun.x, Math.max(30, sun.y), sun.z]}
+          position={sun}
           color={SUN_COLOR}
-          intensity={3}
+          intensity={preset.sunIntensity}
           castShadow
           shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-60}
-          shadow-camera-right={60}
-          shadow-camera-top={60}
-          shadow-camera-bottom={-60}
+          shadow-camera-left={-shadowSize}
+          shadow-camera-right={shadowSize}
+          shadow-camera-top={shadowSize}
+          shadow-camera-bottom={-shadowSize}
           shadow-bias={-0.0005}
+          shadow-normalBias={0.04}
         />
+        <Sky />
         <Ground />
-        <Scene />
-        <OrbitControls target={[24, 4, 0]} maxPolarAngle={Math.PI * 0.49} />
+        <Scene species={species} lod={lod} />
+        <OrbitControls target={target} maxPolarAngle={Math.PI * 0.65} />
       </Canvas>
       <div style={{ position: 'fixed', left: 12, top: 10, font: '13px system-ui', color: '#222', background: 'rgba(255,255,255,0.8)', padding: '6px 10px', borderRadius: 6 }}>
         Tree lab · drag to orbit, scroll to zoom ·{' '}

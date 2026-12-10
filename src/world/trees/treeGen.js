@@ -1,24 +1,11 @@
-// Procedural trees of Rio's streets and squares: sibipiruna, flamboyant,
-// ipê-amarelo, amendoeira and the coconut palm.
-//
-// A tree is a curved, tapering trunk that forks into limbs and thinner
-// branches (each a tube along a gentle curve), and a crown of 12–25 foliage
-// clusters at the branch tips. A cluster is a noise-deformed body (so its
-// silhouette is irregular, never a ball) dressed with alpha-cut leaf cards
-// painted per species (treeTextures.js) that break up its outline. The
-// shading is baked into vertex colours: ambient occlusion deeper in the crown
-// and lower on each cluster, but never black underneath; normals are bent
-// toward the crown's centre so the whole crown lights softly as one mass.
-// `aSway` (0 at the roots, 1 at the leaf tips) drives the wind in the shader.
-//
-// buildTree(species, seed, lod) returns separate geometries for the wood,
-// the foliage bodies and the leaf cards (one material each, shared by every
-// tree), at three levels of detail: 0 close up with leaf cards, 1 bodies
-// only, 2 a handful of coarse masses for the distance.
+// Procedural trees for Rio's streets and squares. Broadleaf crowns are built
+// from sprays along the outer branches. All three LODs share the same wood
+// layout and crown, with progressively coarser alpha-cut foliage cards.
+// `aSway` runs from 0 at the roots to 1 at the tips.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { mulberry32 } from '../terrain.js'
-import { LEAF_TILE, LEAF_COLS, LEAF_ROWS, BARK_TILE, BARK_TILES } from './treeTextures.js'
+import { LEAF_TILE, BARK_TILE, BARK_TILES, leafUV } from './treeTextures.js'
 
 const { Vector3 } = THREE
 const UP = new Vector3(0, 1, 0)
@@ -28,27 +15,35 @@ export const SPECIES = {
   sibipiruna: {
     name: 'Sibipiruna',
     height: [6.5, 8.5], trunk: 0.22, fork: [0.42, 0.52], limbs: [4, 5], spread: [0.5, 0.85], limbLength: [2.4, 3.2],
-    subs: [2, 3], clusters: [18, 22], clusterSize: [1.05, 1.45], squash: 0.72, bend: 0.25,
-    bark: BARK_TILE.smoothGrey, tiles: [LEAF_TILE.pinnate, LEAF_TILE.pinnate, LEAF_TILE.pinnate, LEAF_TILE.sibipirunaFlowers],
-    body: 0x5f8a42, cards: 22,
+    subs: [2, 3], spray: 0.59, squash: 0.79, bend: 0.25,
+    bark: BARK_TILE.smoothGrey, tile: LEAF_TILE.pinnate, accent: LEAF_TILE.sibipirunaFlowers, accentShare: 0.16,
+    distant: LEAF_TILE.sibipirunaCanopy, cards: [1400, 270, 82],
   },
   flamboyant: {
     name: 'Flamboyant',
     height: [5.2, 6.5], trunk: 0.26, fork: [0.34, 0.42], limbs: [5, 6], spread: [1.0, 1.25], limbLength: [2.8, 3.8],
-    subs: [2, 3], clusters: [20, 25], clusterSize: [1.0, 1.35], squash: 0.5, bend: 0.12,
-    bark: BARK_TILE.greyBrown, tiles: [LEAF_TILE.fern, LEAF_TILE.flamboyantFlowers, LEAF_TILE.flamboyantFlowers, LEAF_TILE.flamboyantFlowers],
-    body: 0x6a7f3c, cards: 22, bloomBody: 0xb8442a,
+    subs: [2, 3], spray: 0.61, squash: 0.63, bend: 0.12,
+    bark: BARK_TILE.greyBrown, tile: LEAF_TILE.fern, accent: LEAF_TILE.flamboyantFlowers, accentShare: 0.65,
+    distant: LEAF_TILE.flamboyantCanopy, cards: [1600, 300, 94],
   },
   ipe: {
     name: 'Ipê-amarelo',
     height: [5.5, 7.2], trunk: 0.2, fork: [0.48, 0.58], limbs: [3, 4], spread: [0.35, 0.7], limbLength: [1.9, 2.7],
-    subs: [2, 3], clusters: [13, 17], clusterSize: [0.8, 1.15], squash: 0.85, bend: 0.3,
-    bark: BARK_TILE.darkRough, tiles: [LEAF_TILE.ipeFlowers], body: 0xd8a818, cards: 22,
+    subs: [2, 3], spray: 0.50, squash: 0.88, bend: 0.3,
+    bark: BARK_TILE.darkRough, tile: LEAF_TILE.ipeLeaves, accent: LEAF_TILE.ipeFlowers, accentShare: 0.86,
+    distant: LEAF_TILE.ipeCanopy, cards: [1020, 220, 76],
   },
   amendoeira: {
     name: 'Amendoeira',
-    height: [6, 8], trunk: 0.24, tiers: [3, 4], whorl: [3, 5], tierSpread: [2.6, 1.4], clusterSize: [0.95, 1.3], squash: 0.68,
-    bark: BARK_TILE.greyBrown, tiles: [LEAF_TILE.broad, LEAF_TILE.broad, LEAF_TILE.broad, LEAF_TILE.broadRed], body: 0x55803a, cards: 20,
+    height: [6, 8], trunk: 0.24, tiers: [3, 4], whorl: [3, 5], tierSpread: [2.6, 1.4], spray: 0.61, squash: 0.83,
+    bark: BARK_TILE.greyBrown, tile: LEAF_TILE.broad, accent: LEAF_TILE.broadRed, accentShare: 0.13,
+    distant: LEAF_TILE.amendoeiraCanopy, cards: [1270, 330, 76],
+  },
+  oiti: {
+    name: 'Oiti',
+    height: [6.2, 8.3], trunk: 0.26, fork: [0.43, 0.52], limbs: [4, 5], spread: [0.65, 0.93], limbLength: [2.5, 3.2],
+    subs: [2, 3], spray: 0.62, squash: 0.92, bend: 0.23,
+    bark: BARK_TILE.darkRough, tile: LEAF_TILE.oiti, distant: LEAF_TILE.oitiCanopy, cards: [1420, 290, 86],
   },
   palm: { name: 'Coqueiro', height: [8, 11], trunk: 0.2, fronds: [13, 16], bark: BARK_TILE.palm },
 }
@@ -157,182 +152,163 @@ function curvePath(rnd, start, dir, length, bend) {
 /** A direction `spread` radians off vertical, toward azimuth a. */
 const outward = (spread, a) => new Vector3(Math.sin(spread) * Math.cos(a), Math.cos(spread), Math.sin(spread) * Math.sin(a))
 
-/**
- * The branching skeleton of a broadleaf tree: draws the wood into `mesh` and
- * returns the branch tips where foliage clusters grow.
- */
-function skeleton(mesh, rnd, sp, lod) {
+/** Return the same foliage-bearing branches at every LOD, even where wood is omitted. */
+function skeleton(mesh, rnd, barkRnd, sp, lod) {
   const H = between(rnd, sp.height)
   const sides = [7, 5, 4][lod]
   const tint = 0.85 + rnd() * 0.2
-  const tips = []
+  const branches = []
   const lean = new Vector3((rnd() - 0.5) * 0.5, 0, (rnd() - 0.5) * 0.5)
+  const tube = (points, r0, r1, sides, segments, s0, s1) =>
+    limb(mesh, barkRnd, points, r0, r1, sides, segments, sp.bark, s0, s1, tint)
   if (sp.tiers) {
-    // the amendoeira: a straight trunk with whorls of near-horizontal branches in tiers
+    // Stagger the almond's whorls and let the ends of some boughs grow up into the next layer.
     const top = new Vector3(lean.x * 0.4, H, lean.z * 0.4)
-    limb(mesh, rnd, [new Vector3(0, 0, 0), new Vector3(lean.x * 0.2, H * 0.5, lean.z * 0.2), top], sp.trunk, sp.trunk * 0.3, sides, 8, sp.bark, 0, 0.25, tint)
+    const trunk = [new Vector3(), top.clone().multiplyScalar(0.5), top]
+    tube(trunk, sp.trunk, sp.trunk * 0.12, sides, lod === 2 ? 6 : 8, 0, 0.34)
     const tiers = intBetween(rnd, sp.tiers)
     for (let t = 0; t < tiers; t++) {
-      const f = 0.42 + (t / Math.max(1, tiers - 1)) * 0.5
-      const y = H * f
-      const at = new Vector3(lean.x * 0.4 * f, y, lean.z * 0.4 * f)
-      const reach = sp.tierSpread[0] + (sp.tierSpread[1] - sp.tierSpread[0]) * (t / Math.max(1, tiers - 1))
+      const level = t / (tiers - 1)
+      const f = 0.44 + level * 0.48
+      const reach = THREE.MathUtils.lerp(sp.tierSpread[0], sp.tierSpread[1], level)
       const n = intBetween(rnd, sp.whorl)
       const a0 = rnd() * Math.PI * 2
       for (let k = 0; k < n; k++) {
         const a = a0 + (k / n) * Math.PI * 2 + (rnd() - 0.5) * 0.5
-        const dir = outward(1.25 + (rnd() - 0.5) * 0.2, a)
-        const path = curvePath(rnd, at, dir, reach * (0.85 + rnd() * 0.3), 0.08)
-        if (lod < 2) limb(mesh, rnd, path, sp.trunk * 0.38 * (1 - f * 0.5), 0.025, sides, 4, sp.bark, 0.2, 0.55, tint)
-        tips.push({ p: path[2], dir, depth: 1 })
-        tips.push({ p: path[1].clone().lerp(path[2], 0.35), dir, depth: 1, small: true })
+        const at = top.clone().multiplyScalar(f + (rnd() - 0.5) * 0.05)
+        const dir = outward(1.32 + (rnd() - 0.5) * 0.32, a)
+        const path = curvePath(rnd, at, dir, reach * (0.83 + rnd() * 0.34), 0.09)
+        if (lod < 2) tube(path, sp.trunk * 0.38 * (1 - f * 0.5), 0.016, sides, lod === 0 ? 3 : 2, 0.2, 0.6)
+        branches.push({ path, start: 0.27 })
+        const from = path[1].clone().lerp(path[2], 0.32 + rnd() * 0.30)
+        const offshoot = curvePath(rnd, from, outward(0.68 + rnd() * 0.46, a + (rnd() - 0.5) * 1.7), 0.55 + rnd() * 0.55, 0.20)
+        if (lod === 0) tube(offshoot, sp.trunk * 0.09, 0.008, 3, 2, 0.4, 0.72)
+        branches.push({ path: offshoot, start: 0.25 })
       }
     }
-    tips.push({ p: top.clone().add(new Vector3(0, 0.3, 0)), dir: UP, depth: 1 })
-    return { tips, height: H }
+    branches.push({ path: trunk, start: 0.86 })
+    return { branches, height: H }
   }
-  // trunk up to the fork, curving a little
+
   const forkY = H * between(rnd, sp.fork)
   const fork = new Vector3(lean.x, forkY, lean.z)
-  limb(mesh, rnd, [new Vector3(0, 0, 0), new Vector3(lean.x * 0.25 + (rnd() - 0.5) * 0.25, forkY * 0.5, lean.z * 0.25 + (rnd() - 0.5) * 0.25), fork], sp.trunk, sp.trunk * 0.72, sides, 8, sp.bark, 0, 0.1, tint)
+  const trunk = [new Vector3(), new Vector3(lean.x * 0.25 + (rnd() - 0.5) * 0.25, forkY * 0.5, lean.z * 0.25 + (rnd() - 0.5) * 0.25), fork]
+  tube(trunk, sp.trunk, sp.trunk * 0.72, sides, lod === 2 ? 6 : 8, 0, 0.1)
   const limbs = intBetween(rnd, sp.limbs)
   const a0 = rnd() * Math.PI * 2
-  const crownH = H - forkY
   for (let k = 0; k < limbs; k++) {
     const a = a0 + (k / limbs) * Math.PI * 2 + (rnd() - 0.5) * 0.7
     const spread = between(rnd, sp.spread)
-    const dir = outward(spread, a)
-    const len = between(rnd, sp.limbLength) * (crownH / 3.2) * 0.9
-    const path = curvePath(rnd, fork, dir, len, sp.bend)
+    const len = between(rnd, sp.limbLength) * ((H - forkY) / 3.2) * 0.9
+    const path = curvePath(rnd, fork, outward(spread, a), len, sp.bend)
     const r0 = sp.trunk * 0.55
-    limb(mesh, rnd, path, r0, r0 * 0.42, sides, lod === 2 ? 2 : 4, sp.bark, 0.1, 0.35, tint)
-    // sub-branches from the outer part of the limb, thinner again
+    tube(path, r0, r0 * 0.32, sides, [4, 3, 2][lod], 0.1, 0.47)
+    branches.push({ path, start: 0.61 })
     const subs = intBetween(rnd, sp.subs)
     for (let s = 0; s < subs; s++) {
-      const from = path[1].clone().lerp(path[2], 0.3 + rnd() * 0.7)
-      const sdir = outward(Math.min(1.45, spread + (rnd() - 0.3) * 0.7), a + (rnd() - 0.5) * 1.6)
-      const spath = curvePath(rnd, from, sdir, len * (0.45 + rnd() * 0.3), sp.bend + 0.1)
-      if (lod === 0) limb(mesh, rnd, spath, r0 * 0.38, 0.02, 4, 3, sp.bark, 0.35, 0.6, tint)
-      tips.push({ p: spath[2], dir: sdir, depth: 2 })
+      const from = path[1].clone().lerp(path[2], 0.16 + (s + rnd()) / subs * 0.72)
+      const sdir = outward(Math.min(1.45, spread + (rnd() - 0.3) * 0.84), a + (s % 2 ? 1 : -1) * (0.28 + rnd() * 0.65))
+      const offshoot = curvePath(rnd, from, sdir, len * (0.43 + rnd() * 0.31), sp.bend + 0.04)
+      if (lod === 0) tube(offshoot, r0 * 0.34, 0.011, 4, 3, 0.38, 0.73)
+      branches.push({ path: offshoot, start: 0.30 })
     }
-    tips.push({ p: path[2], dir, depth: 1 })
   }
-  return { tips, height: H }
+  return { branches, height: H }
 }
 
 // ---- foliage ---------------------------------------------------------------------------------
 
-/** A unit icosphere, its triangles as vertex triples, with a key per distinct corner (so noise keeps it closed). */
-const ICO = [0, 1].map((detail) => {
-  const g = new THREE.IcosahedronGeometry(1, detail)
-  const p = g.attributes.position
-  return Array.from({ length: p.count }, (_, i) => new Vector3(p.getX(i), p.getY(i), p.getZ(i)))
-})
-
 /**
- * Lay out the crown: one cluster per branch tip (dropping or adding a few to
- * stay inside the species' range), each with a centre, radii and a shade.
+ * Cluster centres follow the terminal branches in overlapping groups.
+ * Side shoots alternate along the branch and tuck some foliage into the crown.
  */
-function crown(rnd, sp, tips) {
-  const want = intBetween(rnd, sp.clusters || [14, 18])
-  const list = tips.slice()
-  // too few tips: fill in between neighbouring ones, a little higher
-  while (list.length < want) {
-    const a = list[Math.floor(rnd() * tips.length)], b = list[Math.floor(rnd() * tips.length)]
-    const p = a.p.clone().lerp(b.p, 0.3 + rnd() * 0.4).add(new Vector3((rnd() - 0.5) * 0.8, 0.5 + rnd() * 0.6, (rnd() - 0.5) * 0.8))
-    list.push({ p, dir: a.dir, depth: 2, filler: true })
-  }
-  while (list.length > want) list.splice(Math.floor(rnd() * list.length), 1)
-  const clusters = list.map((t) => {
-    const r = between(rnd, sp.clusterSize) * (t.small ? 0.75 : 1)
-    return {
-      c: t.p.clone().addScaledVector(t.dir, r * 0.25).add(new Vector3(0, r * 0.35, 0)),
-      r,
-      squash: sp.squash * (0.85 + rnd() * 0.3),
-      shade: 0.9 + rnd() * 0.18,
-      tile: sp.tiles[Math.floor(rnd() * sp.tiles.length)],
-      seed: rnd() * 100,
-    }
-  })
+function crown(rnd, sp, branches) {
+  const clusters = []
   const centre = new Vector3()
-  for (const k of clusters) centre.add(k.c)
+  let low = Infinity, high = -Infinity, width = 0
+  for (const { path, start } of branches) {
+    const curve = new THREE.CatmullRomCurve3(path)
+    const count = Math.max(2, Math.ceil(curve.getLength() * (1 - start) / 0.27))
+    for (let i = 0; i < count; i++) {
+      const t = THREE.MathUtils.lerp(start, 1, (i + rnd() * 0.6) / (count - 0.4))
+      const dir = curve.getTangent(t)
+      const side = new Vector3().crossVectors(UP, dir).normalize()
+      const r = sp.spray * (0.76 + rnd() * 0.43)
+      const c = curve.getPoint(t).addScaledVector(side, (i % 2 ? 1 : -1) * r * (0.12 + rnd() * 0.51))
+      c.y += r * (0.15 + rnd() * 0.64)
+      clusters.push({ c, dir, r, shade: 0.9 + rnd() * 0.19, accent: rnd() < (sp.accentShare ?? 0) })
+      centre.add(c)
+      low = Math.min(low, c.y - r * sp.squash)
+      high = Math.max(high, c.y + r * sp.squash)
+    }
+  }
   centre.divideScalar(clusters.length)
-  let radius = 0
-  for (const k of clusters) radius = Math.max(radius, k.c.distanceTo(centre) + k.r)
-  return { clusters, centre, radius }
+  for (const { c, r } of clusters) width = Math.max(width, Math.hypot(c.x - centre.x, c.z - centre.z) + r)
+  return { clusters, centre, width, low, high }
 }
 
-/** Baked ambient occlusion: darker toward the crown's heart and on each cluster's underside, never black. */
-function occlusion(p, k, cr) {
-  const outer = Math.min(1, p.distanceTo(cr.centre) / cr.radius)
-  const below = Math.max(0, Math.min(1, (p.y - (k.c.y - k.r * k.squash)) / (2 * k.r * k.squash)))
-  const deep = Math.min(1, k.c.distanceTo(cr.centre) / cr.radius)
-  return Math.max(0.62, (0.62 + 0.38 * outer) * (0.84 + 0.2 * below) * (0.9 + 0.12 * deep) * k.shade)
+/** Darken crowded interior shoots and the underside, with light and dark patches across the outer crown. */
+function crownLight(p, k, cr) {
+  const x = (p.x - cr.centre.x) / cr.width
+  const z = (p.z - cr.centre.z) / cr.width
+  const h = (p.y - cr.low) / (cr.high - cr.low)
+  const shell = THREE.MathUtils.smoothstep(Math.hypot(x, z, (h - 0.47) * 1.35), 0.18, 0.86)
+  const fromAbove = THREE.MathUtils.smoothstep(h, 0.14, 0.96)
+  const patches = noise3(p.x * 1.8 + 12, p.y * 1.8, p.z * 1.8) - 0.5
+  return THREE.MathUtils.clamp((0.42 + 0.36 * shell + 0.26 * fromAbove + patches * 0.32) * k.shade, 0.32, 1.05)
 }
 
-/** Bend a normal toward the crown's outward direction, so the crown lights as one soft mass. */
-function softNormal(n, p, cr, amount) {
-  const out = p.clone().sub(cr.centre).normalize()
-  return n.clone().lerp(out, amount).normalize()
-}
-
-/**
- * A cluster's body: a noise-deformed icosphere, flattened beneath. Close up
- * it sits inside the leaf cards as the darker depth of the foliage (`inner`);
- * further out it is the foliage.
- */
-function clusterBody(mesh, k, cr, detail, grow = 1, inner = 1) {
-  const tris = ICO[detail]
-  const cache = new Map()
-  const shape = (v) => {
-    const key = `${v.x.toFixed(4)},${v.y.toFixed(4)},${v.z.toFixed(4)}`
-    if (cache.has(key)) return cache.get(key)
-    const f = 0.72 + 0.56 * noise3(v.x * 1.6 + k.seed, v.y * 1.6, v.z * 1.6 - k.seed)
-    let y = v.y * k.squash
-    if (y < -0.3 * k.squash) y = -0.3 * k.squash + (y + 0.3 * k.squash) * 0.35
-    const p = new Vector3(v.x * f, y * f, v.z * f).multiplyScalar(k.r * grow).add(k.c)
-    cache.set(key, p)
-    return p
-  }
-  for (let i = 0; i < tris.length; i += 3) {
-    const a = shape(tris[i]), b = shape(tris[i + 1]), c = shape(tris[i + 2])
-    // smooth: each corner's normal points out from the cluster's middle, then toward the crown's outside
-    for (const p of [a, b, c]) {
-      const n = p.clone().sub(k.c)
-      n.y /= k.squash * k.squash
-      mesh.vert(p, softNormal(n.normalize(), p, cr, 0.45), 0, 0, occlusion(p, k, cr) * inner, 0.6)
-    }
+function sprayCard(mesh, rnd, sp, k, cr, width, tile) {
+  // Both the positions and the card's long axis follow the shoot, with
+  // enough spread and roll to break up the silhouette from every side.
+  const jitter = new Vector3(rnd() - 0.5, (rnd() - 0.5) * sp.squash, rnd() - 0.5)
+  const pos = k.c.clone().addScaledVector(jitter, k.r * 1.8)
+  const along = k.dir.clone().add(new Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(1.65)).normalize()
+  const across = new Vector3().crossVectors(along, UP)
+  if (across.lengthSq() < 1e-4) across.set(1, 0, 0)
+  across.normalize().applyAxisAngle(along, (rnd() - 0.5) * Math.PI)
+  const n = new Vector3().crossVectors(across, along)
+  const out = pos.clone().sub(cr.centre)
+  out.y *= 1.28
+  out.normalize()
+  if (n.dot(out) < 0) n.negate()
+  const half = width * (0.42 + rnd() * 0.15)
+  const [u0, v0, u1, v1] = leafUV(tile)
+  const corners = [
+    [-1, -1, u0, v0], [1, -1, u1, v0], [1, 1, u1, v1], [-1, 1, u0, v1],
+  ].map(([x, y, u, v]) => {
+    const p = pos.clone().addScaledVector(across, x * half).addScaledVector(along, y * half)
+    const light = crownLight(p, k, cr)
+    return { p, u, v, light, sway: 0.58 + 0.37 * (y + 1) / 2 }
+  })
+  const normal = n.lerp(out, 0.62).normalize()
+  for (const i of [0, 1, 2, 0, 2, 3]) {
+    const { p, u, v, light, sway } = corners[i]
+    mesh.vert(p, normal, u, v, light, sway)
   }
 }
 
-/** Leaf cards round a cluster: alpha-cut sprays facing mostly outward, tilted and rolled at random. */
-function clusterCards(mesh, rnd, k, cr, count) {
-  const away = k.c.clone().sub(cr.centre).normalize()
-  const col = k.tile % LEAF_COLS, row = Math.floor(k.tile / LEAF_COLS)
-  const u0 = col / LEAF_COLS + 0.004, u1 = (col + 1) / LEAF_COLS - 0.004
-  const v1 = 1 - row / LEAF_ROWS - 0.004, v0 = 1 - (row + 1) / LEAF_ROWS + 0.004
+function crownCards(mesh, rnd, sp, cr, lod) {
+  const count = sp.cards[lod]
+  const { clusters } = cr
   for (let i = 0; i < count; i++) {
-    const rand = new Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize()
-    const dir = rand.addScaledVector(away, 0.7).addScaledVector(UP, 0.35).normalize()
-    const pos = k.c.clone().add(new Vector3(dir.x, dir.y * k.squash, dir.z).multiplyScalar(k.r * (0.45 + rnd() * 0.55)))
-    const size = k.r * (1.05 + rnd() * 0.5)
-    const n = dir.clone().add(new Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.9)).normalize()
-    let t = new Vector3().crossVectors(n, UP)
-    if (t.lengthSq() < 1e-3) t.set(1, 0, 0)
-    t.normalize()
-    let b = new Vector3().crossVectors(t, n)
-    const roll = rnd() * Math.PI * 2
-    const tr = t.clone().multiplyScalar(Math.cos(roll)).addScaledVector(b, Math.sin(roll))
-    b = new Vector3().crossVectors(tr, n)
-    t = tr
-    const h = size / 2
-    const corner = (sx, sy) => pos.clone().addScaledVector(t, sx * h).addScaledVector(b, sy * h).addScaledVector(UP, sy < 0 ? -0.08 * size : 0)
-    const P = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)]
-    const UV = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]
-    for (const j of [0, 1, 2, 0, 2, 3]) {
-      const p = P[j]
-      mesh.vert(p, softNormal(n, p, cr, 0.75), UV[j][0], UV[j][1], Math.min(1.08, occlusion(p, k, cr) * 1.08), 1)
-    }
+    // Sample the full branch network at each LOD, including its outer tips.
+    const k = clusters[Math.floor(((i + 0.5) / count) * clusters.length)]
+    const tile = lod === 0 ? (k.accent ? sp.accent : sp.tile) : sp.distant
+    sprayCard(mesh, rnd, sp, k, cr, [0.70, 1.24, 1.73][lod] * (0.83 + k.r * 0.29), tile)
+  }
+}
+
+// The palm's crownshaft and coconuts are small solid meshes.
+const palmBodyVertices = new THREE.IcosahedronGeometry(1, 0).attributes.position
+function palmBody(mesh, k, top) {
+  for (let i = 0; i < palmBodyVertices.count; i++) {
+    const n = new Vector3().fromBufferAttribute(palmBodyVertices, i)
+    const f = 0.72 + 0.56 * noise3(n.x * 1.6 + k.seed, n.y * 1.6, n.z * 1.6 - k.seed)
+    const y = n.y < -0.3 ? -0.3 + (n.y + 0.3) * 0.35 : n.y
+    const p = new Vector3(n.x, y, n.z).multiplyScalar(f * k.r).add(k.c)
+    const normal = n.lerp(p.clone().sub(top).normalize(), 0.45).normalize()
+    mesh.vert(p, normal, 0, 0, 0.62, 0.6)
   }
 }
 
@@ -345,22 +321,19 @@ function palm(rnd, sp, lod, wood, canopy, cards) {
   const tint = 0.9 + rnd() * 0.15
   // a slender trunk, curving as coconut palms do, ringed bark
   limb(wood, rnd, [new Vector3(0, 0, 0), new Vector3(lean.x * 0.15, H * 0.45, lean.z * 0.15), new Vector3(lean.x * 0.55, H * 0.8, lean.z * 0.55), top], sp.trunk * 1.3, sp.trunk * 0.75, [7, 5, 4][lod], 10, sp.bark, 0, 0.25, tint)
-  const cr = { centre: top.clone(), radius: 4 }
   // the crown's knob and a bunch of coconuts under the fronds
-  const knob = { c: top.clone().add(new Vector3(0, 0.15, 0)), r: 0.32, squash: 1, shade: 0.75, seed: rnd() * 10 }
-  clusterBody(canopy, knob, cr, 0)
+  const knob = { c: top.clone().add(new Vector3(0, 0.15, 0)), r: 0.32, seed: rnd() * 10 }
+  palmBody(canopy, knob, top)
   if (lod < 2) {
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + rnd()
-      const nut = { c: top.clone().add(new Vector3(Math.cos(a) * 0.28, -0.25 - rnd() * 0.2, Math.sin(a) * 0.28)), r: 0.13, squash: 1, shade: 0.7, seed: rnd() * 10 }
-      clusterBody(canopy, nut, cr, 0)
+      const nut = { c: top.clone().add(new Vector3(Math.cos(a) * 0.28, -0.25 - rnd() * 0.2, Math.sin(a) * 0.28)), r: 0.13, seed: rnd() * 10 }
+      palmBody(canopy, nut, top)
     }
   }
   const fronds = lod === 2 ? 8 : intBetween(rnd, sp.fronds)
   const segs = [8, 5, 3][lod]
-  const col = LEAF_TILE.frond % LEAF_COLS, row = Math.floor(LEAF_TILE.frond / LEAF_COLS)
-  const u0 = col / LEAF_COLS + 0.004, u1 = (col + 1) / LEAF_COLS - 0.004
-  const v1 = 1 - row / LEAF_ROWS - 0.004, v0 = 1 - (row + 1) / LEAF_ROWS + 0.004
+  const [u0, v0, u1, v1] = leafUV(LEAF_TILE.frond)
   for (let f = 0; f < fronds; f++) {
     const a = (f / fronds) * Math.PI * 2 + (rnd() - 0.5) * 0.4
     const lower = f % 3 === 0 // older fronds hang lower and yellower
@@ -390,14 +363,13 @@ function palm(rnd, sp, lod, wood, canopy, cards) {
         for (const q of [0, 1, 2, 0, 2, 3]) {
           const [p, jj, tt] = quad[q]
           const [u, v] = uv(jj, tt)
-          mesh2(cards, p, softNormal(n, p, cr, 0.35), u, v, shade * (0.72 + 0.3 * tt), tt)
+          cards.vert(p, n.clone().lerp(p.clone().sub(top).normalize(), 0.35).normalize(), u, v, shade * (0.72 + 0.3 * tt), tt)
         }
       }
     }
   }
   return H
 }
-const mesh2 = (m, p, n, u, v, c, s) => m.vert(p, n, u, v, c, s)
 
 // ---- assembly -----------------------------------------------------------------------------------
 
@@ -413,27 +385,15 @@ export function buildTree(species, seed = 1, lod = 0) {
   if (species === 'palm') {
     height = palm(rnd, sp, lod, wood, canopy, cards)
   } else {
-    const sk = skeleton(wood, rnd, sp, lod)
+    const barkRnd = mulberry32(seed * 13007 + 571)
+    const sk = skeleton(wood, rnd, barkRnd, sp, lod)
     height = sk.height
-    const cr = crown(rnd, sp, sk.tips)
-    if (lod === 2) {
-      // a few coarse masses standing in for the whole crown
-      const sorted = cr.clusters.slice().sort((a, b) => b.r - a.r)
-      const keep = sorted.filter((_, i) => i % Math.ceil(cr.clusters.length / 6) === 0)
-      for (const k of keep) clusterBody(canopy, { ...k, r: k.r * 1.6 }, cr, 0)
-    } else {
-      for (const k of cr.clusters) {
-        clusterBody(canopy, k, cr, lod === 1 ? 0 : 1, lod === 1 ? 1.1 : 0.7, lod === 0 ? 0.82 : 1)
-        if (lod === 0) clusterCards(cards, rnd, k, cr, sp.cards)
-      }
-    }
+    const cr = crown(rnd, sp, sk.branches)
+    crownCards(cards, rnd, sp, cr, lod)
   }
   const out = { wood: wood.geometry(), canopy: canopy.geometry(), cards: cards.geometry(), height }
   out.triangles = wood.count + canopy.count + cards.count
   return out
 }
-
-/** The colour a species' foliage bodies are painted (vertex colours are shade only; this tints them). */
-export const bodyColor = (species) => SPECIES[species].body ?? 0x5f8a42
 
 export { mergeGeometries }

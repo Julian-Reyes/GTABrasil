@@ -27,7 +27,44 @@ const WIND = /* glsl */ `
   #endif
 `
 
-function withWind(material, key, flutter = false) {
+// Reuse the directional light's shadowed colour so nearby buildings and
+// the canopy can block transmission just as they block direct reflection.
+const LEAF_LIGHT = /* glsl */ `
+  #if UNROLLED_LOOP_INDEX == 0
+    float leafBacklight = saturate( -dot( directLight.direction, geometryViewDir ) );
+    float leafRim = 1.0 - abs( dot( geometryNormal, geometryViewDir ) );
+    float leafThickness = 0.42 - 0.32 * dot( geometryNormal, directLight.direction );
+    float leafScatter = leafThickness * (0.25 + 0.75 * pow3( leafBacklight ));
+    leafScatter += 0.11 * leafRim * leafRim * leafBacklight;
+    reflectedLight.directDiffuse += directLight.color * material.diffuseColor
+      * vec3( 1.12, 1.02, 0.62 ) * leafScatter * leafExposure;
+  #endif
+`
+
+function lightLeaves(source) {
+  // Read the chunk at compile time to pick up the city's near-shadow patch.
+  const lighting = THREE.ShaderChunk.lights_fragment_begin.replace(
+    /(getDirectionalLightInfo\( directionalLight, directLight \);[\s\S]*?)(\s*}\s*#pragma unroll_loop_end)/,
+    (_, loop, end) => loop + LEAF_LIGHT + end,
+  )
+  return source
+    .replace('#include <color_fragment>', /* glsl */ `
+      #include <color_fragment>
+      float leafExposure = smoothstep( 0.36, 0.98, vColor.r );
+      diffuseColor.rgb *= mix( vec3( 0.73, 0.89, 1.13 ), vec3( 1.0 ), leafExposure );
+    `)
+    .replace('#include <roughnessmap_fragment>', /* glsl */ `
+      #include <roughnessmap_fragment>
+      float leafSheen = smoothstep( 0.14, 0.40, max( sampledDiffuseColor.g, sampledDiffuseColor.r ) );
+      roughnessFactor -= 0.30 * leafSheen * leafExposure;
+    `)
+    // Both sides use the crown-oriented normal, softening the lighting
+    // discontinuities where neighbouring cards face opposite directions.
+    .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );')
+    .replace('#include <lights_fragment_begin>', lighting)
+}
+
+function withWind(material, key, flutter = false, leaves = false) {
   if (flutter) material.defines = { ...(material.defines || {}), LEAF_FLUTTER: '' }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = treeWind.uTime
@@ -35,6 +72,7 @@ function withWind(material, key, flutter = false) {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aSway;\nuniform float uTime;\nuniform float uStrength;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND)
+    if (leaves) shader.fragmentShader = lightLeaves(shader.fragmentShader)
   }
   material.customProgramCacheKey = () => key
   return material
@@ -45,14 +83,15 @@ let materials = null
 export function treeMaterials() {
   if (materials) return materials
   const wood = withWind(new THREE.MeshStandardMaterial({ map: barkAtlas(), vertexColors: true, roughness: 0.95 }), 'tree-wood')
-  const canopy = withWind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: false }), 'tree-canopy')
+  const canopy = withWind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, color: 0x6e5a3a }), 'tree-canopy')
+  const cutout = { map: leafAtlas(), alphaTest: 0.34, side: THREE.DoubleSide }
   const cards = withWind(
-    new THREE.MeshStandardMaterial({ map: leafAtlas(), vertexColors: true, roughness: 0.85, alphaTest: 0.45, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ ...cutout, vertexColors: true, roughness: 0.83 }),
     'tree-cards',
     true,
+    true,
   )
-  // so the leaf cards' shadows have the leaves' shape, not squares
-  const cardDepth = new THREE.MeshDepthMaterial({ map: leafAtlas(), alphaTest: 0.45, depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide })
+  const cardDepth = withWind(new THREE.MeshDepthMaterial({ ...cutout, depthPacking: THREE.RGBADepthPacking }), 'tree-card-depth', true)
   materials = { wood, canopy, cards, cardDepth }
   return materials
 }

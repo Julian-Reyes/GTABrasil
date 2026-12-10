@@ -4,7 +4,7 @@
 import * as THREE from 'three'
 import { mulberry32 } from '../terrain.js'
 
-/** Leaf atlas tiles: 4 columns × 2 rows. */
+/** Leaf atlas tiles: 4 columns × 4 rows. */
 export const LEAF_TILE = {
   pinnate: 0, // sibipiruna: fine feathery leaflets
   fern: 1, // flamboyant: bipinnate fronds
@@ -14,8 +14,15 @@ export const LEAF_TILE = {
   broadRed: 5, // amendoeira leaves turning before they fall
   frond: 6, // a coconut palm's pinnate frond (spans the tile lengthwise)
   sibipirunaFlowers: 7, // sibipiruna's yellow sprays among the leaves
+  oiti: 8,
+  ipeLeaves: 9,
+  sibipirunaCanopy: 10,
+  flamboyantCanopy: 11,
+  ipeCanopy: 12,
+  amendoeiraCanopy: 13,
+  oitiCanopy: 14,
 }
-export const LEAF_COLS = 4, LEAF_ROWS = 2
+const LEAF_COLS = 4, LEAF_ROWS = 4
 
 /** Bark atlas tiles, side by side. */
 export const BARK_TILE = { smoothGrey: 0, greyBrown: 1, darkRough: 2, palm: 3 }
@@ -23,64 +30,122 @@ export const BARK_TILES = 4
 
 const T = 256
 
-function leafPath(ctx, len, width) {
-  ctx.beginPath()
-  ctx.moveTo(0, 0)
-  ctx.quadraticCurveTo(width, len * 0.35, 0, len)
-  ctx.quadraticCurveTo(-width, len * 0.35, 0, 0)
-  ctx.fill()
+// Leave room for transparent gutters around tiles and their mip levels.
+export function leafUV(tile) {
+  const col = tile % LEAF_COLS, row = Math.floor(tile / LEAF_COLS)
+  const pad = 3 / T
+  return [(col + pad) / LEAF_COLS, 1 - (row + 1 - pad) / LEAF_ROWS, (col + 1 - pad) / LEAF_COLS, 1 - (row + pad) / LEAF_ROWS]
 }
 
-/** A twig with leaves either side, from (x, y) toward angle a. */
-function spray(ctx, rnd, x, y, a, len, leafLen, leafW, pairs, colors) {
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.rotate(a)
-  ctx.strokeStyle = 'rgba(60,70,35,0.9)'
-  ctx.lineWidth = 1.5
+const leafGreen = [105, 145, 71]
+const freshGreen = [111, 151, 68]
+const darkGreen = [77, 116, 60]
+const almondGreen = [91, 136, 66]
+const almondRed = [154, 90, 44]
+const TAU = Math.PI * 2
+
+function color(rgb, light) {
+  return `rgb(${rgb.map((v) => Math.min(255, Math.round(v * light))).join(',')})`
+}
+
+function stem(ctx, x, y, width = 1.2) {
+  ctx.strokeStyle = '#827447'
+  ctx.lineWidth = width
   ctx.beginPath()
   ctx.moveTo(0, 0)
-  ctx.lineTo(0, len)
+  ctx.lineTo(x, y)
   ctx.stroke()
-  for (let k = 0; k < pairs; k++) {
-    const t = 0.1 + (k / pairs) * 0.9
-    for (const s of [-1, 1]) {
+}
+
+/** A curved blade with a lit shoulder, a darker fold and a fine midrib. */
+function blade(ctx, rnd, x, y, angle, length, width, shoulder, base) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(angle)
+  ctx.scale(width, length)
+  const tint = 0.84 + rnd() * 0.31
+  const fold = ctx.createLinearGradient(-0.5, 0, 0.5, 0.22)
+  fold.addColorStop(0, color(base, tint * 0.88))
+  fold.addColorStop(0.39, color(base, tint * 1.11))
+  fold.addColorStop(0.51, color(base, tint * 0.92))
+  fold.addColorStop(1, color(base, tint * 0.74))
+  ctx.fillStyle = fold
+  ctx.beginPath()
+  ctx.moveTo(0, 0)
+  ctx.bezierCurveTo(-0.39, 0.17, -0.86, shoulder + 0.17, 0, 1)
+  ctx.bezierCurveTo(0.82, shoulder + 0.12, 0.33, 0.22, 0, 0)
+  ctx.fill()
+  if (length > 15) {
+    ctx.beginPath()
+    ctx.moveTo(0, 0.04)
+    ctx.quadraticCurveTo(0.10, 0.52, 0.015, 0.90)
+    ctx.lineWidth = 0.035
+    ctx.strokeStyle = color(base, tint * 1.13)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function pinnate(ctx, rnd, len, pairs, leaflet, width, base) {
+  stem(ctx, 0, len, 0.9)
+  for (let i = 0; i < pairs; i++) {
+    const t = (i + 0.7) / pairs
+    for (const side of [-1, 1]) {
+      const size = leaflet * (0.72 + 0.34 * Math.sin(Math.PI * t)) * (0.87 + rnd() * 0.24)
+      blade(ctx, rnd, 0, len * t, side * (0.82 + rnd() * 0.43), size, size * width, 0.52, base)
+    }
+  }
+}
+
+/** Multiple twig origins form a patch with holes and an irregular outline. */
+function sprays(ctx, rnd, rows, cols, paint) {
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const x = (col + 0.5) / cols - 0.5
+      const y = (row + 0.5) / rows - 0.5
+      if (Math.hypot(x, y) > 0.48 && rnd() < 0.63) continue
       ctx.save()
-      ctx.translate(0, len * t)
-      ctx.rotate(s * (0.9 + rnd() * 0.4))
-      ctx.fillStyle = colors[Math.floor(rnd() * colors.length)]
-      leafPath(ctx, leafLen * (1 - t * 0.35), leafW)
+      ctx.translate(T * (0.5 + x * 0.77) + (rnd() - 0.5) * 23, T * (0.5 + y * 0.76) + (rnd() - 0.5) * 23)
+      ctx.rotate(rnd() * TAU)
+      paint()
       ctx.restore()
     }
   }
-  ctx.fillStyle = colors[0]
-  ctx.save()
-  ctx.translate(0, len)
-  leafPath(ctx, leafLen * 0.8, leafW)
-  ctx.restore()
-  ctx.restore()
 }
 
-function flowers(ctx, rnd, n, colors, size) {
-  for (let k = 0; k < n; k++) {
-    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * T * 0.4
-    const x = T / 2 + Math.cos(a) * r, y = T / 2 + Math.sin(a) * r
-    ctx.save()
-    ctx.translate(x, y)
-    ctx.rotate(rnd() * 6.3)
-    for (let p = 0; p < 5; p++) {
-      ctx.rotate((Math.PI * 2) / 5)
-      ctx.fillStyle = colors[Math.floor(rnd() * colors.length)]
-      ctx.beginPath()
-      ctx.ellipse(0, size * 0.55, size * 0.38, size * 0.6, 0, 0, Math.PI * 2)
-      ctx.fill()
-    }
-    ctx.fillStyle = 'rgba(120,70,20,0.9)'
-    ctx.beginPath()
-    ctx.arc(0, 0, size * 0.18, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
+function simpleLeaves(ctx, rnd, length, width, shoulder, base, alternate = base) {
+  stem(ctx, 0, 43)
+  for (let i = 0; i < 6; i++) {
+    const size = length * (0.70 + rnd() * 0.41)
+    const angle = (i % 2 ? 1 : -1) * (0.57 + rnd() * 0.82)
+    blade(ctx, rnd, 0, 3 + i * 7, angle, size, size * width, shoulder, rnd() < 0.25 ? alternate : base)
   }
+  blade(ctx, rnd, 0, 40, -0.18 + rnd() * 0.36, length * 0.85, length * width, shoulder, base)
+}
+
+function ipêLeaves(ctx, rnd) {
+  stem(ctx, 0, 21)
+  for (let i = -2; i <= 2; i++) {
+    blade(ctx, rnd, 0, 20, i * 0.53, (33 - Math.abs(i) * 5) * (0.81 + rnd() * 0.26), 14 - Math.abs(i) * 2, 0.46, darkGreen)
+  }
+}
+
+function blossom(ctx, rnd, x, y, size, base) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(rnd() * TAU)
+  for (let p = 0; p < 5; p++) {
+    ctx.rotate(TAU / 5)
+    ctx.fillStyle = color(base, 0.82 + rnd() * 0.20)
+    ctx.beginPath()
+    ctx.ellipse(0, size * 0.51, size * (0.34 + rnd() * 0.14), size * 0.59, 0, 0, TAU)
+    ctx.fill()
+  }
+  ctx.fillStyle = color(base, 0.60)
+  ctx.beginPath()
+  ctx.arc(0, 0, size * 0.23, 0, TAU)
+  ctx.fill()
+  ctx.restore()
 }
 
 let leafTexture = null
@@ -95,39 +160,53 @@ export function leafAtlas() {
     ctx.save()
     ctx.translate((index % LEAF_COLS) * T, Math.floor(index / LEAF_COLS) * T)
     ctx.beginPath()
-    ctx.rect(0, 0, T, T)
+    ctx.rect(6, 6, T - 12, T - 12)
     ctx.clip()
     paint(rnd)
     ctx.restore()
   }
-  // natural, slightly desaturated greens
-  const greens = ['#6f9a4a', '#628c42', '#7aa556', '#557d3a', '#86ad60']
-  const sprays = (rnd, n, len, leafLen, leafW, pairs, colors) => {
-    for (let k = 0; k < n; k++) {
-      const a = rnd() * Math.PI * 2
-      spray(ctx, rnd, T / 2 + Math.cos(a) * 12, T / 2 + Math.sin(a) * 12, a - Math.PI / 2 + (rnd() - 0.5) * 0.6, len * (0.7 + rnd() * 0.3), leafLen, leafW, pairs, colors)
+  const sibipiruna = (rnd) => sprays(ctx, rnd, 5, 5, () => pinnate(ctx, rnd, 46 + rnd() * 17, 10, 21, 0.56, leafGreen))
+  const flamboyant = (rnd) => sprays(ctx, rnd, 4, 4, () => {
+    const rachis = 49 + rnd() * 13
+    stem(ctx, 0, rachis)
+    for (let i = 0; i < 6; i++) {
+      for (const side of [-1, 1]) {
+        ctx.save()
+        ctx.translate(0, 2 + i * rachis / 6)
+        ctx.rotate(side * (0.88 + rnd() * 0.49))
+        pinnate(ctx, rnd, 36 - i * 2.3, 8, 9, 0.47, freshGreen)
+        ctx.restore()
+      }
     }
+  })
+  const flowers = (rnd, rows, cols, count, size, base) => {
+    sprays(ctx, rnd, rows, cols, () => {
+      for (let i = 0; i < count; i++) {
+        blossom(ctx, rnd, (rnd() - 0.5) * 43, (rnd() - 0.5) * 45, size * (0.66 + rnd() * 0.47), base)
+      }
+    })
   }
-  tile(LEAF_TILE.pinnate, (rnd) => sprays(rnd, 9, 100, 13, 5, 9, greens))
-  tile(LEAF_TILE.fern, (rnd) => sprays(rnd, 10, 105, 11, 3.5, 12, ['#6c9c48', '#5f9040', '#78a852']))
+
+  tile(LEAF_TILE.pinnate, sibipiruna)
+  tile(LEAF_TILE.sibipirunaFlowers, (rnd) => {
+    sibipiruna(rnd)
+    flowers(rnd, 4, 4, 5, 4.5, [246, 202, 58])
+  })
+  tile(LEAF_TILE.fern, flamboyant)
   tile(LEAF_TILE.flamboyantFlowers, (rnd) => {
-    sprays(rnd, 6, 95, 10, 3.5, 10, ['#6c9c48', '#5f9040'])
-    flowers(ctx, rnd, 16, ['#e2361e', '#f0582a', '#d42a1a', '#f6a03a'], 16)
+    flamboyant(rnd)
+    flowers(rnd, 4, 4, 7, 9, [232, 84, 35])
   })
+  tile(LEAF_TILE.ipeLeaves, (rnd) => sprays(ctx, rnd, 5, 5, () => ipêLeaves(ctx, rnd)))
   tile(LEAF_TILE.ipeFlowers, (rnd) => {
-    ctx.strokeStyle = 'rgba(90,70,45,0.9)'
-    ctx.lineWidth = 2
-    for (let k = 0; k < 6; k++) {
-      const a = rnd() * Math.PI * 2
-      ctx.beginPath()
-      ctx.moveTo(T / 2, T / 2)
-      ctx.lineTo(T / 2 + Math.cos(a) * 90, T / 2 + Math.sin(a) * 90)
-      ctx.stroke()
-    }
-    flowers(ctx, rnd, 30, ['#f4c81c', '#f7d43a', '#e8b414', '#fbe066'], 17)
+    sprays(ctx, rnd, 4, 4, () => {
+      if (rnd() < 0.36) ipêLeaves(ctx, rnd)
+    })
+    flowers(rnd, 4, 4, 13, 9.5, [247, 200, 37])
   })
-  tile(LEAF_TILE.broad, (rnd) => sprays(rnd, 7, 70, 42, 18, 3, ['#5f8e3e', '#6a9a46', '#557f37', '#78a650']))
-  tile(LEAF_TILE.broadRed, (rnd) => sprays(rnd, 7, 70, 42, 18, 3, ['#b8482c', '#c96a30', '#9a3a26', '#d6903a', '#6a9a46']))
+  tile(LEAF_TILE.broad, (rnd) => sprays(ctx, rnd, 5, 5, () => simpleLeaves(ctx, rnd, 43, 0.61, 0.67, almondGreen)))
+  tile(LEAF_TILE.broadRed, (rnd) => sprays(ctx, rnd, 5, 5, () => simpleLeaves(ctx, rnd, 43, 0.61, 0.67, almondGreen, almondRed)))
+  tile(LEAF_TILE.oiti, (rnd) => sprays(ctx, rnd, 5, 5, () => simpleLeaves(ctx, rnd, 29, 0.50, 0.48, darkGreen, leafGreen)))
   tile(LEAF_TILE.frond, (rnd) => {
     // a frond along the tile's height: a midrib and long narrow leaflets
     ctx.strokeStyle = '#8a9a50'
@@ -143,7 +222,7 @@ export function leafAtlas() {
         ctx.save()
         ctx.translate(T / 2, y)
         ctx.rotate(s * (1.25 - t * 0.35))
-        ctx.fillStyle = greens[Math.floor(rnd() * greens.length)]
+        ctx.fillStyle = ['#6f9a4a', '#628c42', '#7aa556', '#557d3a', '#86ad60'][Math.floor(rnd() * 5)]
         ctx.beginPath()
         ctx.moveTo(-1.5, 0)
         ctx.lineTo(0, len)
@@ -153,18 +232,25 @@ export function leafAtlas() {
       }
     }
   })
-  tile(LEAF_TILE.sibipirunaFlowers, (rnd) => {
-    sprays(rnd, 7, 100, 13, 5, 9, greens)
-    for (let k = 0; k < 9; k++) {
-      ctx.fillStyle = ['#e9c42c', '#f2d23f', '#d9b020'][k % 3]
-      const a = rnd() * Math.PI * 2, r = rnd() * 90
-      for (let j = 0; j < 14; j++) {
-        ctx.beginPath()
-        ctx.arc(T / 2 + Math.cos(a) * r + (rnd() - 0.5) * 18, T / 2 + Math.sin(a) * r + (rnd() - 0.5) * 30, 3.5, 0, Math.PI * 2)
-        ctx.fill()
-      }
-    }
+
+  // Mid/far cards depict overlapping twigs at a finer scale. Give each patch
+  // a different rotation and stagger its edges to avoid a square silhouette.
+  const canopy = (index, tiles) => tile(index, (rnd) => {
+    tiles.forEach((source, i) => {
+      const size = T * (0.45 + rnd() * 0.14)
+      ctx.save()
+      ctx.translate(T * (0.5 + (i % 2 ? 1 : -1) * (0.14 + rnd() * 0.12)), T * (0.5 + (i < 2 ? 1 : -1) * (0.14 + rnd() * 0.12)))
+      ctx.rotate(rnd() * TAU)
+      ctx.drawImage(canvas, (source % LEAF_COLS) * T, Math.floor(source / LEAF_COLS) * T, T, T, -size / 2, -size / 2, size, size)
+      ctx.restore()
+    })
   })
+  const a = LEAF_TILE
+  canopy(a.sibipirunaCanopy, [a.pinnate, a.pinnate, a.sibipirunaFlowers, a.pinnate])
+  canopy(a.flamboyantCanopy, [a.flamboyantFlowers, a.fern, a.flamboyantFlowers, a.flamboyantFlowers])
+  canopy(a.ipeCanopy, [a.ipeFlowers, a.ipeFlowers, a.ipeLeaves, a.ipeFlowers])
+  canopy(a.amendoeiraCanopy, [a.broad, a.broad, a.broad, a.broadRed])
+  canopy(a.oitiCanopy, [a.oiti, a.oiti, a.oiti, a.oiti])
   leafTexture = new THREE.CanvasTexture(canvas)
   leafTexture.colorSpace = THREE.SRGBColorSpace
   leafTexture.anisotropy = 4

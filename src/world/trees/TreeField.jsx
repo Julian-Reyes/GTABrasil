@@ -1,6 +1,6 @@
 // Every tree in the city, drawn by level of detail around the rider: close up
-// the full tree with its leaf cards (LOD 0), further out the foliage bodies
-// alone (LOD 1), in the distance a few coarse masses (LOD 2), and beyond that
+// the full tree with its leaf sprays (LOD 0), further out fewer, coarser
+// foliage cards (LODs 1 and 2), and beyond that
 // nothing (the buildings and the haze hide it). Each species comes in a few
 // variants (different seeds: branching, crown, height); every variant at
 // every level is one InstancedMesh per material, refilled from a spatial index
@@ -17,9 +17,6 @@ export const LOD_DISTANCE = [55, 170, 480]
 const VARIANTS = 3
 const STEP = 8
 const CELL = 60
-
-/** The foliage bodies are painted the leaves' average colour (they sit inside the leaf cards close up). */
-export const FOLIAGE = { sibipiruna: 0x5c8040, flamboyant: 0x617c3c, ipe: 0xb8901e, amendoeira: 0x4e7636, palm: 0x6e5a3a }
 
 const dummy = new THREE.Object3D()
 const col = new THREE.Color()
@@ -53,7 +50,7 @@ class Field {
       dummy.matrix.toArray(this.matrices, i * 16)
       const j = hash(t.x + 1, t.z - 1) - 0.5
       col.setRGB(1, 1, 1).multiplyScalar(0.9 + j * 0.2).toArray(this.colors, i * 9)
-      col.setHex(FOLIAGE[t.species]).offsetHSL(j * 0.03, j * 0.12, j * 0.06).toArray(this.colors, i * 9 + 3)
+      col.setRGB(1, 1, 1).multiplyScalar(0.96 + j * 0.12).toArray(this.colors, i * 9 + 3)
       col.setRGB(1, 1, 1).offsetHSL(0, 0, j * 0.08).toArray(this.colors, i * 9 + 6)
       const k = `${Math.floor(t.x / CELL)},${Math.floor(t.z / CELL)}`
       if (!this.cells.has(k)) this.cells.set(k, [])
