@@ -334,7 +334,12 @@ const FACADE = /* glsl */ `
         } else {
           // At night about half the flats have a light on, seen through their shutters or curtains.
           float on = mix(step(0.5, bHash(cell + fs * 29.0 + 7.0)), 0.45, fade);
-          winLight = roomLight(bHash(cell.yx + fs * 61.0)) * winMask * on * (0.75 + 0.5 * bHash(cell + 3.7)) * paneLit;
+          // Faded to its average, a wall of windows glows in the rooms' average colour (one colour per
+          // window cell lit whole walls in a patchwork), and less seen edge on, where the reveals hide the glass.
+          vec3 eye = normalize(cameraPosition - vHoleP);
+          float faceOn = abs(dot(eye.xz, outward)) / max(length(eye.xz), 1e-3);
+          vec3 tone = mix(roomLight(bHash(cell.yx + fs * 61.0)), vec3(0.95, 0.72, 0.48), fade);
+          winLight = tone * winMask * on * mix(0.75 + 0.5 * bHash(cell + 3.7), smoothstep(0.08, 0.6, faceOn), fade) * paneLit;
         }
       }
     }
