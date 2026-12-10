@@ -60,13 +60,15 @@ const FRAG = /* glsl */ `
     float n2 = tex(q * 0.7 + seed * 0.61 + 0.37);
     float n3 = tex(q * 1.6 + seed * 0.83 + 0.71);
     // billows: the cauliflower edge of a cumulus, lumps on lumps
-    float billow = n1 * 0.5 + n2 * 0.32 + n3 * 0.18;
+    float n4 = tex(q * 3.4 + seed * 0.29 + 0.13);
+    float billow = n1 * 0.44 + n2 * 0.3 + n3 * 0.17 + n4 * 0.09;
     float ball = sqrt(1.0 - r2);
-    float dens = ball * 1.15 + (billow - 0.5) * 1.25 - 0.32 - vThin * 0.3;
+    // (the ball's own edge pushed out and broken up by the billows, so no puff shows as a disc)
+    float dens = pow(ball, 0.6) * 1.1 + (billow - 0.5) * 1.9 - 0.42 - vThin * 0.3;
     // crisp tops, softer bases and wisps
     float base = vCloud.y, top = vCloud.z;
     float h = clamp((vWorld.y - base) / max(1.0, top - base), 0.0, 1.0);
-    float soft = mix(0.22, 0.09, smoothstep(0.1, 0.6, h)) + vThin * 0.3;
+    float soft = mix(0.5, 0.14, smoothstep(0.15, 0.7, h)) + vThin * 0.3;
     float alpha = smoothstep(0.0, soft, dens);
     // flat bottom at the cloud's base
     alpha *= smoothstep(base - 6.0, base + 14.0, vWorld.y);
@@ -79,7 +81,7 @@ const FRAG = /* glsl */ `
     vec2 bump = vec2(tex(q * 0.7 + seed * 0.61 + vec2(0.37 + 0.02, 0.37)) - n2, tex(q * 0.7 + seed * 0.61 + vec2(0.37, 0.37 + 0.02)) - n2);
     vec3 nView = normalize(vec3(vUv * 0.9 - bump * 4.0, ball + 0.3));
     vec3 nPuff = normalize((vec4(nView, 0.0) * viewMatrix).xyz);
-    vec3 N = normalize(nPuff * 0.4 + vOut * 0.9);
+    vec3 N = normalize(nPuff * 0.22 + vOut); // lit mostly as part of the heap, so the puffs merge into one cloud
     float sunI = mix(1.0, 0.22, uNight);
     // facing the sun, and how far up the heap (the base sits in the heap's own shadow)
     float lit = pow(clamp(dot(N, uSunDir) * 0.6 + 0.4, 0.0, 1.0), 1.8);
