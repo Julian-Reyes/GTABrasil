@@ -14,6 +14,7 @@ import { buildCar, LODS } from './carGen.js'
 import { CAR_MODELS } from './carModels.js'
 import { carMaterial, carShadow } from './carMaterial.js'
 import { setParkedField } from '../../car/carWorld.js'
+import { castNear } from '../nearShadow.js'
 
 export const CAR_LOD_DISTANCE = [35, 120, 320]
 const SHADOW_DISTANCE = 160
@@ -57,8 +58,8 @@ class Field {
         mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, counts[model]) * 3), 3)
         mesh.count = 0
         mesh.frustumCulled = false
-        mesh.castShadow = false
         mesh.receiveShadow = true
+        castNear(mesh) // only in the near cascade (world/nearShadow.js), never the static map
         this.group.add(mesh)
         return mesh
       }),

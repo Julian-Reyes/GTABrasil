@@ -17,12 +17,14 @@ export const NIGHT = { value: 0 }
 export const TIMES = {
   day: {
     label: 'Golden hour',
-    sun: [-1, 0.2, 0.32], sunColor: '#ffc58a', sunIntensity: 3.2,
+    // a low sun much stronger than the sky (as a real golden hour), so shadows read on the ground: at 11°
+    // up a horizontal surface takes a fifth of it, and at 3.2 the sky light washed every shadow out
+    sun: [-1, 0.2, 0.32], sunColor: '#ffc58a', sunIntensity: 6,
     fog: '#e9b98f', horizon: '#f2c29a', zenith: '#3f6fb0', fogNear: 1100, fogFar: 6500,
     // sky light (Rio-Revamp.md P2): the painted sky (skyEnvironment.js) as scene.environment at
     // `env`, which lights every standard material with the sky above and the warm ground below and
     // gives them reflections; the hemisphere light is only what the sky can't reach
-    hemi: ['#c4d8ff', '#9a7a5a', 0.45], ambient: 0.05, env: 0.85,
+    hemi: ['#c4d8ff', '#9a7a5a', 0.3], ambient: 0.05, env: 0.6,
     // colour grading (post/grade.js): warm light, cooler shade leaning teal, a touch more saturation
     grade: { saturation: 1.12, contrast: 0.22, balance: -0.05, shadows: [0.95, 1.0, 1.05], highlights: [1.05, 1.0, 0.93], gain: [1.02, 1.0, 0.98] },
   },

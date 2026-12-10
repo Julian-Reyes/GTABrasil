@@ -12,6 +12,7 @@ import * as THREE from 'three'
 import { game } from '../game.js'
 import { PARKED_KINDS, PARKED_LODS, PARKED_GROUPS, PARKED_LEAN, parkedBikeGeometry, parkedMaterials } from '../bike/parkedBikes.js'
 import { carShadow } from './cars/carMaterial.js'
+import { castNear } from './nearShadow.js'
 
 export const PARKED_LOD_DISTANCE = [14, 35, 70, 180]
 const SHADOW_DISTANCE = 70
@@ -108,8 +109,8 @@ class Field {
       }
       mesh.count = 0
       mesh.frustumCulled = false
-      mesh.castShadow = false
       mesh.receiveShadow = true
+      castNear(mesh) // only in the near cascade (world/nearShadow.js)
       this.group.add(mesh)
       out.push(mesh)
     }

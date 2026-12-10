@@ -10,6 +10,7 @@
 // lamp shows red exactly when the cars stop for it.
 import { useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
+import { castNear } from '../world/nearShadow.js'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { game } from '../game.js'
@@ -121,7 +122,7 @@ class View {
       return mesh
     }
     const material = carMaterial()
-    this.cars = CAR_MODELS.map((_, model) => LODS.map((_, lod) => instanced(buildCar(model, lod).geometry, material, cars)))
+    this.cars = CAR_MODELS.map((_, model) => LODS.map((_, lod) => castNear(instanced(buildCar(model, lod).geometry, material, cars))))
     const brake = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.12, 0.06), toneMapped: false })
     this.brakes = CAR_MODELS.map((m) => instanced(brakeGeo(m), brake, cars, false))
     // at night: tail lights (dimmer than the brakes), headlights, and the motoboys' lamps

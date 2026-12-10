@@ -36,6 +36,7 @@ import { Car, CAR } from './car/carPhysics.js'
 import { carWorld, playerCars, keepCar, parkedBoxes, smokiness } from './car/playerCar.js'
 import { nearestCar, takeParked, carjack, boxGap, TAKE } from './car/carWorld.js'
 import { CIVILIAN_HEALTH } from './combat/weapons.js'
+import { castNear } from './world/nearShadow.js'
 
 /** Wasted or busted: the world slowed to `slow` for `seconds` (real time) under the HUD's card, then back. */
 const DOWN = { seconds: 4.2, slow: 0.3 }
@@ -115,7 +116,11 @@ export default function Bike() {
     game.health = health
     game.police = police
   }, [combat, camera])
-  const rider = useMemo(() => new Rider(SPAWN), [])
+  const rider = useMemo(() => {
+    const r = new Rider(SPAWN)
+    castNear(r.object) // the bike and rider cast into the near shadow cascade (world/nearShadow.js)
+    return r
+  }, [])
   const chase = useMemo(() => new ChaseCamera(camera), [camera])
   const { scene } = useThree()
   const headlight = useMemo(() => {
@@ -128,6 +133,7 @@ export default function Bike() {
   const walker = useMemo(() => new Walker(), [])
   const courier = useMemo(() => {
     const c = new CourierModel()
+    castNear(c.object)
     c.object.visible = false
     return c
   }, [])
@@ -483,6 +489,7 @@ export default function Bike() {
 
     if (rider.bike.id !== game.bike) {
       rider.setBike(game.bike)
+      castNear(rider.object)
       rider.setFirstPerson(game.view === 'first' && !s.back)
       bikeAudio.setBike(rider.bike)
     }
