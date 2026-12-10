@@ -115,3 +115,97 @@ export function parkedMaterials() {
   paint.customProgramCacheKey = () => 'parked-bike-paint'
   return { paint, matte: base.matte, metal: base.metal, satin: base.satin, glass: base.glass }
 }
+
+// ---- the traffic's motoboys --------------------------------------------------------------------
+// The CG again, bars straight and a courier on it (feet on the pegs, hands on
+// the grips), baked the same way. On top of the parked bike's paint and box,
+// the helmet (`aHelmet`) and the jacket (the matte group's instance colour,
+// its darker panels shaded down) are the instance's, so every motoboy differs.
+
+/** Which colours the instance repaints, by group: 1 instance colour, 2 aTrim, 3 aHelmet, 4 instance colour darkened. */
+const RIDING_REPAINT = {
+  paint: { c21f26: 1, '1aa89c': 2, f3f1ec: 3 },
+  matte: { '1aa89c': 1, '13756d': 4 },
+}
+/** Near to far: built at a detail, or simplified from a level. */
+export const RIDING_LODS = [{ detail: 0.3, minPart: 0.03 }, { from: 0, keep: 0.25 }]
+const ridingBaked = new Map()
+
+function bakeRiding(detail, minPart) {
+  const model = withDetail(detail, minPart, () => new BikeModel('cg'))
+  model.update(0, 0, 0, null)
+  model.object.updateMatrixWorld(true)
+  const mats = bikeMaterials()
+  const keyOf = (m) => Object.keys(mats).find((k) => mats[k] === m)
+  const lists = {}
+  model.object.traverseVisible((o) => {
+    if (!o.isMesh) return
+    const group = GROUP[keyOf(o.material)]
+    if (!group) return
+    const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry
+    const p = src.getAttribute('position')
+    // the limbs' buffers are sized for the most they can hold: keep only the triangles drawn
+    let n = p.count
+    while (n >= 3 && p.getX(n - 1) === 0 && p.getY(n - 1) === 0 && p.getZ(n - 1) === 0) n--
+    n -= n % 3
+    const g = new THREE.BufferGeometry()
+    for (const name of ['position', 'normal', 'color']) {
+      const a = src.getAttribute(name)
+      g.setAttribute(name, new THREE.BufferAttribute(a.array.slice(0, n * a.itemSize), a.itemSize))
+    }
+    g.applyMatrix4(o.matrixWorld)
+    ;(lists[group] ||= []).push(g)
+  })
+  const out = {}
+  for (const [group, list] of Object.entries(lists)) out[group] = mergeGeometries(list)
+  return out
+}
+
+function ridingBase(lod) {
+  if (!ridingBaked.has(lod)) {
+    const L = RIDING_LODS[lod]
+    ridingBaked.set(lod, L.from !== undefined ? simplify(ridingBase(L.from), L.keep) : bakeRiding(L.detail, L.minPart))
+  }
+  return ridingBaked.get(lod)
+}
+
+/** { group: BufferGeometry } for the motoboy at a level, life size, facing +z, with `aRepaint` where it applies. */
+export function ridingBikeGeometry(lod) {
+  const out = {}
+  for (const [group, src] of Object.entries(ridingBase(lod))) {
+    const g = src.clone()
+    const map = RIDING_REPAINT[group]
+    if (map) {
+      const c = g.getAttribute('color')
+      const repaint = new Float32Array(c.count)
+      for (let i = 0; i < c.count; i++) repaint[i] = map[col.setRGB(c.getX(i), c.getY(i), c.getZ(i)).getHexString()] || 0
+      g.setAttribute('aRepaint', new THREE.BufferAttribute(repaint, 1))
+    }
+    out[group] = g
+  }
+  return out
+}
+
+/** The motoboys' materials: the parked bike's, with the paint and the matte group repainted per instance. */
+export function ridingMaterials() {
+  const parked = parkedMaterials()
+  const repaint = (material, key) => {
+    const m = material.clone()
+    m.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aRepaint;\nattribute vec3 aTrim;\nattribute vec3 aHelmet;')
+        .replace('#include <color_vertex>', /* glsl */ `
+          vColor = color;
+          #ifdef USE_INSTANCING_COLOR
+            vec3 own = instanceColor.rgb;
+            vColor = mix(vColor, own, step(0.5, aRepaint) * (1.0 - step(1.5, aRepaint)));
+            vColor = mix(vColor, aTrim, step(1.5, aRepaint) * (1.0 - step(2.5, aRepaint)));
+            vColor = mix(vColor, aHelmet, step(2.5, aRepaint) * (1.0 - step(3.5, aRepaint)));
+            vColor = mix(vColor, own * 0.68, step(3.5, aRepaint));
+          #endif`)
+    }
+    m.customProgramCacheKey = () => key
+    return m
+  }
+  return { ...parked, paint: repaint(parked.paint, 'riding-paint'), matte: repaint(parked.matte, 'riding-matte') }
+}

@@ -18,8 +18,8 @@ import { buildCar, LODS } from '../world/cars/carGen.js'
 import { CAR_MODELS } from '../world/cars/carModels.js'
 import { carMaterial, carShadow } from '../world/cars/carMaterial.js'
 import { CAR_LOD_DISTANCE } from '../world/cars/CarField.jsx'
-import { motoGeo } from '../world/StreetProps.jsx'
-import { part, box, WHITE, propMaterial } from '../world/propParts.js'
+import { box } from '../world/propParts.js'
+import { PARKED_GROUPS, RIDING_LODS, ridingBikeGeometry, ridingMaterials } from '../bike/parkedBikes.js'
 import { signalClock } from '../world/streetSignMeshes.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
 import { NIGHT } from '../world/env.js'
@@ -33,42 +33,10 @@ const BRAKE_DISTANCE = 140
 const BIKE_DISTANCE = 260
 
 // ---- the motoboy ------------------------------------------------------------------
-// In the parked bike's frame (facing +z, full size: the instance scales both to the rider's BIKE_SCALE).
-
-/** A box from a to b, `w` wide and `d` deep. */
-function limb(a, b, w, d, hex, tint) {
-  const dir = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2])
-  const len = dir.length()
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize())
-  const e = new THREE.Euler().setFromQuaternion(q)
-  return part(box(w, len, d), hex, tint, { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, z: (a[2] + b[2]) / 2, rx: e.x, ry: e.y, rz: e.z })
-}
-
-/** The rider: jacket in the instance colour, jeans, boots and gloves; the helmet is its own mesh. */
-function riderGeo() {
-  const JEANS = 0x2b3a55, BOOT = 0x1a1a1a, GLOVE = 0x202020
-  const parts = []
-  for (const s of [-1, 1]) {
-    const hip = [s * 0.13, 1.0, -0.32], knee = [s * 0.21, 0.98, 0.12], foot = [s * 0.21, 0.46, 0.02]
-    parts.push(limb(hip, knee, 0.15, 0.17, JEANS, 0))
-    parts.push(limb(knee, foot, 0.12, 0.13, JEANS, 0))
-    parts.push(part(box(0.11, 0.1, 0.26), BOOT, 0, { x: foot[0], y: foot[1] - 0.02, z: foot[2] + 0.06 }))
-    const shoulder = [s * 0.21, 1.45, -0.1], elbow = [s * 0.29, 1.2, 0.16], hand = [s * 0.32, 1.06, 0.48]
-    parts.push(limb(shoulder, elbow, 0.11, 0.11, WHITE, 1))
-    parts.push(limb(elbow, hand, 0.09, 0.09, WHITE, 1))
-    parts.push(part(box(0.09, 0.08, 0.11), GLOVE, 0, { x: hand[0], y: hand[1], z: hand[2] }))
-  }
-  parts.push(limb([0, 0.98, -0.34], [0, 1.5, -0.12], 0.4, 0.24, WHITE, 1)) // torso, leaning over the tank
-  parts.push(part(box(0.42, 0.05, 0.25), 0xd8d8d0, 0, { y: 1.18, z: -0.24, rx: 0.4 })) // the jacket's reflective band
-  parts.push(part(box(0.12, 0.08, 0.1), 0x2a2a2a, 0, { y: 1.55, z: -0.06 })) // neck
-  return mergeGeometries(parts)
-}
-function helmetGeo() {
-  return mergeGeometries([
-    part(new THREE.IcosahedronGeometry(0.155, 1), WHITE, 1, { y: 1.7, z: -0.04 }),
-    part(box(0.2, 0.08, 0.06), 0x10161c, 0, { y: 1.71, z: 0.1 }), // visor
-  ])
-}
+// The player's CG with a courier on it (parkedBikes.js ridingBikeGeometry()), in the
+// bike's frame (facing +z, life size: the instance scales it to the rider's BIKE_SCALE):
+// its paint, box, helmet and jacket per instance. The near level within RIDING_NEAR.
+const RIDING_NEAR = 45
 
 /** Two brake lights at the back of a car model. */
 function brakeGeo(m) {
@@ -105,6 +73,8 @@ function policeBand() {
 const dummy = new THREE.Object3D()
 dummy.rotation.order = 'YXZ' // heading, then pitch, then lean
 const col = new THREE.Color()
+/** The delivery boxes on the motoboys' racks. */
+const BOXES = [0xc81e1e, 0x1aa89c, 0xe8572a, 0x161616, 0xeeeeee, 0xd9b21c, 0x2a5fb0, 0xb3241c]
 const lerpAngle = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t
 
 class View {
@@ -131,10 +101,26 @@ class View {
     const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.0, 2.6), toneMapped: false })
     this.heads = CAR_MODELS.map((m) => instanced(headGeo(m), lamp, cars, false))
     this.motoLamps = instanced(new THREE.BoxGeometry(0.2, 0.17, 0.04).translate(0, 0.95, 0.67), lamp, bikes, false)
-    const prop = propMaterial()
-    this.motos = instanced(motoGeo(), prop, bikes)
-    this.riders = instanced(riderGeo(), prop, bikes)
-    this.helmets = instanced(helmetGeo(), prop, bikes)
+    // the motoboys: a mesh per level and material group; the paint takes the bike's colour, the box (aTrim) and the
+    // helmet (aHelmet), the matte group the jacket
+    const rmats = ridingMaterials()
+    this.ridden = RIDING_LODS.map((_, lod) => {
+      const geos = ridingBikeGeometry(lod)
+      const out = {}
+      for (const g of PARKED_GROUPS) {
+        if (!geos[g]) continue
+        const mesh = instanced(geos[g], rmats[g], bikes, g === 'paint' || g === 'matte')
+        if (g === 'paint') {
+          mesh.trim = new THREE.InstancedBufferAttribute(new Float32Array(bikes * 3), 3)
+          mesh.helmet = new THREE.InstancedBufferAttribute(new Float32Array(bikes * 3), 3)
+          geos[g].setAttribute('aTrim', mesh.trim)
+          geos[g].setAttribute('aHelmet', mesh.helmet)
+        }
+        if (lod === 0) castNear(mesh)
+        out[g] = mesh
+      }
+      return out
+    })
     const sh = carShadow()
     this.shadows = instanced(sh.geometry, sh.material, cars + bikes, false)
     this.shadows.receiveShadow = false
@@ -146,7 +132,7 @@ class View {
     this.barRed = instanced(barHalf(1), lens, police)
     this.barBlue = instanced(barHalf(-1), lens, police)
     this.bands = instanced(policeBand(), new THREE.MeshStandardMaterial({ color: 0x1f3f8f, roughness: 0.4, metalness: 0.2 }), police, false)
-    this.all = [...this.cars.flat(), ...this.brakes, ...this.tails, ...this.heads, this.motoLamps, this.motos, this.riders, this.helmets, this.shadows,
+    this.all = [...this.cars.flat(), ...this.brakes, ...this.tails, ...this.heads, this.motoLamps, ...this.ridden.flatMap((r) => Object.values(r)), this.shadows,
       this.barBases, this.barRed, this.barBlue, this.bands]
   }
 
@@ -235,9 +221,15 @@ class View {
         dummy.position.set(x, y, z)
         dummy.rotation.set(0, heading, v.pl + (v.lean - v.pl) * a)
         dummy.scale.setScalar(BIKE_SCALE)
-        this.put(this.motos, v.paint)
-        this.put(this.riders, v.jacket)
-        this.put(this.helmets, v.helmet)
+        const r = this.ridden[d2 < RIDING_NEAR ** 2 ? 0 : 1]
+        for (const g in r) {
+          const mesh = r[g]
+          if (g === 'paint') {
+            col.set(BOXES[v.id % BOXES.length]).toArray(mesh.trim.array, mesh.count * 3)
+            col.set(v.helmet).toArray(mesh.helmet.array, mesh.count * 3)
+          }
+          this.put(mesh, g === 'paint' ? v.paint : g === 'matte' ? v.jacket : null)
+        }
         if (night) this.put(this.motoLamps)
         dummy.position.y = y + 0.03
         dummy.rotation.set(0, heading, 0)
@@ -248,6 +240,7 @@ class View {
     for (const mesh of this.all) {
       mesh.instanceMatrix.needsUpdate = true
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      if (mesh.trim) mesh.trim.needsUpdate = mesh.helmet.needsUpdate = true
     }
   }
 }
