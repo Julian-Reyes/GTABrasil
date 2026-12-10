@@ -1,0 +1,37 @@
+{
+  "report": {
+    "view": "route",
+    "quality": "high",
+    "timeOfDay": "day",
+    "viewport": [
+      1280,
+      633
+    ],
+    "pixelRatio": 2,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+    "frames": 823,
+    "frameIntervalMs": {
+      "median": 45.1,
+      "p95": 56.5,
+      "p99": 93,
+      "averageFps": 22,
+      "onePercentLowFps": 10.8
+    },
+    "render": {
+      "calls": 392,
+      "triangles": 3738183
+    },
+    "memory": {
+      "geometries": 466,
+      "textures": 59
+    },
+    "capturedAt": "2026-12-10T13:10:25.987Z"
+  },
+  "visibility": "visible",
+  "gpu": "ANGLE (AMD, ANGLE Metal Renderer: AMD Radeon Pro 560, Unspecified Version)",
+  "routePos": [
+    444.4621017573263,
+    2.475105850687561,
+    -300.3458849564629
+  ]
+}

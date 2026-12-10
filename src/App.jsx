@@ -15,7 +15,16 @@ import DeliveryMarkers from './delivery/DeliveryMarkers.jsx'
 import CombatFX from './combat/CombatFX.jsx'
 import Lights from './Lights.jsx'
 import HUD from './ui/HUD.jsx'
+import RevampHarness from './dev/RevampHarness.jsx'
 import { QUALITY_LEVELS, AUTO_START, AUTO_FALLBACK, loadQuality, saveQuality } from './quality.js'
+
+const revampParams = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null
+const hideRevampHud = revampParams?.has('revamp') && revampParams.get('hud') !== '1'
+const showRevampHarness = revampParams?.has('revamp') || revampParams?.get('stats') === '1'
+const initialQuality = () => {
+  const requested = revampParams?.get('quality')
+  return requested && QUALITY_LEVELS[requested] ? requested : loadQuality()
+}
 
 function MobileCamera() {
   const { camera, size } = useThree()
@@ -52,7 +61,7 @@ export default function App() {
   const composer = useRef()
   // `quality` is the player's choice; `level` is what is actually running
   // (they differ only on Auto, which starts at medium and can fall back to low).
-  const [quality, setQuality] = useState(loadQuality)
+  const [quality, setQuality] = useState(initialQuality)
   const [autoLevel, setAutoLevel] = useState(AUTO_START)
   const level = quality === 'auto' ? autoLevel : quality
   const q = QUALITY_LEVELS[level]
@@ -116,8 +125,9 @@ export default function App() {
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
           <SMAA preset={q.smaa} />
         </EffectComposer>
+        {showRevampHarness && <RevampHarness quality={level} />}
       </Canvas>
-      <HUD quality={quality} level={level} onQuality={chooseQuality} />
+      {!hideRevampHud && <HUD quality={quality} level={level} onQuality={chooseQuality} />}
     </>
   )
 }
