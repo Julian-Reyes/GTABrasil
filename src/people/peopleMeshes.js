@@ -55,6 +55,19 @@ const box = (w, h, d) => new THREE.BoxGeometry(w, h, d)
  * A band of the torso, y0 to y1 (it runs 0.9 to 1.5): an ellipse in plan, narrowing from the shoulders to
  * the waist and out a little at the hips, rounded over at the top of the shoulders.
  */
+const TORSO_PROFILE = [[0.9, 1.16, -0.016], [1.0, 1.1, -0.012], [1.12, 0.95, 0.004], [1.27, 1.1, 0.016], [1.4, 1.04, 0.006], [1.5, 0.86, -0.012]]
+function torsoProfile(y) {
+  const T = TORSO_PROFILE
+  if (y <= T[0][0]) return [T[0][1], T[0][2]]
+  for (let k = 1; k < T.length; k++) {
+    if (y <= T[k][0]) {
+      const f = (y - T[k - 1][0]) / (T[k][0] - T[k - 1][0])
+      return [T[k - 1][1] + (T[k][1] - T[k - 1][1]) * f, T[k - 1][2] + (T[k][2] - T[k - 1][2]) * f]
+    }
+  }
+  return [T[T.length - 1][1], T[T.length - 1][2]]
+}
+
 function torsoBand(y0, y1) {
   const g = limb(0.36, 0.21, y1 - y0, { open: y0 > 0.95 && y1 < 1.45 })
   const p = g.attributes.position
@@ -64,7 +77,9 @@ function torsoBand(y0, y1) {
     const waist = 1 - 0.07 * Math.exp(-(((y - 1.05) / 0.09) ** 2)) // a waist above the hips
     const top = y > 1.47 ? 0.82 : 1 // the shoulders rounding over into the neck
     p.setX(i, p.getX(i) * (0.9 + t * 0.22) * waist * top)
-    p.setZ(i, p.getZ(i) * (y > 1.2 && y < 1.42 ? 1.06 : 1) * (y > 1.47 ? 0.88 : 1)) // the chest
+    // in profile: the seat behind, the small of the back, the chest forward, the shoulders rounding over
+    const [zs, zo] = torsoProfile(y)
+    p.setZ(i, p.getZ(i) * zs + zo)
   }
   return g.translate(0, (y0 + y1) / 2, 0)
 }
@@ -93,7 +108,7 @@ function roundedFoot() {
 export function personGeometry() {
   const parts = [
     // hips (the waistband), belly, chest (a bikini top), shoulders
-    ...[[0.9, 1.0], [1.0, 1.27], [1.27, 1.4], [1.4, 1.5]].map(([a, b]) => piece(torsoBand(a, b), P.torso)),
+    ...[[0.9, 1.0], [1.0, 1.12], [1.12, 1.27], [1.27, 1.4], [1.4, 1.5]].map(([a, b]) => piece(torsoBand(a, b), P.torso)),
     piece(limb(0.1, 0.1, 0.09, { open: true }), P.head, { y: 1.535 }), // neck
     piece(new THREE.SphereGeometry(0.118, 10, 8).scale(0.84, 1.06, 0.98), P.head, { y: 1.665 }),
     // hair: a cap over the crown and down the back of the head
@@ -213,21 +228,23 @@ const PERSON_POSE = /* glsl */ `
   if (hasLead && side > 0.0 && (kind == 0.0 || kind == 5.0)) { shA = -0.35; elA = -0.55; }
 
   vec3 p = position;
+  vec3 nr = normal; // turned with the piece, so the figure can be smooth shaded
   if (part == 11.0 && !hasBottle) p = vec3(-0.235, 1.1, 0.0); // no bottle: folded away inside the arm
   if (part == 11.0 && hasGlass) {
     // the glass: the bottle's neck folded away, its body squat and a little wider
     if ((aPart - part) * 4.0 < 0.75) p = vec3(-0.235, 1.1, 0.0);
     else p = vec3(-0.235 + (p.x + 0.235) * 1.15, 0.8 + (p.y - 0.8) * 0.6, 0.045 + (p.z - 0.045) * 1.15);
   }
-  if (shin) p = turnX(p, vec3(p.x, 0.47, 0.0), kneeA);
-  if (leg) p = turnX(p, vec3(p.x, 0.91, 0.0), hipA);
-  if (fore) p = turnX(p, vec3(p.x, 1.16, 0.0), elA);
-  if (arm) p = turnX(p, vec3(p.x, 1.46, 0.0), shA);
-  if (upper) p = turnX(p, vec3(0.0, 0.91, 0.0), lean);
+  if (shin) { p = turnX(p, vec3(p.x, 0.47, 0.0), kneeA); nr = turnX(nr, vec3(0.0), kneeA); }
+  if (leg) { p = turnX(p, vec3(p.x, 0.91, 0.0), hipA); nr = turnX(nr, vec3(0.0), hipA); }
+  if (fore) { p = turnX(p, vec3(p.x, 1.16, 0.0), elA); nr = turnX(nr, vec3(0.0), elA); }
+  if (arm) { p = turnX(p, vec3(p.x, 1.46, 0.0), shA); nr = turnX(nr, vec3(0.0), shA); }
+  if (upper) { p = turnX(p, vec3(0.0, 0.91, 0.0), lean); nr = turnX(nr, vec3(0.0), lean); }
   p.y += lift;
-  if (kind == 3.0) { p = turnX(p, vec3(0.0), -1.5708); p.y += 0.11; }
-  if (kind == 4.0) { p = turnX(p, vec3(0.0), 1.5708); p.y += 0.11; }
+  if (kind == 3.0) { p = turnX(p, vec3(0.0), -1.5708); p.y += 0.11; nr = turnX(nr, vec3(0.0), -1.5708); }
+  if (kind == 4.0) { p = turnX(p, vec3(0.0), 1.5708); p.y += 0.11; nr = turnX(nr, vec3(0.0), 1.5708); }
   vec3 personPos = p;
+  vec3 personNrm = nr;
 `
 
 // The outfit, from the rest pose: which part, how far down the leg, how high up the arm
@@ -261,13 +278,14 @@ const PERSON_COLOR = /* glsl */ `
  * tops of things brightest, instead of by the sun or moon.
  */
 export function personMaterial(clock, indoor = false) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true })
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${PERSON_VERTEX}`)
       // color_vertex comes before begin_vertex: pose and colour there, then use the posed point
       .replace('#include <color_vertex>', PERSON_POSE + PERSON_COLOR)
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = personNrm;')
       .replace('#include <begin_vertex>', 'vec3 transformed = personPos;')
     if (indoor) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
