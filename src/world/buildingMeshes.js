@@ -54,6 +54,11 @@ export function wearAt(x, z, { seafront = false, raw = false } = {}) {
 
 const FACADE = /* glsl */ `
   float winMask = 0.0;
+  vec2 paneQ = vec2(0.0, 0.5); // where in its pane this pixel is (paneLook)
+  vec2 paneW = vec2(0.04, 0.025); // the frame's width there
+  float paneR = 0.5; // the pane's own hash: what's behind it
+  float glassFade = 1.0; // the facade's distance fade, for the glass's roughness
+  float paneLit = 1.0; // how much of a lit room's light gets through this pixel (curtains, blinds, frames)
   float winGlint = 0.0;
   vec3 winLight = vec3(0.0); // a room lit behind the glass, at night
   vec3 col = diffuseColor.rgb;
@@ -65,6 +70,7 @@ const FACADE = /* glsl */ `
   float h = vBoxPos.y - below;      // metres above the ground floor
   float topH = vBoxSize.y - below;  // roof height above the ground floor
   vec3 TRIM = vec3(0.93, 0.91, 0.84);
+  vec3 FRAME = vec3(0.78, 0.79, 0.78); // anodised aluminium window frames
   vec3 CONCRETE = vec3(0.32, 0.31, 0.28);
 
   if (vBoxNormal.y > 0.5) {
@@ -85,6 +91,7 @@ const FACADE = /* glsl */ `
     float px = max(max(fwidth(u), fwidth(h)), 1e-4);      // metres per pixel
     float aa = px * 0.75;
     float fade = smoothstep(0.1, 0.3, px); // small detail fades to its average tone with distance
+    glassFade = fade;
     float fs = fract(vSeed * 7.31 + bit * 0.137);
     float shutters = mod(mod(vMore.w, 4.0), 2.0);
     vec3 clad = cladding(floor(vMore.w / 4.0 + 0.01), wall, u, h, px); // ground-floor wall finish
@@ -168,6 +175,8 @@ const FACADE = /* glsl */ `
           float mull = 1.0 - smoothstep(0.04, 0.04 + aa, m);
           winMask = mix(gl * (1.0 - mull), gl * 0.8, fade);
           cell.x = floor(u / 1.5);
+          paneQ = vec2((fract(u / 1.5) - 0.5) * 2.0, (fy - 0.1) / 2.2);
+          paneR = bHash(cell + fs * 91.0);
         } else {
           float bays = max(1.0, floor(W / 2.5));
           float bw = W / bays;
@@ -180,8 +189,15 @@ const FACADE = /* glsl */ `
             : boxMask(vec2(abs(fu), fy), vec2(-1.0, 0.9), vec2(half_, 2.4), aa);
           winMask = mix(win, ribbon ? 0.5 : 0.36, fade) * onFloor;
           cell.x = id;
+          // a ribbon window is panes 1.25 m wide; a punched one a single pane in a white frame
+          paneQ = ribbon ? vec2((fract(u / 1.25) - 0.5) * 2.0, (fy - 0.9) / 1.5) : vec2(fu / half_, (fy - 0.9) / 1.5);
+          paneW = ribbon ? vec2(0.05, 0.03) : vec2(0.07 / half_, 0.045);
+          paneR = bHash((ribbon ? vec2(floor(u / 1.25), f) : cell) + fs * 91.0);
         }
-        col = mix(col, glassCol(mix(bHash(cell + fs * 91.0), 0.5, fade)), winMask);
+        col = mix(col, paneLook(paneQ, paneR, fade, paneLit), winMask);
+        float fr = paneFrame(paneQ, paneW) * (1.0 - fade);
+        col = mix(col, FRAME, winMask * fr);
+        paneLit *= 1.0 - fr;
       } else if (style < 2.5) {
         // shop or house: framed windows, some with painted wooden shutters
         float bays = max(1.0, floor(W / 2.7));
@@ -198,7 +214,9 @@ const FACADE = /* glsl */ `
           col = mix(col, uWinShutter[int(fs * 4.99)] * mix(0.85 + 0.15 * step(0.5, fract(fy / 0.18)), 0.92, fade), pane);
         } else {
           winMask = mix(pane, pane * 0.6, fade);
-          col = mix(col, glassCol(mix(r, 0.5, fade)), winMask);
+          paneQ = vec2(fu / 0.575, (fy - 0.95) / 1.35);
+          col = mix(col, paneLook(paneQ, r, fade, paneLit), winMask);
+          col = mix(col, TRIM, winMask * step(abs(paneQ.y - 0.62), 0.02) * (1.0 - fade)); // the transom
         }
         if (style < 1.5) col = mix(col, vAccent, step(topH - 0.3, h)); // cornice
       } else {
@@ -222,7 +240,7 @@ const FACADE = /* glsl */ `
       winGlint += winMask * step(0.965, bHash(cell + fs * 19.0)) * 0.35;
       // at night about half the flats have a light on
       float on = mix(step(0.5, bHash(cell + fs * 29.0 + 7.0)), 0.45, fade);
-      winLight = roomLight(bHash(cell.yx + fs * 61.0)) * winMask * on * (0.75 + 0.5 * bHash(cell + 3.7));
+      winLight = roomLight(bHash(cell.yx + fs * 61.0)) * winMask * on * (0.75 + 0.5 * bHash(cell + 3.7)) * paneLit;
     }
     // ---- age (weathering.js): faded paint, grime down from every ledge, damp, peeling, cracks, pichação ----
     if (style < 3.5 && h >= 0.0 && winMask < 0.62) { // (not on the glass: cleaned now and then, and a third of the facade)
@@ -344,6 +362,45 @@ function facadeMaterial() {
         }
         // window glass, dark blue-grey, a little different behind every pane (blinds, curtains)
         vec3 glassCol(float r) { return mix(vec3(0.03, 0.045, 0.07), vec3(0.11, 0.14, 0.19), r); }
+        // A pane up close (Rio-Revamp.md P4): q.x across it (-1..1), q.y up it (0..1), r its hash. Behind the
+        // glass a dark room, or curtains drawn part way, or blinds let down; the recess's shadow under the
+        // lintel and down one reveal; the glass itself reflects the sky (roughness, below). Far off, fade.
+        vec3 paneLook(vec2 q, float r, float fade, out float lit) {
+          vec3 c = glassCol(r);
+          lit = 0.85 + 0.15 * (1.0 - smoothstep(0.2, 0.9, q.y)); // a lit room: brighter low down, toward the lamp
+          float r2 = fract(r * 7.13), r3 = fract(r * 13.71);
+          // a room's depth: a little lighter low down (the floor and the far wall catch the daylight)
+          c *= 1.0 + 0.5 * (1.0 - smoothstep(0.0, 0.55, q.y)) * (1.0 - abs(q.x) * 0.4);
+          if (r > 0.32 && r < 0.62) {
+            // curtains from both sides (or one), gathered in folds, a pale fabric lit from the window
+            float open = mix(0.1, 0.75, r2);
+            float side = r3 < 0.3 ? q.x : abs(q.x);
+            float cur = smoothstep(open - 0.04, open + 0.04, side);
+            vec3 fab = r3 < 0.45 ? vec3(0.62, 0.58, 0.5) : r3 < 0.7 ? vec3(0.66, 0.64, 0.6) : r3 < 0.85 ? vec3(0.6, 0.45, 0.36) : vec3(0.45, 0.5, 0.55);
+            fab *= 0.78 + 0.22 * sin(q.x * 38.0 + r * 20.0);
+            c = mix(c, fab * 0.55, cur);
+            lit *= mix(1.0, 0.55 * (0.8 + 0.2 * sin(q.x * 38.0 + r * 20.0)), cur); // light through the fabric
+          } else if (r > 0.62 && r < 0.8) {
+            // blinds let down part way: slats
+            float down = mix(0.15, 0.85, r2);
+            float bl = step(1.0 - down, q.y);
+            float slat = 0.8 + 0.2 * step(0.5, fract(q.y * 26.0));
+            vec3 bc = r3 < 0.5 ? vec3(0.6, 0.58, 0.54) : vec3(0.42, 0.38, 0.32);
+            c = mix(c, bc * 0.6 * slat, bl);
+            lit *= mix(1.0, 0.25 + 0.5 * step(0.5, fract(q.y * 26.0)), bl);
+          }
+          // the recess: the lintel's shadow across the top, one reveal's down the side
+          c *= 1.0 - 0.55 * smoothstep(0.78, 1.0, q.y);
+          c *= 1.0 - 0.35 * smoothstep(0.82, 1.0, q.x);
+          lit *= 1.0 - 0.4 * smoothstep(0.8, 1.0, q.y);
+          lit = mix(lit, 0.85, fade);
+          return mix(c, glassCol(0.5), fade);
+        }
+        // an aluminium window frame round a pane: q as above, w the frame's width in q units
+        float paneFrame(vec2 q, vec2 w) {
+          vec2 e = vec2(1.0 - abs(q.x), min(q.y, 1.0 - q.y));
+          return 1.0 - step(w.x, e.x) * step(w.y, e.y);
+        }
         vec3 roomLight(float tone) {
           // most rooms warm, some cool white, the odd blue of a television
           return mix(mix(vec3(1.0, 0.66, 0.34), vec3(0.86, 0.88, 1.0), step(0.62, tone)), vec3(0.32, 0.48, 1.0), step(0.92, tone));
@@ -357,9 +414,18 @@ function facadeMaterial() {
         }
       ` + FACADE)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.45, winMask);`)
+        roughnessFactor = mix(roughnessFactor, mix(0.06, 0.3, glassFade), winMask); // glass: the sky light reflects off it at a glancing angle`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
-        totalEmissiveRadiance += uSunColor * winGlint * 1.8 * (1.0 - uNight) + winLight * uNight * 1.5;`)
+        totalEmissiveRadiance += uSunColor * winGlint * 1.8 * (1.0 - uNight) + winLight * uNight * 1.5;
+        // the glass reflects the sky (Rio-Revamp.md P4): more at a glancing angle (Fresnel) and higher up,
+        // the warm horizon toward the sun, blue overhead; a faint sheen at night
+        {
+          float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
+          float sunward = smoothstep(-0.2, 0.8, dot(vBoxNormal, uSunDir));
+          vec3 sky = mix(vec3(0.42, 0.52, 0.72), vec3(0.95, 0.72, 0.52), sunward * 0.7);
+          float up = 0.7 + 0.3 * clamp(vHoleP.y / 40.0, 0.0, 1.0);
+          totalEmissiveRadiance += winMask * sky * (0.1 + 0.75 * fres) * up * mix(1.0, 0.08, uNight) * (1.0 - glassFade * 0.4);
+        }`)
   }
   mat.customProgramCacheKey = () => 'building-facade'
   return mat
