@@ -5,6 +5,7 @@ import { EffectComposer, N8AO, Bloom, Vignette, ToneMapping, SMAA } from '@react
 import { ToneMappingMode } from 'postprocessing'
 import { GradeEffect } from './post/grade.js'
 import { onTimeChange } from './world/env.js'
+import { HILL_DETAIL } from './world/hills/hillShader.js'
 import * as THREE from 'three'
 import Terrain from './world/Terrain.jsx'
 import Water from './world/Water.jsx'
@@ -73,6 +74,7 @@ export default function App() {
   const [autoLevel, setAutoLevel] = useState(AUTO_START)
   const level = quality === 'auto' ? autoLevel : quality
   const q = QUALITY_LEVELS[level]
+  useEffect(() => { HILL_DETAIL.value = q.hillDetail ?? 1 }, [q]) // the forest's single crowns (hills/hillShader.js)
   const dpr = Math.min(window.devicePixelRatio || 1, q.maxDpr)
   const chooseQuality = (choice) => {
     saveQuality(choice)

@@ -13,6 +13,9 @@ import { terrainColor } from '../terrainColor.js'
 import { SUB } from './favelaGround.js'
 import { KINDS } from './favelaPlan.js'
 import { TERRAIN_CELL, terrainAt } from '../terrainGrid.js'
+import { patchGroundShader } from '../ground/groundShader.js'
+import { patchHillShader } from '../hills/hillShader.js'
+import { matchTerrainEdge } from '../hills/terrainAppearance.js'
 
 const FINE = TERRAIN_CELL / SUB
 const APRON = new THREE.Color('#8f8a80')
@@ -167,23 +170,26 @@ function patchGeometry(p, ground) {
   const { fw, fh, x0, z0, heights } = p
   const pos = new Float32Array(fw * fh * 3)
   const col = new Float32Array(fw * fh * 3)
+  const hills = new Float32Array(fw * fh * 3)
   const c = new THREE.Color()
+  const surface = {}
   for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++) {
     const at = j * fw + i
     const h = heights[at]
     const x = x0 + i * FINE, z = z0 + j * FINE
     pos[at * 3] = x; pos[at * 3 + 1] = h === h ? h : 0; pos[at * 3 + 2] = z
-    if (h !== h) continue
+    if (h !== h || p.edge[at]) continue
     const hl = heights[j * fw + Math.max(0, i - 1)], hr = heights[j * fw + Math.min(fw - 1, i + 1)]
     const hu = heights[Math.max(0, j - 1) * fw + i], hd = heights[Math.min(fh - 1, j + 1) * fw + i]
     const slope = Math.hypot((hr === hr ? hr : h) - (hl === hl ? hl : h), (hd === hd ? hd : h) - (hu === hu ? hu : h)) / (2 * FINE)
-    terrainColor(x, z, h, slope, c)
+    terrainColor(x, z, h, slope, c, surface)
     // a concrete apron along the streets, out to the house fronts
-    if (!p.edge[at]) {
-      const clear = ground.clearance(x, z)
-      if (clear < 2) c.lerp(APRON, 0.85 * (1 - Math.max(0, clear) / 2))
-    }
-    col[at * 3] = c.r; col[at * 3 + 1] = c.g; col[at * 3 + 2] = c.b
+    const apron = 1 - THREE.MathUtils.clamp(ground.clearance(x, z) / 2, 0, 1)
+    c.lerp(APRON, 0.85 * apron)
+    c.toArray(col, at * 3)
+    hills[at * 3] = surface.hill * (1 - apron)
+    hills[at * 3 + 1] = surface.canopy * (1 - apron)
+    hills[at * 3 + 2] = surface.summit
   }
   const idx = []
   for (let cj = 0; cj < p.ch; cj++) for (let ci = 0; ci < p.cw; ci++) {
@@ -198,7 +204,13 @@ function patchGeometry(p, ground) {
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  g.setAttribute('aHill', new THREE.BufferAttribute(hills, 3))
   g.setIndex(idx)
+  g.computeVertexNormals()
+  const normals = g.attributes.normal.array
+  for (let at = 0; at < p.edge.length; at++) {
+    if (p.edge[at]) matchTerrainEdge(pos[at * 3], pos[at * 3 + 2], col, hills, normals, at * 3)
+  }
   g.computeBoundingSphere()
   return g
 }
@@ -231,7 +243,12 @@ export function planGuardWalls(roads, ground) {
 export function favelaMeshes(world) {
   const { plan, ground } = world
   const out = []
-  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 })
+  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 })
+  groundMat.onBeforeCompile = (shader, renderer) => {
+    patchGroundShader(shader, renderer, ['granite'])
+    patchHillShader(shader)
+  }
+  groundMat.customProgramCacheKey = () => 'favela-ground'
   for (const p of ground.patches) {
     const m = new THREE.Mesh(patchGeometry(p, ground), groundMat)
     m.receiveShadow = true

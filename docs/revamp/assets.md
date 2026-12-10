@@ -18,3 +18,7 @@ The textures total 8.86 MB. The Basis transcoder adds 0.58 MB. With mips, the se
 `albedo.ktx2` is sRGB ETC1S. `surface.ktx2` is linear UASTC with Zstandard compression. Its red and green channels carry the OpenGL normal's X and Y components, blue carries roughness, and alpha carries ambient occlusion. The granite source has no AO map and uses white in alpha. The input uses ambientCG's 1K PNG maps and Poly Haven's 1K JPG maps. The mip chains were generated with `toktx` 4.4.2 using a lower-left image origin.
 
 The Basis Universal JavaScript and WebAssembly transcoder in `public/assets/basis/` comes from the installed three.js r169 distribution. It is authored by Binomial LLC and licensed under [Apache 2.0](https://github.com/BinomialLLC/basis_universal/blob/master/LICENSE). [ambientCG licence](https://docs.ambientcg.com/license/) · [Poly Haven licence](https://polyhaven.com/license/)
+
+## P3 hills
+
+The hills reuse the CC0 Granite 002 A color and surface maps above. The shader projects them along three world axes at 9 m per tile and fades the mineral detail as it becomes subpixel. Rock weathering, lichen and the forest canopy are generated at runtime. The same procedural shading supplies the rock color and relief while the maps load or when they are unavailable. Incremental asset transfer and texture storage are both 0 MB.

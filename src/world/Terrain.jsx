@@ -1,18 +1,19 @@
 import { useMemo, useLayoutEffect } from 'react'
 import * as THREE from 'three'
-import { coastZ, inland, onQuayShore, MAP_SIZE, CITY as CITY_GRID, cityCols, cityRows, cityTop, cityFoot, cityPlaza, lagoaE, lagoaShoreDist, LAGOA, JOCKEY } from './terrain.js'
-import { terrainGrid, TERRAIN_SEG as SEG } from './collide.js'
+import { coastZ, MAP_SIZE, CITY as CITY_GRID, cityCols, cityRows, cityTop, cityFoot, cityPlaza, lagoaShoreDist, LAGOA, JOCKEY } from './terrain.js'
+import { terrainGrid, TERRAIN_SEG as SEG } from './terrainGrid.js'
 import { planStreets, pavingAt, KERB_RADIUS, CROSSWALK, CELL } from './streets.js'
 import { GROUND_INSET } from './buildings.js'
 import { SIDEWALK, ROAD, PARKING } from './streetGrid.js'
 import { SPANS, N } from './coast.js'
 import { PARK, parkType } from './parks.js'
 import { toCoast } from './coastFrame.js'
-import { terrainColor } from './terrainColor.js'
 import { favelaWorld } from './favelas/favelaWorld.js'
 import { HOLE } from '../interiors/hole.js'
 import { JARDIM_GROUND_GLSL } from './jardim.js'
 import { patchGroundShader } from './ground/groundShader.js'
+import { patchHillShader } from './hills/hillShader.js'
+import { terrainAppearance } from './hills/terrainAppearance.js'
 
 
 // Ground detail is drawn in the fragment shader on top of the vertex colours:
@@ -26,6 +27,7 @@ import { patchGroundShader } from './ground/groundShader.js'
 //  - nothing inside the seafront's footprint: the beach and the avenue are
 //    their own meshes (coastMeshes.js), so the ground under them is cut away
 // Per-vertex inputs: `aGround` (x = city mask, y = beach mask),
+// `aHill` (hill and canopy coverage and summit rock),
 // `aLake` (x = metres from the lagoon's waterline, y = mask for the flat shore)
 // and `aCoast` (shore coordinates t, n; see coastFrame.js). `uStreetPlan` starts
 // with one texel per junction, its N, E, S, W arms in r, g, b, a: 0 no street,
@@ -48,7 +50,6 @@ const GROUND_FUNCS = /* glsl */ `
   varying vec2 vGround;
   varying vec2 vLake;
   varying vec2 vCoast;
-  varying vec2 vXZ;
 
   vec4 streetLine(float index, int row) {
     return texelFetch(uStreetPlan, ivec2(int(index), ${JUNCTION_ROWS} + row), 0);
@@ -143,6 +144,7 @@ const GROUND_FUNCS = /* glsl */ `
 `
 
 const GROUND_FRAG = /* glsl */ `
+  vec2 vXZ = vHillPosition.xz;
   // a shop's room you can walk into (interiors/): its floor is there, not the ground
   #if defined(COAST_CUT) || defined(ROOM_CUT)
   {
@@ -368,6 +370,9 @@ const GROUND_FRAG = /* glsl */ `
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, ground, cityMask);
     groundDetail = mix(groundDetail, cityDetail, cityMask);
+    // Bare lots at the city edge keep their scrub. Authored plots and streets
+    // take precedence over the hill layer even where their masks overlap.
+    hillCover *= 1.0 - cityMask * max(max(built, step(0.25, info.b)), road + walk);
   }
 
   // Jockey Club: sand course outside, turf course inside, striped infield
@@ -387,6 +392,7 @@ const GROUND_FRAG = /* glsl */ `
     float jockeyMask = cityMask * smoothstep(-12.0, -9.0, jd);
     diffuseColor.rgb = mix(diffuseColor.rgb, jc, jockeyMask);
     groundDetail = mix(groundDetail, mix(NO_GROUND_DETAIL, sand, track * (1.0 - railPaint)), jockeyMask);
+    hillCover *= 1.0 - jockeyMask;
   }
 
   // Jardim Botânico (jardim.js): saibro paths (the garden's reddish gravel) through
@@ -408,6 +414,7 @@ const GROUND_FRAG = /* glsl */ `
     vec4 detail = pavingDetail(groundUV, macro, vec3(0.0, sidewalk, granite * (1.0 - sidewalk)));
     diffuseColor.rgb = mix(diffuseColor.rgb, jc * detail.x, garden);
     groundDetail = mix(groundDetail, detail, garden);
+    hillCover *= 1.0 - garden;
   }
 
   // Lagoa perimeter, by distance from the waterline: stone edge, park with a
@@ -434,6 +441,7 @@ const GROUND_FRAG = /* glsl */ `
     roadDetail.yzw *= 1.0 - 0.72 * ldash;
     vec4 detail = mix(mix(NO_GROUND_DETAIL, stone, edge), roadDetail, max(avenue, cycle));
     groundDetail = mix(groundDetail, mix(detail, slabs, sidewalk), lakeMask);
+    hillCover *= 1.0 - lakeMask;
   }
 
 `
@@ -443,27 +451,16 @@ export default function Terrain() {
     const g = new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE, SEG, SEG)
     g.rotateX(-Math.PI / 2)
     const pos = g.attributes.position
-    const colors = new Float32Array(pos.count * 3)
-    const ground = new Float32Array(pos.count * 2)
+    const { normals, colors, hills, ground } = terrainAppearance()
     const coast = new Float32Array(pos.count * 2)
     const sc = {}
     const lake = new Float32Array(pos.count * 2)
-    const col = new THREE.Color()
     // the same heights the rider and camera collide with (see collide.js)
     const heights = terrainGrid()
-    for (let i = 0; i < pos.count; i++) pos.setY(i, heights[i])
-    // slope from grid neighbours
-    const W = SEG + 1
-    const cell = MAP_SIZE / SEG
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i), y = pos.getY(i)
-      const r = Math.floor(i / W), c = i % W
-      const yl = pos.getY(r * W + Math.max(0, c - 1)), yr = pos.getY(r * W + Math.min(W - 1, c + 1))
-      const yu = pos.getY(Math.max(0, r - 1) * W + c), yd = pos.getY(Math.min(W - 1, r + 1) * W + c)
-      const slope = Math.hypot(yr - yl, yd - yu) / (2 * cell)
+      const x = pos.getX(i), z = pos.getZ(i), y = heights[i]
+      pos.setY(i, y)
       const d = coastZ(x) - z
-      if (terrainColor(x, z, y, slope, col)) ground[i * 2] = 1
-      if (y >= -1 && y < 5 && inland(x, z) < 75 && lagoaE(x, z) > 1.1 && !onQuayShore(x, z)) ground[i * 2 + 1] = 1
       const ld = lagoaShoreDist(x, z)
       lake[i * 2] = Math.max(-40, Math.min(120, ld))
       if (ld < 75 && y < 5 && y > -5) lake[i * 2 + 1] = 1
@@ -476,15 +473,13 @@ export default function Terrain() {
         coast[i * 2] = -1e4
         coast[i * 2 + 1] = -1e4
       }
-      colors[i * 3] = col.r
-      colors[i * 3 + 1] = col.g
-      colors[i * 3 + 2] = col.b
     }
+    g.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    g.setAttribute('aHill', new THREE.BufferAttribute(hills, 3))
     g.setAttribute('aGround', new THREE.BufferAttribute(ground, 2))
     g.setAttribute('aCoast', new THREE.BufferAttribute(coast, 2))
     g.setAttribute('aLake', new THREE.BufferAttribute(lake, 2))
-    g.computeVertexNormals()
     // Triangles near the seafront go last, in their own group drawn with the
     // material that cuts the ground away under the beach and avenue. A shader
     // that can discard costs the GPU its early depth test, so the rest of the
@@ -512,7 +507,7 @@ export default function Terrain() {
     const planHeight = BLOCK_ROW + cityRows
     const streetPlan = new THREE.DataTexture(new Uint8Array(PLAN_WIDTH * planHeight * 4), PLAN_WIDTH, planHeight)
     const make = (cut) => {
-      const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 })
+      const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 })
       if (cut === 'coast') material.defines = { COAST_CUT: '' }
       if (cut === 'room') material.defines = { ROOM_CUT: '' }
       material.onBeforeCompile = (shader, renderer) => {
@@ -523,12 +518,13 @@ export default function Terrain() {
         shader.uniforms.uCell = { value: CITY_GRID.cell }
         shader.uniforms.uGrid = { value: new THREE.Vector2(cityCols, cityRows) }
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nattribute vec2 aGround;\nattribute vec2 aLake;\nattribute vec2 aCoast;\nvarying vec2 vGround;\nvarying vec2 vLake;\nvarying vec2 vCoast;\nvarying vec2 vXZ;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;\nvLake = aLake;\nvCoast = aCoast;\nvXZ = position.xz;')
+          .replace('#include <common>', '#include <common>\nattribute vec2 aGround;\nattribute vec2 aLake;\nattribute vec2 aCoast;\nvarying vec2 vGround;\nvarying vec2 vLake;\nvarying vec2 vCoast;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;\nvLake = aLake;\nvCoast = aCoast;')
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', '#include <common>\nuniform vec4 uRoomFloor;\nuniform vec4 uRoomTurn;\n' + GROUND_FUNCS + JARDIM_GROUND_GLSL)
           .replace('#include <color_fragment>', '#include <color_fragment>\n' + GROUND_FRAG)
         patchGroundShader(shader, renderer, ['asphalt', 'asphalt_patch', 'pavers', 'granite', 'concrete', 'sand'])
+        patchHillShader(shader)
       }
       material.customProgramCacheKey = () => (cut ? `terrain-${cut}` : 'terrain')
       return material
