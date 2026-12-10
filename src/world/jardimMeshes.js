@@ -180,7 +180,7 @@ export function jardimMeshes(plan) {
     makeInstanced(padGeo(), mat, plan.lake.pads.map((p) => ({ x: p.x, y: p.y + 0.12, z: p.z, ry: p.turn, sx: p.s * 1.6, sy: 1, sz: p.s * 1.6, c: 0xffffff })).map((p) => ({ ...p, y: p.y + 0.02 })), { cast: false }),
   ]
   // the orchid house's glass
-  const glass = new THREE.Mesh(orchidGlassGeo(plan.orchid.lu, plan.orchid.lv), new THREE.MeshStandardMaterial({ color: 0xcfe6e0, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }))
+  const glass = new THREE.Mesh(orchidGlassGeo(plan.orchid.lu, plan.orchid.lv), new THREE.MeshStandardMaterial({ color: 0xcfe6e0, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }))
   glass.position.set(plan.orchid.x, plan.orchid.y - 0.1, plan.orchid.z)
   glass.rotation.y = plan.orchid.ry
   meshes.push(glass)

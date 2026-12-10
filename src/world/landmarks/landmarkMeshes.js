@@ -17,7 +17,7 @@ const C = {
 }
 
 const flat = () => new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0 })
-const glass = () => new THREE.MeshStandardMaterial({ color: '#a9d2e4', transparent: true, opacity: 0.32, roughness: 0.1, metalness: 0.2, depthWrite: false, side: THREE.DoubleSide })
+const glass = () => new THREE.MeshStandardMaterial({ color: '#a9d2e4', transparent: true, opacity: 0.32, roughness: 0.1, metalness: 0.2, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
 
 function box(list, w, h, d, color, pose) { list.push(part(new THREE.BoxGeometry(w, h, d), color, 0, pose)) }
 function mesh(list, material) {

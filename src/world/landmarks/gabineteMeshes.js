@@ -407,7 +407,7 @@ export function gabineteMeshes(P) {
     new THREE.Mesh(floors.geometry(), interiorMaterial({ map: parquetTexture() })),
     new THREE.Mesh(marble.geometry(), interiorMaterial({ map: marbleTexture() })),
     new THREE.Mesh(lantern.geometry(), interiorMaterial({ map: lanternTexture(), gain: 1.9 })),
-    roomGlass.mesh(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }), { cast: false }),
+    roomGlass.mesh(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), { cast: false }),
   )
   interior.traverse((m) => { m.castShadow = false; m.receiveShadow = false })
   return { statics, interior, copies: [] }

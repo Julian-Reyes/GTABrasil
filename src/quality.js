@@ -10,7 +10,8 @@ import { SMAAPreset } from 'postprocessing'
 export const QUALITY_LEVELS = {
   low: { label: 'Low', maxDpr: 1, shadowMap: 2048, shadowType: THREE.BasicShadowMap, smaa: SMAAPreset.LOW },
   medium: { label: 'Medium', maxDpr: 1.25, shadowMap: 2048, shadowType: THREE.PCFSoftShadowMap, smaa: SMAAPreset.MEDIUM },
-  high: { label: 'High', maxDpr: 2, shadowMap: 4096, shadowType: THREE.PCFSoftShadowMap, smaa: SMAAPreset.HIGH },
+  // High stops at 1.5: at 2 the main pass took 38.6 ms of a 52 ms GPU frame on the P0 MacBook (Rio-Revamp.md P0b)
+  high: { label: 'High', maxDpr: 1.5, shadowMap: 4096, shadowType: THREE.PCFSoftShadowMap, smaa: SMAAPreset.HIGH },
 }
 
 // 'auto' starts at medium and drops to low if the frame rate stays under ~50 fps.

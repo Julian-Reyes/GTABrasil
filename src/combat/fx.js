@@ -284,8 +284,8 @@ class Effects {
     this.group.add(this.tracerMesh)
 
     // muzzle flashes: three crossed flames along the barrel and a star facing out of it
-    const flameMat = new THREE.MeshBasicMaterial({ map: flameTexture(), color: new THREE.Color(2.6, 2.0, 1.4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
-    const starMat = new THREE.MeshBasicMaterial({ map: flashTexture(), color: new THREE.Color(3, 2.4, 1.6), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+    const flameMat = new THREE.MeshBasicMaterial({ map: flameTexture(), color: new THREE.Color(2.6, 2.0, 1.4), transparent: true, forceSinglePass: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+    const starMat = new THREE.MeshBasicMaterial({ map: flashTexture(), color: new THREE.Color(3, 2.4, 1.6), transparent: true, forceSinglePass: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
     this.flashes = []
     for (let i = 0; i < FLASH_MAX; i++) {
       const f = new THREE.Group()

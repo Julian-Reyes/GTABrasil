@@ -412,7 +412,7 @@ export function colomboMeshes(P) {
 
   const roomParts = (gain) => {
     const mat = interiorMaterial({ gain }), tileMat = interiorMaterial({ map: tileTex, gain }), skyMat = interiorMaterial({ map: skyTex, gain: gain * 1.9 })
-    const glassMat = new THREE.MeshLambertMaterial({ color: 0xdfeaee, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide })
+    const glassMat = new THREE.MeshLambertMaterial({ color: 0xdfeaee, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
     return [room.mesh(mat, { cast: false }), new THREE.Mesh(tiles.geometry(), tileMat), new THREE.Mesh(sky.geometry(), skyMat), roomGlass.mesh(glassMat, { cast: false })]
   }
   const interior = new THREE.Group()
@@ -431,7 +431,7 @@ export function colomboMeshes(P) {
   // reset (104), and the room reflected twice, which is the room moved across by twice the width (105); a faint
   // silvering over both (transparent, after all of it).
   const copies = []
-  const silverMat = () => new THREE.MeshBasicMaterial({ color: 0xc8d4d8, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide })
+  const silverMat = () => new THREE.MeshBasicMaterial({ color: 0xc8d4d8, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
   const N = iz0 + 0.03, Sz = iz1 - 0.03
   for (const [plane, other, f, ref] of [[N, Sz, 1, 1], [Sz, N, -1, 2]]) {
     const ref2 = ref | 4

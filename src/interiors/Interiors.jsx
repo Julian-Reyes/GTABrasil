@@ -25,7 +25,7 @@ const DOOR_OPEN = 2.2 // the glass door opens for a courier this close
 
 const lin = new THREE.Color()
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0)
-const glassMaterial = () => new THREE.MeshBasicMaterial({ color: 0xa8c4cc, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide })
+const glassMaterial = () => new THREE.MeshBasicMaterial({ color: 0xa8c4cc, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
 
 function peopleMesh(list, room, clock) {
   const n = Math.max(1, list.length)

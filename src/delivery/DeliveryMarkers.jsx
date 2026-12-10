@@ -34,7 +34,7 @@ export default function DeliveryMarkers() {
     uniforms: { uColor: { value: PICKUP.clone() }, uOpacity: { value: 0.8 } },
     vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG,
     transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide, toneMapped: false,
+    side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false,
   }), [])
 
   useFrame((state) => {
@@ -64,10 +64,10 @@ export default function DeliveryMarkers() {
 
   return <group ref={group} visible={false}>
     <mesh ref={ring} geometry={ringGeo} renderOrder={4}>
-      <meshBasicMaterial color="#33e07a" transparent opacity={0.7} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} side={THREE.DoubleSide} />
+      <meshBasicMaterial color="#33e07a" transparent opacity={0.7} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} side={THREE.DoubleSide} forceSinglePass />
     </mesh>
     <mesh ref={fill} geometry={fillGeo} position={[0, 0.02, 0]} renderOrder={4} visible={false}>
-      <meshBasicMaterial color="#33e07a" transparent opacity={0.25} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} side={THREE.DoubleSide} />
+      <meshBasicMaterial color="#33e07a" transparent opacity={0.25} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} side={THREE.DoubleSide} forceSinglePass />
     </mesh>
     <mesh ref={beam} geometry={beamGeo} material={beamMat} position={[0, 20, 0]} renderOrder={4} />
   </group>

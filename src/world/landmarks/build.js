@@ -194,7 +194,7 @@ export function hipRoof(b, x0, x1, z0, z1, y, h, color, over = 0.5, light = null
  * multiplied with the vertex colours; `aLit` glows on top (lamp glass, the skylight). `gain` dims a mirrored copy.
  */
 export function interiorMaterial({ map = null, gain = 1, side = THREE.DoubleSide, transparent = false } = {}) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, map, side, transparent })
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, map, side, transparent, forceSinglePass: true })
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aLit;\nvarying vec3 vLit;\nvarying float vHallY;')

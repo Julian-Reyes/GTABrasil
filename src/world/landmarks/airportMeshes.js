@@ -248,7 +248,7 @@ function sign() {
     ctx.textBaseline = 'middle'
     ctx.fillText('AEROPORTO SANTOS DUMONT', w / 2, h / 2 + 4)
   }, { repeat: false })
-  return new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4, toneMapped: false, color: new THREE.Color(1.6, 1.6, 1.6), side: THREE.DoubleSide })
+  return new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4, toneMapped: false, color: new THREE.Color(1.6, 1.6, 1.6), side: THREE.DoubleSide, forceSinglePass: true })
 }
 
 export function airportMeshes(P) {
