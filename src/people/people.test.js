@@ -1,11 +1,36 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { planStaticPeople, planTableware, outfit, blockRoute, parkRoute, makeRoute, routeAt, placeRnd, POSE, FLAG, TOP, SHOES } from './peoplePlan.js'
+import { personGeometry } from './peopleMeshes.js'
 import { Crowd, CROWD, PANIC } from './crowd.js'
 import { CIVILIAN_HEALTH } from '../combat/weapons.js'
 import { mulberry32 } from '../world/terrain.js'
 
 const flat = () => 0
+
+test('the instanced figure has valid joint tags and fits the crowd triangle budget', () => {
+  const geo = personGeometry()
+  const { position, normal, aPart, aSurface, aShape } = geo.attributes
+  const triangles = (geo.index?.count ?? position.count) / 3
+  assert.ok(Number.isInteger(triangles) && triangles > 0 && triangles <= Math.floor(994 * 2.5), `${triangles} triangles`)
+  for (const attribute of [position, normal, aPart, aSurface, aShape]) {
+    assert.equal(attribute.count, position.count)
+    assert.ok(attribute.array.every(Number.isFinite))
+  }
+  const tags = new Set()
+  for (const tag of aPart.array) {
+    const part = Math.floor(tag + 0.5)
+    assert.ok(part >= 0 && part <= 11, `joint tag ${tag}`)
+    tags.add(part)
+  }
+  assert.equal(tags.size, 12)
+  for (let i = 0; i < triangles * 3; i += 3) {
+    const a = geo.index?.getX(i) ?? i, b = geo.index?.getX(i + 1) ?? i + 1, c = geo.index?.getX(i + 2) ?? i + 2
+    assert.ok(a < position.count && b < position.count && c < position.count)
+    assert.equal(aPart.getX(a), aPart.getX(b))
+    assert.equal(aPart.getX(a), aPart.getX(c))
+  }
+})
 
 test('the same chair always has the same person, or nobody', () => {
   const chairs = [{ x: 10, y: 1, z: 20, ry: 0.5 }, { x: 11.2, y: 1, z: 20, ry: -0.5 }]

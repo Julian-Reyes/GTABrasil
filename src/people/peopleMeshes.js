@@ -21,21 +21,13 @@ export function beerGlassGeometry() {
   ])
 }
 
-// The people and their dogs as instanced low-poly figures, posed and animated
-// in the vertex shader so a crowd costs one draw call each and no per-frame
-// JavaScript for the ones sitting still. A person is a dozen boxes (torso,
-// head, hair, two-piece arms and legs, a beer bottle) each tagged with `aPart`;
-// the shader turns the limbs about the hip, knee, shoulder and elbow by angles
-// worked out from the pose (`aPose`: kind, phase, pace, flags; POSE below) and
-// one clock, and colours each part from the outfit (`aStyle`: trouser length,
-// top, sleeves, shoes; the shirt is the instance colour, `aPants`, `aSkin`,
-// `aHair`). Facing +z, origin at the feet, about 1.75 m tall before scaling.
-// The rider's right is -x, so the bottle is in the right hand on -x and a dog's
-// lead in the left on +x.
-
+// Facing +z, with the origin at the feet. Each piece follows its existing joint in
+// PERSON_POSE. The person's right is -x (drink), left is +x (dog lead).
 export { POSE, FLAG, TOP, SHOES } from './peoplePlan.js'
 
 const P = { torso: 0, head: 1, hair: 2, lThigh: 3, lShin: 4, rThigh: 5, rShin: 6, lUpper: 7, lFore: 8, rUpper: 9, rFore: 10, bottle: 11 }
+const SURFACE = { torso: 0, face: 1, hair: 2, leg: 3, arm: 4, foot: 5, strap: 6, drink: 7, skin: 8 }
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d)
 
 function piece(geo, part, { x = 0, y = 0, z = 0, rx = 0 } = {}) {
   const g = geo.index ? geo.toNonIndexed() : geo
@@ -49,104 +41,279 @@ function piece(geo, part, { x = 0, y = 0, z = 0, rx = 0 } = {}) {
   g.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(tag), 1))
   return g
 }
-const box = (w, h, d) => new THREE.BoxGeometry(w, h, d)
 
-/**
- * A band of the torso, y0 to y1 (it runs 0.9 to 1.5): an ellipse in plan, narrowing from the shoulders to
- * the waist and out a little at the hips, rounded over at the top of the shoulders.
- */
-const TORSO_PROFILE = [[0.9, 1.16, -0.016], [1.0, 1.1, -0.012], [1.12, 0.95, 0.004], [1.27, 1.1, 0.016], [1.4, 1.04, 0.006], [1.5, 0.86, -0.012]]
-function torsoProfile(y) {
-  const T = TORSO_PROFILE
-  if (y <= T[0][0]) return [T[0][1], T[0][2]]
-  for (let k = 1; k < T.length; k++) {
-    if (y <= T[k][0]) {
-      const f = (y - T[k - 1][0]) / (T[k][0] - T[k - 1][0])
-      return [T[k - 1][1] + (T[k][1] - T[k - 1][1]) * f, T[k - 1][2] + (T[k][2] - T[k - 1][2]) * f]
+// An indexed loft with shared normals around each ring. A zero-width row is a
+// single pole. Profiles give [height, half-width, front depth, back depth, centre z].
+function loft(rows, sides, sculpt = (point) => point) {
+  const positions = [], indices = []
+  let prev
+  for (const [y, width, front, back = front, centre = 0] of rows) {
+    const ring = []
+    for (let j = 0; j < (width === 0 ? 1 : sides); j++) {
+      const angle = j * Math.PI * 2 / sides
+      const u = Math.sin(angle), v = Math.cos(angle)
+      ring.push(positions.length / 3)
+      positions.push(...sculpt([width * u, y, centre + v * (v > 0 ? front : back)], u, v, angle))
     }
+    if (prev) {
+      for (let j = 0; j < sides; j++) {
+        const k = (j + 1) % sides
+        const a = prev[j % prev.length], b = prev[k % prev.length]
+        const c = ring[j % ring.length], d = ring[k % ring.length]
+        if (a !== b) indices.push(a, b, c)
+        if (c !== d) indices.push(b, d, c)
+      }
+    }
+    prev = ring
   }
-  return [T[T.length - 1][1], T[T.length - 1][2]]
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
 }
 
-function torsoBand(y0, y1) {
-  const g = limb(0.36, 0.21, y1 - y0, { open: y0 > 0.95 && y1 < 1.45 })
-  const p = g.attributes.position
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i) + (y0 + y1) / 2
-    const t = (y - 0.9) / 0.6
-    const waist = 1 - 0.07 * Math.exp(-(((y - 1.05) / 0.09) ** 2)) // a waist above the hips
-    const top = y > 1.47 ? 0.82 : 1 // the shoulders rounding over into the neck
-    p.setX(i, p.getX(i) * (0.9 + t * 0.22) * waist * top)
-    // in profile: the seat behind, the small of the back, the chest forward, the shoulders rounding over
-    const [zs, zo] = torsoProfile(y)
-    p.setZ(i, p.getZ(i) * zs + zo)
-  }
-  return g.translate(0, (y0 + y1) / 2, 0)
-}
-/** A limb box from y0 to y1 (bands of one limb, so trouser legs and sleeves end cleanly). */
-// Rounded pieces (Rio-Revamp.md P6, until skinned figures): an elliptic cylinder w wide and d deep, tapering
-// from `top` (a fraction) at its upper end, open where another piece covers its end.
-const SIDES = 9
-function limb(w, d, h, { top = 1, open = false } = {}) {
-  return new THREE.CylinderGeometry(top * 0.5, 0.5, h, SIDES, 1, open).scale(w, 1, d)
-}
-const band = (w, d, y0, y1, top = 1) => limb(w, d, y1 - y0, { top, open: true }).translate(0, (y0 + y1) / 2, 0)
+const bump = (x, centre, width) => Math.exp(-(((x - centre) / width) ** 2))
+const oval = (x, y, z, sides = 8, rows = 5) => new THREE.SphereGeometry(1, sides, rows).scale(x, y, z)
 
-/** A shoe: a box rounded at the toe and heel. */
-function roundedFoot() {
-  const g = new THREE.CylinderGeometry(0.5, 0.5, 0.07, 10).scale(0.11, 1, 0.25)
-  const p = g.attributes.position
-  for (let i = 0; i < p.count; i++) {
-    // squarer across, so it reads as a shoe rather than a disc
-    const x = p.getX(i), z = p.getZ(i)
-    p.setX(i, Math.sign(x) * Math.min(0.055, Math.abs(x) * 1.3))
-    p.setZ(i, z)
-  }
-  return g
+// Octahedral encoding fits the target normal alongside its position offset in
+// one attribute, within WebGL2's minimum of 16 attribute slots.
+function packShapeNormal(x, y, z) {
+  const scale = Math.abs(x) + Math.abs(y) + Math.abs(z)
+  let u = x / scale, v = y / scale
+  if (z < 0) [u, v] = [(1 - Math.abs(v)) * (u < 0 ? -1 : 1), (1 - Math.abs(u)) * (v < 0 ? -1 : 1)]
+  return Math.round((u + 1) * 127.5) * 256 + Math.round((v + 1) * 127.5)
 }
+
+function personPiece(geo, part, surface, { ao = () => 1, roughness = 0.56, variant = 0, shape } = {}) {
+  geo.deleteAttribute('uv')
+  geo.computeBoundingBox()
+  const { min, max } = geo.boundingBox
+  // Retain the part tag's fractional height, used to distinguish the drink's neck.
+  const tag = part + (min.y + max.y) / 8
+  const { position } = geo.attributes
+  const target = shape?.attributes ?? geo.attributes
+  const targetNormal = target.normal
+  const details = [], morph = []
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+    details.push(surface, ao(x, y, z), roughness, variant)
+    morph.push(target.position.getX(i) - x, target.position.getY(i) - y, target.position.getZ(i) - z,
+      shape ? packShapeNormal(targetNormal.getX(i), targetNormal.getY(i), targetNormal.getZ(i)) : 0)
+  }
+  geo.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(position.count).fill(tag), 1))
+  geo.setAttribute('aSurface', new THREE.Float32BufferAttribute(details, 4))
+  geo.setAttribute('aShape', new THREE.Float32BufferAttribute(morph, 4))
+  return geo
+}
+
+const TORSO = [
+  [0.855, 0, 0, 0, -0.025],
+  [0.878, 0.126, 0.071, 0.092, -0.015],
+  [0.935, 0.177, 0.095, 0.124, -0.012],
+  [0.997, 0.174, 0.091, 0.111, -0.009],
+  [1.067, 0.151, 0.090, 0.072, -0.003],
+  [1.152, 0.150, 0.096, 0.083],
+  [1.248, 0.169, 0.102, 0.099],
+  [1.332, 0.182, 0.113, 0.107],
+  [1.406, 0.195, 0.105, 0.103],
+  [1.472, 0.190, 0.080, 0.074],
+  [1.513, 0.107, 0.057, 0.056, -0.005],
+  [1.532, 0.054, 0.051, 0.049, -0.005],
+]
+function torso(curved = false) {
+  return loft(TORSO, 14, ([x, y, z], u, v) => {
+    const front = Math.max(0, v), back = Math.max(0, -v)
+    const chest = bump(y, 1.342, 0.074) * bump(Math.abs(u), 0.43, 0.28) * front
+    // Pectorals and shoulder blades, with the spine and small of the back recessed.
+    z += 0.014 * chest - 0.012 * bump(y, 1.375, 0.082) * Math.abs(u) * back
+    z += 0.009 * bump(y, 1.25, 0.18) * bump(u, 0, 0.24) * back
+    // The two sides of the seat round out, with a slight crease in the middle.
+    z -= 0.023 * bump(y, 0.934, 0.065) * bump(Math.abs(u), 0.49, 0.32) * back
+    if (curved) {
+      x *= 1 + 0.11 * bump(y, 0.95, 0.10) - 0.09 * bump(y, 1.14, 0.13) - 0.065 * bump(y, 1.44, 0.12)
+      z += 0.047 * chest - 0.013 * bump(y, 0.94, 0.078) * back
+    }
+    return [x, y - 0.024 * u * u * bump(y, 1.473, 0.057), z]
+  })
+}
+
+const HEAD = [
+  [1.559, 0, 0, 0, 0.015],
+  [1.575, 0.045, 0.066, 0.041, 0.012],
+  [1.600, 0.068, 0.078, 0.062, 0.009],
+  [1.620, 0.081, 0.083, 0.080, 0.002],
+  [1.642, 0.091, 0.088, 0.092],
+  [1.659, 0.095, 0.090, 0.098],
+  [1.678, 0.096, 0.092, 0.101],
+  [1.701, 0.097, 0.098, 0.103],
+  [1.731, 0.091, 0.092, 0.097],
+  [1.762, 0.069, 0.073, 0.077, -0.003],
+  [1.786, 0, 0, 0, -0.004],
+]
+function head() {
+  return loft(HEAD, 16, ([x, y, z], u, v) => {
+    const front = Math.max(0, v)
+    const nose = bump(u, 0, 0.24) * (0.036 * bump(y, 1.646, 0.014) + 0.017 * bump(y, 1.667, 0.025))
+    const socket = 0.014 * bump(Math.abs(u), 0.45, 0.22) * bump(y, 1.671, 0.014)
+    const cheek = 0.013 * bump(Math.abs(u), 0.63, 0.24) * bump(y, 1.637, 0.023)
+    return [x, y, z + front * (nose - socket + cheek)]
+  })
+}
+
+function hairCap(curly = false) {
+  // Same topology for close-cropped and curly hair, with a higher hairline at
+  // the forehead and more coverage behind the ears.
+  return loft([[1, 1, 1], [0.82, 1, 1], [0.64, 1, 1], [0.44, 1, 1], [0.24, 1, 1], [0, 0, 0]], 16,
+    ([, row], u, v, angle) => {
+      const polar = row * (1.68 - 0.60 * v)
+      const wave = curly ? 0.06 * Math.sin(angle * 5 + row * 7) * Math.sin(row * Math.PI) : 0
+      const r = Math.sin(polar) * (1 + wave)
+      const x = (curly ? 0.128 : 0.103) * r * u
+      const y = 1.684 + (curly ? 0.155 : 0.112) * Math.cos(polar) + wave * 0.07
+      const z = -0.003 + (curly ? 0.134 : 0.114) * r * v
+      return [x, y, z]
+    })
+}
+
+function hairCurtain() {
+  return loft([
+    [1.401, 0, 0, 0, -0.103],
+    [1.431, 0.111, 0.033, 0.038, -0.094],
+    [1.513, 0.109, 0.042, 0.042, -0.085],
+    [1.625, 0.102, 0.049, 0.057, -0.061],
+    [1.709, 0.085, 0.039, 0.035, -0.060],
+    [1.742, 0, 0, 0, -0.060],
+  ], 12, ([x, y, z], u, v) => [x, y + 0.025 * u * u * bump(y, 1.43, 0.06), z + 0.024 * u * u + 0.005 * Math.cos(u * 16) * Math.max(0, -v)])
+}
+
+const THIGH = [
+  [0.408, 0, 0, 0],
+  [0.450, 0.052, 0.058, 0.045, 0.005],
+  [0.501, 0.058, 0.068, 0.052, 0.009],
+  [0.606, 0.065, 0.077, 0.060, 0.006],
+  [0.733, 0.078, 0.093, 0.073],
+  [0.845, 0.088, 0.096, 0.087, -0.010],
+  [0.927, 0.081, 0.079, 0.094, -0.014],
+  [0.997, 0, 0, 0, -0.018],
+]
+const SHIN = [
+  [0.037, 0, 0, 0],
+  [0.067, 0.038, 0.038, 0.042],
+  [0.112, 0.035, 0.038, 0.046],
+  [0.225, 0.043, 0.041, 0.058, -0.005],
+  [0.321, 0.059, 0.048, 0.079, -0.009],
+  [0.397, 0.058, 0.053, 0.069, -0.007],
+  [0.469, 0.052, 0.060, 0.052, 0.005],
+  [0.517, 0, 0, 0, 0.004],
+]
+const UPPER_ARM = [
+  [1.109, 0, 0, 0],
+  [1.158, 0.038, 0.043, 0.041, -0.005],
+  [1.235, 0.042, 0.048, 0.047],
+  [1.329, 0.051, 0.056, 0.049, 0.003],
+  [1.411, 0.055, 0.054, 0.050],
+  [1.465, 0.052, 0.044, 0.044],
+  [1.508, 0, 0, 0],
+]
+const FOREARM = [
+  [0.855, 0, 0, 0],
+  [0.885, 0.025, 0.029, 0.023],
+  [0.956, 0.030, 0.033, 0.027],
+  [1.048, 0.039, 0.044, 0.035],
+  [1.133, 0.039, 0.041, 0.039, -0.004],
+  [1.191, 0, 0, 0, -0.005],
+]
+const FOOT = [
+  [0.003, 0, 0, 0, 0.050],
+  [0.003, 0.047, 0.118, 0.111, 0.050],
+  [0.019, 0.052, 0.125, 0.113, 0.050],
+  [0.038, 0.051, 0.122, 0.108, 0.050],
+  [0.059, 0.042, 0.100, 0.098, 0.044],
+  [0.083, 0.035, 0.038, 0.056, 0.007],
+  [0.104, 0, 0, 0],
+]
 
 export function personGeometry() {
-  const parts = [
-    // hips (the waistband), belly, chest (a bikini top), shoulders
-    ...[[0.9, 1.0], [1.0, 1.12], [1.12, 1.27], [1.27, 1.4], [1.4, 1.5]].map(([a, b]) => piece(torsoBand(a, b), P.torso)),
-    piece(limb(0.1, 0.1, 0.09, { open: true }), P.head, { y: 1.535 }), // neck
-    piece(new THREE.SphereGeometry(0.118, 10, 8).scale(0.84, 1.06, 0.98), P.head, { y: 1.665 }),
-    // hair: a cap over the crown and down the back of the head
-    piece(new THREE.SphereGeometry(0.124, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.88, 0.9, 1.0).rotateX(-0.42), P.hair, { y: 1.68, z: -0.008 }),
-  ]
+  const parts = []
+  const add = (geo, part, surface, options) => parts.push(personPiece(geo, part, surface, options))
+  add(torso(), P.torso, SURFACE.torso, {
+    shape: torso(true),
+    ao: (x, y, z) => 1 - 0.18 * bump(Math.abs(x), 0.176, 0.042) * bump(y, 1.363, 0.079)
+      - 0.11 * bump(x, 0, 0.07) * bump(y, 1.471, 0.062) * Number(z > 0),
+  })
+  add(loft([[1.463, 0, 0], [1.505, 0.068, 0.063], [1.549, 0.049, 0.046], [1.599, 0.055, 0.050], [1.619, 0, 0]], 10), P.head, SURFACE.skin, {
+    ao: (x, y, z) => 1 - 0.22 * bump(y, 1.561, 0.042) * (z > 0 ? 1 : 0.5),
+  })
+  add(head(), P.head, SURFACE.face, {
+    ao: (x, y, z) => 1 - 0.17 * bump(y, 1.574, 0.029) - 0.11 * bump(y, 1.667, 0.018) * bump(Math.abs(x), 0.045, 0.028) * Number(z > 0.04),
+  })
+  add(hairCap(), P.hair, SURFACE.hair, { shape: hairCap(true), roughness: 0.76, ao: (x, y) => 0.86 + 0.14 * bump(y, 1.783, 0.058) })
+  add(hairCurtain(), P.hair, SURFACE.hair, { variant: 1, roughness: 0.78, ao: (x, y) => 0.80 + 0.18 * bump(y, 1.68, 0.14) })
+  add(oval(0.059, 0.052, 0.053, 9, 5).translate(0, 1.758, -0.101), P.hair, SURFACE.hair, { variant: 2, roughness: 0.78 })
+
   for (const side of [1, -1]) {
-    const x = side * 0.09
-    // the thigh in three bands: bikini, shorts, knee-length
-    // (each band a little wider at its top: the thigh tapering to the knee)
-    for (const [a, b, w0, w1] of [[0.81, 0.915, 0.15, 0.16], [0.69, 0.81, 0.138, 0.15], [0.465, 0.69, 0.115, 0.138]]) {
-      parts.push(piece(band(w0, w0 * 1.12, a, b, w1 / w0), side > 0 ? P.lThigh : P.rThigh, { x }))
+    const [thigh, shin, upper, fore] = side > 0 ? [P.lThigh, P.lShin, P.lUpper, P.lFore] : [P.rThigh, P.rShin, P.rUpper, P.rFore]
+    const x = side * 0.09, ax = side * 0.235
+    add(oval(0.020, 0.034, 0.021, 6, 5).rotateX(-0.24).translate(side * 0.094, 1.650, -0.008), P.head, SURFACE.skin, {
+      ao: (ex, y, z) => 0.90 - 0.12 * bump(y, 1.654, 0.017) * bump(z, 0.006, 0.015),
+    })
+    const thighProfile = (curved) => loft(THIGH, 10, ([tx, y, z]) => [
+      tx + x + (curved ? 0.012 * side * bump(y, 0.897, 0.112) : 0), y, z,
+    ])
+    add(thighProfile(false), thigh, SURFACE.leg, {
+      shape: thighProfile(true),
+      ao: (tx, y) => 1 - 0.23 * bump(tx, 0, 0.065) * bump(y, 0.858, 0.115),
+    })
+    add(loft(SHIN, 10).translate(x, 0, 0), shin, SURFACE.leg, {
+      ao: (sx, y, z) => 1 - 0.11 * bump(y, 0.461, 0.049) * Number(z < 0),
+    })
+    add(loft(FOOT, 10, ([fx, y, z]) => [x + fx + side * 0.009 * bump(z, -0.041, 0.077) - side * 0.007 * bump(z, 0.136, 0.072), y, z]), shin, SURFACE.foot)
+    for (const edge of [1, -1]) {
+      const strap = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(x + edge * 0.045, 0.023, 0.024),
+        new THREE.Vector3(x + edge * 0.032, 0.074, 0.055),
+        new THREE.Vector3(x - side * 0.013, 0.057, 0.126),
+      ])
+      add(new THREE.TubeGeometry(strap, 3, 0.008, 4, false), shin, SURFACE.strap, { roughness: 0.67 })
     }
-    // the shin: the calf, narrowing to the ankle
-    parts.push(piece(limb(0.08, 0.09, 0.2, { top: 1.45 }), side > 0 ? P.lShin : P.rShin, { x, y: 0.17 }))
-    parts.push(piece(limb(0.116, 0.13, 0.26, { top: 0.95, open: true }), side > 0 ? P.lShin : P.rShin, { x, y: 0.4 }))
-    parts.push(piece(roundedFoot(), side > 0 ? P.lShin : P.rShin, { x, y: 0.035, z: 0.05 })) // foot
-    const ax = side * 0.235
-    // the upper arm in two bands: short sleeve, long
-    for (const [a, b, top] of [[1.29, 1.465, 1.12], [1.155, 1.29, 1.0]]) parts.push(piece(band(0.09, 0.098, a, b, top), side > 0 ? P.lUpper : P.rUpper, { x: ax }))
-    parts.push(piece(limb(0.066, 0.07, 0.3, { top: 1.3 }), side > 0 ? P.lFore : P.rFore, { x: ax, y: 1.01 }))
-    parts.push(piece(new THREE.SphereGeometry(0.045, 7, 5).scale(0.85, 1.15, 0.7), side > 0 ? P.lFore : P.rFore, { x: ax, y: 0.82 })) // hand
+
+    add(loft(UPPER_ARM, 9, ([ux, y, z]) => [ax + ux - side * 0.042 * bump(y, 1.475, 0.086), y, z]), upper, SURFACE.arm, {
+      ao: (ux, y) => 1 - 0.19 * bump(ux, side * 0.150, 0.064) * bump(y, 1.387, 0.112),
+    })
+    add(loft(FOREARM, 9).translate(ax, 0, 0), fore, SURFACE.arm)
+    add(oval(0.034, 0.055, 0.028, 7).rotateX(-0.22).translate(ax, 0.833, 0.005), fore, SURFACE.skin)
+    add(oval(0.016, 0.031, 0.017, 6, 4).rotateX(0.37).rotateZ(side * -0.35).translate(ax - side * 0.023, 0.846, 0.025), fore, SURFACE.skin, {
+      ao: () => 0.92,
+    })
   }
-  // a long-neck in the right hand (shown only with FLAG.bottle)
-  parts.push(piece(new THREE.CylinderGeometry(0.028, 0.032, 0.15, 6), P.bottle, { x: -0.235, y: 0.8, z: 0.045 }))
-  parts.push(piece(new THREE.CylinderGeometry(0.012, 0.02, 0.07, 6), P.bottle, { x: -0.235, y: 0.7, z: 0.045 }))
+  // A long-neck in the right hand, also used for a glass of beer.
+  add(new THREE.CylinderGeometry(0.028, 0.032, 0.15, 6).translate(-0.235, 0.8, 0.045), P.bottle, SURFACE.drink, { roughness: 0.34 })
+  add(new THREE.CylinderGeometry(0.012, 0.02, 0.07, 6).translate(-0.235, 0.7, 0.045), P.bottle, SURFACE.drink, { roughness: 0.34 })
   return mergeGeometries(parts)
 }
 
 // The pose, as GLSL: limb angles about the x axis (negative swings a limb
 // forward) from the pose kind, the clock and the instance's phase.
+const PERSON_SURFACES = Object.entries(SURFACE).map(([k, v]) => `const float PERSON_${k.toUpperCase()} = ${v}.0;`).join('\n')
+
 const PERSON_VERTEX = /* glsl */ `
   uniform float uTime;
   attribute float aPart;
+  attribute vec4 aSurface;
+  attribute vec4 aShape;
   attribute vec4 aPose;
   attribute vec4 aStyle;
   attribute vec3 aPants;
   attribute vec3 aSkin;
   attribute vec3 aHair;
+
+  vec3 shapeNormal(float packedNormal) {
+    vec2 uv = vec2(floor(packedNormal / 256.0), mod(packedNormal, 256.0)) / 127.5 - 1.0;
+    vec3 n = vec3(uv, 1.0 - abs(uv.x) - abs(uv.y));
+    n.xy -= max(0.0, -n.z) * sign(n.xy);
+    return normalize(n);
+  }
 
   vec3 turnX(vec3 p, vec3 c, float a) {
     p -= c;
@@ -168,7 +335,8 @@ const PERSON_POSE = /* glsl */ `
   bool hasBottle = mod(flags, 2.0) > 0.5 || hasGlass;
   bool hasLead = mod(floor(flags / 2.0), 2.0) > 0.5;
   float part = floor(aPart + 0.5);
-  float side = position.x > 0.0 ? 1.0 : -1.0; // left is +x
+  // Use the joint's side even where a thigh reaches across the centreline.
+  float side = part == 3.0 || part == 4.0 || part == 7.0 || part == 8.0 ? 1.0 : -1.0;
   bool leg = part >= 3.0 && part <= 6.0;
   bool shin = part == 4.0 || part == 6.0;
   bool arm = part >= 7.0;
@@ -227,8 +395,39 @@ const PERSON_POSE = /* glsl */ `
   // holding a dog's lead in the left hand, a little forward
   if (hasLead && side > 0.0 && (kind == 0.0 || kind == 5.0)) { shA = -0.35; elA = -0.55; }
 
+  float surface = aSurface.x;
+  float topStyle = floor(aStyle.y + 0.5);
+  // Outfits already scale the figures by build. A softer transition covers the
+  // overlap in heights, and the bikini outfit always takes the curvier profile.
+  float heightScale = 1.0;
+  #ifdef USE_INSTANCING
+    heightScale = length(instanceMatrix[1].xyz);
+  #endif
+  float build = topStyle == 2.0 ? 1.0 : 1.0 - smoothstep(0.975, 1.004, heightScale);
+
+  // Hash the outfit, which is seeded by place and stays fixed as the gait,
+  // pose, heading and instance slot change. Both render passes use it.
+  float lookHash = fract(dot(aHair, vec3(29.43, 83.17, 119.61))
+                       + dot(aSkin, vec3(17.17, 57.31, 37.11))
+                       + dot(aPants, vec3(67.71, 45.13, 31.49)));
+  bool sandals = aStyle.w > 1.5 && fract(lookHash * 9.61) > (topStyle == 0.0 ? 0.15 : 0.56);
+
   vec3 p = position;
-  vec3 nr = normal; // turned with the piece, so the figure can be smooth shaded
+  vec3 nr = normal;
+  if (part == 0.0 || (leg && !shin)) {
+    p += aShape.xyz * build;
+    nr = mix(nr, shapeNormal(aShape.w), build);
+  }
+  if (surface == PERSON_HAIR) {
+    bool longHair = lookHash < mix(0.09, 0.28, build);
+    bool curly = lookHash > 0.60 && lookHash < 0.83;
+    bool bald = lookHash > mix(0.93, 0.985, build);
+    bool bun = lookHash >= 0.83 && !bald;
+    bool hidden = bald || (aSurface.w == 1.0 && !longHair) || (aSurface.w == 2.0 && !bun);
+    if (hidden) p = vec3(0.0, 1.69, -0.022);
+    else if (curly) { p += aShape.xyz; nr = shapeNormal(aShape.w); }
+  }
+  if (surface == PERSON_STRAP && !sandals) p = vec3(side * 0.09, 0.034, 0.0);
   if (part == 11.0 && !hasBottle) p = vec3(-0.235, 1.1, 0.0); // no bottle: folded away inside the arm
   if (part == 11.0 && hasGlass) {
     // the glass: the bottle's neck folded away, its body squat and a little wider
@@ -247,30 +446,120 @@ const PERSON_POSE = /* glsl */ `
   vec3 personNrm = nr;
 `
 
-// The outfit, from the rest pose: which part, how far down the leg, how high up the arm
+// Colour in bind space, so hems, straps and facial shading move with their piece.
+const PERSON_VARYINGS = /* glsl */ `
+  varying vec3 vPersonRest;
+  varying vec3 vPersonCloth;
+  varying vec3 vPersonPants;
+  varying vec4 vPersonStyle;
+  varying vec4 vPersonSurface;
+`
+
 const PERSON_COLOR = /* glsl */ `
-  {
-    float pantsLen = aStyle.x, top = floor(aStyle.y + 0.5), sleeve = aStyle.z, shoes = floor(aStyle.w + 0.5);
-    vec3 shirt = instanceColor.rgb;
-    float y = (aPart - part) * 4.0; // the piece's height
-    vec3 c = aSkin;
-    if (part == 0.0) {
-      c = top == 0.0 ? shirt : aSkin;
-      if (top == 2.0 && y > 1.27 && y < 1.4) c = shirt; // a bikini top
-      if (y < 0.99) c = aPants; // the waistband
-    } else if (part == 2.0) {
-      c = aHair;
-    } else if (leg) {
-      c = 0.91 - y < pantsLen ? aPants : aSkin;
-      if (y < 0.075) c = shoes == 0.0 ? vec3(0.03) : shoes == 1.0 ? vec3(0.8) : aSkin * 0.9;
-    } else if (part == 7.0 || part == 9.0) {
-      c = top == 0.0 && y > 1.46 - sleeve ? shirt : aSkin;
-    } else if (part == 11.0) {
-      c = vec3(0.22, 0.09, 0.02); // amber glass
-      if (mod(floor(aPose.w / 4.0), 2.0) > 0.5) c = normal.y > 0.5 ? vec3(0.9, 0.86, 0.78) : vec3(0.7, 0.36, 0.05); // beer, a head of foam
-    }
-    vColor = c;
+  vPersonRest = position;
+  vPersonStyle = aStyle;
+  vPersonSurface = vec4(aSurface.xyz, sandals ? 1.0 : 0.0);
+  vPersonCloth = instanceColor.rgb;
+  vPersonPants = aPants;
+  vColor = aSkin;
+  if (surface == PERSON_HAIR) vColor = aHair;
+  if (surface == PERSON_DRINK) {
+    vColor = hasGlass ? (normal.y > 0.5 ? vec3(0.9, 0.86, 0.78) : vec3(0.7, 0.36, 0.05)) : vec3(0.22, 0.09, 0.02);
   }
+`
+
+const PERSON_FRAGMENT = /* glsl */ `
+  // A softened boundary in metres. The footprint keeps fine hems readable as
+  // the figure recedes.
+  float personEdge(float distanceToEdge, float width) {
+    return smoothstep(-width, width, distanceToEdge);
+  }
+  float personOval(vec2 p, vec2 radius) {
+    return 1.0 - smoothstep(0.10, 1.0, dot(p / radius, p / radius));
+  }
+`
+
+const PERSON_FINISH = /* glsl */ `
+  #include <color_fragment>
+  float surface = floor(vPersonSurface.x + 0.5);
+  vec3 rest = vPersonRest;
+  float x = abs(rest.x), y = rest.y, z = rest.z;
+  vec2 footprint = fwidth(rest.xy);
+  float edge = clamp(max(footprint.x, footprint.y) * 0.63, 0.0018, 0.028);
+  float top = floor(vPersonStyle.y + 0.5), shoes = floor(vPersonStyle.w + 0.5);
+  float front = smoothstep(0.015, 0.079, z);
+  vec3 colour = diffuseColor.rgb;
+  vec3 cloth = vPersonCloth;
+  float personRoughness = vPersonSurface.z;
+  float coverage = 0.0;
+  float hem = 0.0;
+  float waistband = 0.0;
+  float waistHem = 0.0;
+
+  if (surface == PERSON_TORSO) {
+    float waist = 0.994 - 0.009 * front;
+    if (top == 2.0) waist += 0.035 * smoothstep(0.035, 0.165, x);
+    // The lower band sits over the hips, with a darker stitched upper edge.
+    float legOpening = 0.823 + 0.065 * smoothstep(0.035, 0.174, x) + 0.012 * front;
+    waistband = personEdge(waist - y, edge) * (top == 2.0 ? personEdge(y - legOpening, edge) : 1.0);
+    waistHem = personEdge(y - waist + 0.020, edge);
+    if (top == 0.0) {
+      float neckline = 1.438 + 0.083 * smoothstep(0.030, 0.139, x) + 0.045 * (1.0 - front);
+      coverage = personEdge(neckline - y, edge);
+      hem = personEdge(y - neckline + 0.014, edge);
+    } else if (top == 2.0) {
+      float band = min(y - 1.287, 1.315 - y);
+      float cupTop = 1.421 - 0.92 * abs(x - 0.078);
+      float cup = min(min(y - 1.301, cupTop - y), min(x - 0.013, 0.150 - x));
+      float strapX = mix(0.078, 0.105, smoothstep(1.400, 1.508, y));
+      float strap = min(0.010 - abs(x - strapX), y - mix(1.302, 1.401, front));
+      coverage = max(max(personEdge(band, edge), personEdge(cup, edge) * front), personEdge(strap, edge));
+      hem = personEdge(1.305 - y, edge);
+    }
+  } else if (surface == PERSON_LEG) {
+    cloth = vPersonPants;
+    float cut = 0.91 - vPersonStyle.x;
+    if (top == 2.0) cut = 0.823 + 0.065 * smoothstep(0.035, 0.174, x) + 0.012 * front;
+    coverage = personEdge(y - cut, edge);
+    hem = personEdge(cut + 0.017 - y, edge);
+    // A soft fold across the lap and behind the knee.
+    float fold = 1.0 - smoothstep(0.0, 0.030, abs(y - 0.863 - 0.17 * x));
+    float knee = 1.0 - smoothstep(0.0, 0.044, abs(y - 0.471 + 0.12 * x));
+    cloth *= 1.0 - 0.085 * fold * front - 0.065 * knee * (1.0 - front);
+  } else if (surface == PERSON_ARM && top == 0.0 && vPersonStyle.z > 0.0) {
+    float cut = 1.46 - vPersonStyle.z + 0.045 * (0.24 - x) + 0.013 * (1.0 - front);
+    coverage = personEdge(y - cut, edge);
+    hem = personEdge(cut + 0.014 - y, edge);
+  } else if (surface == PERSON_FOOT) {
+    float sole = personEdge(0.021 - y, edge);
+    if (shoes < 1.5) {
+      vec3 upper = shoes == 0.0 ? vec3(0.026, 0.024, 0.022) : vec3(0.78, 0.77, 0.74);
+      float vamp = (1.0 - smoothstep(0.031, 0.048, abs(z - 0.058))) * smoothstep(0.04, 0.072, y);
+      colour = mix(upper * (1.0 - 0.17 * vamp), shoes == 0.0 ? vec3(0.012) : vec3(0.33, 0.34, 0.34), sole);
+      personRoughness = mix(0.79, 0.92, sole);
+    } else if (vPersonSurface.w > 0.5) {
+      colour = mix(colour, mix(vPersonPants, vec3(0.029), 0.66), sole);
+      personRoughness = mix(personRoughness, 0.91, sole);
+    }
+  } else if (surface == PERSON_STRAP) {
+    colour = mix(vPersonPants, vec3(0.035), 0.47);
+  } else if (surface == PERSON_FACE) {
+    float face = smoothstep(0.044, 0.088, z);
+    float brow = personOval(vec2(x - 0.041, y - 1.686 + 0.09 * (x - 0.041)), vec2(0.025, 0.008));
+    float lid = personOval(vec2(x - 0.041, y - 1.670), vec2(0.018, 0.007));
+    float cheek = personOval(vec2(x - 0.058, y - 1.638), vec2(0.032, 0.024));
+    float lips = personOval(vec2(x, y - 1.611), vec2(0.028, 0.008));
+    float mouth = personOval(vec2(x, y - 1.613), vec2(0.024, 0.0038));
+    colour *= mix(vec3(1.0), vec3(1.05, 0.90, 0.86), face * cheek * 0.41);
+    colour *= mix(vec3(1.0), vec3(0.92, 0.68, 0.66), face * lips * 0.70);
+    colour *= 1.0 - face * (0.35 * brow + 0.46 * lid + 0.24 * mouth);
+    personRoughness -= 0.05 * face * personOval(vec2(x, y - 1.651), vec2(0.041, 0.039));
+  }
+
+  colour = mix(colour, cloth * (1.0 - 0.17 * hem), coverage);
+  colour = mix(colour, vPersonPants * (1.0 - 0.17 * waistHem), waistband);
+  diffuseColor.rgb = colour * vPersonSurface.y;
+  personRoughness = mix(personRoughness, 0.89, max(coverage, waistband));
 `
 
 /**
@@ -278,18 +567,24 @@ const PERSON_COLOR = /* glsl */ `
  * tops of things brightest, instead of by the sun or moon.
  */
 export function personMaterial(clock, indoor = false) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, envMapIntensity: 1.0 }) // (standard, so the sky lights the shaded side as it does everything else)
+  // Instancing already enables vColor. Leave the unused colour attribute out.
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, envMapIntensity: 1.0 })
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${PERSON_VERTEX}`)
+      .replace('#include <common>', `#include <common>\n${PERSON_VERTEX}\n${PERSON_SURFACES}\n${PERSON_VARYINGS}`)
       // color_vertex comes before begin_vertex: pose and colour there, then use the posed point
       .replace('#include <color_vertex>', PERSON_POSE + PERSON_COLOR)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = personNrm;')
       .replace('#include <begin_vertex>', 'vec3 transformed = personPos;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${PERSON_VARYINGS}\n${PERSON_SURFACES}\n${PERSON_FRAGMENT}`)
+      .replace('#include <color_fragment>', PERSON_FINISH)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = personRoughness;')
     if (indoor) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
         `outgoingLight = diffuseColor.rgb * vec3(1.0, 0.97, 0.92) * (0.72 + 0.28 * normal.y + 0.06 * normal.x);
+        outgoingLight += vec3(0.04 * (1.0 - personRoughness) * pow(max(0.0, normal.y), 4.0));
         #include <opaque_fragment>`)
     }
   }
@@ -306,7 +601,7 @@ export function personDepthMaterial(clock) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${PERSON_VERTEX}`)
+      .replace('#include <common>', `#include <common>\n${PERSON_VERTEX}\n${PERSON_SURFACES}`)
       .replace('#include <begin_vertex>', PERSON_POSE + 'vec3 transformed = personPos;')
   }
   mat.customProgramCacheKey = () => 'person-depth'
