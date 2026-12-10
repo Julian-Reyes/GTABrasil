@@ -115,10 +115,13 @@ const HILL_FUNCS = /* glsl */ `
     vec3 sideZ = hillNoise(p.xy * runoffScale - 1.3);
     float runoff = mix(sideX.x, sideZ.x, weights.z / max(0.0001, weights.x + weights.z));
     float stain = smoothstep(0.47, 0.79, runoff) * smoothstep(0.18, 0.68, 1.0 - n.y);
-    float flake = hillNoise(vec2(p.x + p.z * 0.6, p.y) * vec2(0.029, 0.053)).x;
+    // two octaves turned off the axes, so the value noise's grid doesn't print as a plaid of bands on the domes
+    vec2 fp = vec2(p.x + p.z * 0.6, p.y);
+    float flake = hillNoise(mat2(0.8, -0.6, 0.6, 0.8) * fp * vec2(0.031, 0.047)).x * 0.62
+                + hillNoise(mat2(0.47, 0.88, -0.88, 0.47) * fp * 0.11 + 9.1).x * 0.38;
     float lichen = smoothstep(0.55, 0.77, grove.x * 0.42 + flake * 0.58);
-    vec3 rock = mix(vec3(0.16, 0.167, 0.173), vec3(0.34, 0.346, 0.343), flake);
-    rock = mix(rock, vec3(0.285, 0.29, 0.188), lichen * 0.65) * (1.0 - 0.3 * stain);
+    vec3 rock = mix(vec3(0.2, 0.205, 0.21), vec3(0.31, 0.315, 0.312), flake);
+    rock = mix(rock, vec3(0.285, 0.29, 0.188), lichen * 0.65) * (1.0 - 0.42 * stain);
 
     // Procedural mineral relief remains when the streamed maps are absent.
     // Fade the small chips before they become subpixel.
