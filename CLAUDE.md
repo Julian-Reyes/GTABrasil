@@ -7,7 +7,7 @@ It is a fork of groundrunner (https://github.com/Julian-Reyes/groundrunner, a lo
 ## Roadmap (three parts)
 1. **Map**: grow and refine the procedural Rio into a full open-world map.
 2. **Gameplay**: GTA-style play (on foot and in vehicles, stealing and driving cars, combat, police and wanted levels, missions), replacing the delivery loop.
-3. **AAA visuals**: drastically better graphics, assets, and fine and large-scale detail, so it looks and feels like a real AAA game. This part may break groundrunner's low-poly rules (flat shading, no textures, no model files) on purpose.
+3. **AAA visuals**: drastically better graphics, assets, and fine and large-scale detail, so it looks and feels like a real AAA game. This part may break groundrunner's low-poly rules (flat shading, no textures, no model files) on purpose. The plan, its decisions (stylised realism, a streamed full edition and a single-file lite edition, CC0 / Mixamo / procedural art, High tuned for a modern GPU) and work packages P0–P13 are in `Rio-Revamp.md`; captures and reports in `docs/revamp/`.
 
 ## Groundrunner's original notes
 
