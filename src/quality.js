@@ -7,11 +7,14 @@ import { SMAAPreset } from 'postprocessing'
 //   shadowMap  – sun shadow map size in texels
 //   shadowType – per-pixel shadow filtering (Basic = 1 lookup, PCFSoft = ~18)
 //   smaa       – anti-aliasing search quality
+//   ao         – screen-space ambient occlusion (N8AO, half resolution): walls darken at the ground,
+//                under balconies and between parked cars (Rio-Revamp.md P2); High only: on the P0
+//                MacBook it costs 3-5 ms at DPR 1.5
 export const QUALITY_LEVELS = {
-  low: { label: 'Low', maxDpr: 1, shadowMap: 2048, shadowType: THREE.BasicShadowMap, smaa: SMAAPreset.LOW },
-  medium: { label: 'Medium', maxDpr: 1.25, shadowMap: 2048, shadowType: THREE.PCFSoftShadowMap, smaa: SMAAPreset.MEDIUM },
+  low: { label: 'Low', maxDpr: 1, shadowMap: 2048, shadowType: THREE.BasicShadowMap, smaa: SMAAPreset.LOW, ao: false },
+  medium: { label: 'Medium', maxDpr: 1.25, shadowMap: 2048, shadowType: THREE.PCFSoftShadowMap, smaa: SMAAPreset.MEDIUM, ao: false },
   // High stops at 1.5: at 2 the main pass took 38.6 ms of a 52 ms GPU frame on the P0 MacBook (Rio-Revamp.md P0b)
-  high: { label: 'High', maxDpr: 1.5, shadowMap: 4096, shadowType: THREE.PCFSoftShadowMap, smaa: SMAAPreset.HIGH },
+  high: { label: 'High', maxDpr: 1.5, shadowMap: 4096, shadowType: THREE.PCFSoftShadowMap, smaa: SMAAPreset.HIGH, ao: true },
 }
 
 // 'auto' starts at medium and drops to low if the frame rate stays under ~50 fps.

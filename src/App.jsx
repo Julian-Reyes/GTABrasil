@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { PerformanceMonitor } from '@react-three/drei'
-import { EffectComposer, Bloom, Vignette, ToneMapping, SMAA } from '@react-three/postprocessing'
+import { EffectComposer, N8AO, Bloom, Vignette, ToneMapping, SMAA } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
 import * as THREE from 'three'
 import Terrain from './world/Terrain.jsx'
@@ -123,6 +123,8 @@ export default function App() {
         <DeliveryMarkers />
         <CombatFX />
         <EffectComposer ref={composer} multisampling={0} disableNormalPass stencilBuffer>
+          {/* ambient occlusion in metres, half resolution, before the bloom and tone mapping */}
+          {q.ao ? <N8AO halfRes aoRadius={1.6} distanceFalloff={0.6} intensity={2.4} aoSamples={8} denoiseSamples={4} denoiseRadius={8} /> : <></>}
           <Bloom mipmapBlur intensity={0.7} luminanceThreshold={0.85} luminanceSmoothing={0.2} />
           <Vignette offset={0.25} darkness={0.55} />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />

@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { SUN_DIR, SUN_COLOR, FOG_COLOR, FOG, onTimeChange } from './world/env.js'
 import { game } from './game.js'
+import { skyEnvironment } from './world/skyEnvironment.js'
 
 // The sun never moves and every shadow caster is static, so the shadow map is
 // only re-rendered when the area it covers has to shift: once on the title
@@ -38,6 +39,8 @@ export default function Lights({ shadowMapSize = 2048 }) {
   useEffect(() => {
     scene.fog = new THREE.Fog(FOG_COLOR, FOG.near, FOG.far)
     scene.add(sun.current.target)
+    // sky light: every standard material is lit by the painted sky and reflects it (three prefilters it)
+    scene.environment = skyEnvironment()
     gl.shadowMap.autoUpdate = false
     gl.shadowMap.needsUpdate = true
     // golden hour or night (env.js): the lights, the fog, the exposure, and a fresh shadow map from the new direction
@@ -52,9 +55,10 @@ export default function Lights({ shadowMapSize = 2048 }) {
       hemi.current.groundColor.set(p.hemi[1])
       hemi.current.intensity = p.hemi[2]
       ambient.current.intensity = p.ambient
+      scene.environmentIntensity = p.env
       stale.current = true
     })
-    return () => { off(); gl.shadowMap.autoUpdate = true }
+    return () => { off(); gl.shadowMap.autoUpdate = true; scene.environment = null }
   }, [scene, gl])
 
   // The map size comes from the quality level; three.js only allocates the map

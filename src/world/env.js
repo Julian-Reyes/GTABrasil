@@ -19,13 +19,16 @@ export const TIMES = {
     label: 'Golden hour',
     sun: [-1, 0.2, 0.32], sunColor: '#ffc58a', sunIntensity: 3.2,
     fog: '#e9b98f', horizon: '#f2c29a', zenith: '#3f6fb0', fogNear: 1100, fogFar: 6500,
-    hemi: ['#c4d8ff', '#9a7a5a', 1.05], ambient: 0.15,
+    // sky light (Rio-Revamp.md P2): the painted sky (skyEnvironment.js) as scene.environment at
+    // `env`, which lights every standard material with the sky above and the warm ground below and
+    // gives them reflections; the hemisphere light is only what the sky can't reach
+    hemi: ['#c4d8ff', '#9a7a5a', 0.45], ambient: 0.05, env: 0.85,
   },
   night: {
     label: 'Night',
     sun: [0.42, 0.5, 0.75], sunColor: '#8ea4d6', sunIntensity: 0.4,
     fog: '#151c30', horizon: '#1b2238', zenith: '#03060f', fogNear: 450, fogFar: 4200,
-    hemi: ['#41527f', '#241e1a', 0.3], ambient: 0.04,
+    hemi: ['#41527f', '#241e1a', 0.18], ambient: 0.03, env: 0.6,
   },
 }
 export const TIME_CHOICES = ['day', 'night']
