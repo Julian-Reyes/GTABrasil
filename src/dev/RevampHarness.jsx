@@ -53,6 +53,10 @@ export const REVAMP_VIEWS = {
     label: 'Corcovado over the Lagoa', spot: { x: -460, z: -470, heading: 3.1 },
     eye: [-460, 6, -480], look: [340, 260, -1480], fov: 55,
   },
+  cinelandia: {
+    label: 'Cinelândia and the Theatro Municipal', spot: { x: 2700, z: -1866, heading: 3.4 },
+    eye: [2688, 6, -1858], look: [2722, 12, -1905], fov: 58,
+  },
   'shop-interior': {
     label: 'Shop interior near Copacabana', spot: roadSpot(180),
     eye: null, look: null, fov: 64, foot: true, shop: true,

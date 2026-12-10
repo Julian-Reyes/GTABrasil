@@ -10,6 +10,7 @@ import { benchGeo, parkLampGeo } from '../parkMeshes.js'
 import { makeInstanced } from '../instancing.js'
 import { fortDist, FORT } from '../terrain.js'
 import { WALLS } from './fort.js'
+import { weatherShader } from './build.js'
 
 const C = {
   lawn: '#5f8a3e', road: '#d8d0bf', path: '#cbbf9f', apron: '#c9c2b2', plaza: '#ece6da', plazaBand: '#2c2c2c',
@@ -19,7 +20,11 @@ const C = {
   flagGreen: '#1a9a47', flagYellow: '#f5d327', flagBlue: '#1f3f99', booth: '#f1ede4', viewer: '#3a6f8f',
 }
 
-const flatMat = () => new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.88 })
+const flatMat = () => {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.88 })
+  m.onBeforeCompile = (shader) => weatherShader(shader)
+  return m
+}
 
 function mesh(list, material, shadow = true) {
   if (!list.length) return null

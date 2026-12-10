@@ -55,26 +55,6 @@ function boardGeo() {
   }
   return mergeGeometries(parts)
 }
-/** A small commuter motorbike facing +z at full size, for the moving motoboys (the parked bikes are ParkedBikes.jsx). */
-export function motoGeo() {
-  const parts = []
-  for (const z of [0.66, -0.64]) {
-    parts.push(part(cyl(0.3, 0.1, 10), 0x141414, 0, { y: 0.3, z, rz: Math.PI / 2 }))
-    parts.push(part(cyl(0.16, 0.11, 8), 0x8a8d90, 0, { y: 0.3, z, rz: Math.PI / 2 }))
-  }
-  parts.push(
-    part(box(0.24, 0.3, 0.72), WHITE, 1, { y: 0.6 }), // frame and side covers
-    part(box(0.3, 0.2, 0.42), WHITE, 1, { y: 0.84, z: 0.18 }), // tank
-    part(box(0.27, 0.09, 0.62), 0x161616, 0, { y: 0.9, z: -0.28 }), // seat
-    part(box(0.06, 0.62, 0.06), 0x8a8d90, 0, { y: 0.66, z: 0.6, rx: -0.35 }), // fork
-    part(box(0.68, 0.04, 0.04), 0x222222, 0, { y: 1.04, z: 0.5 }), // bars
-    part(box(0.16, 0.13, 0.08), 0xd8d8d0, 0, { y: 0.95, z: 0.62 }), // headlight
-    part(box(0.12, 0.1, 0.62), WHITE, 1, { y: 0.62, z: -0.62 }), // rear mudguard
-    part(cyl(0.04, 0.5, 6), 0x9a9da0, 0, { x: 0.15, y: 0.36, z: -0.35, rx: Math.PI / 2 }), // exhaust
-    part(box(0.44, 0.4, 0.4), 0xb3241c, 0, { y: 1.12, z: -0.6 }), // delivery box on the rack
-  )
-  return mergeGeometries(parts)
-}
 /** Rio's orange street bin (a "laranjinha") on its post. */
 function binGeo() {
   return mergeGeometries([

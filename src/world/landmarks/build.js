@@ -51,6 +51,55 @@ export function builder() {
   return self
 }
 
+/**
+ * Weathers a flat-coloured material in place (call from onBeforeCompile): render and stone in world metres, a
+ * broad blotchy tone and a fine grain (fading out once a pixel spans more than a few centimetres), and dirt streaking
+ * down the walls. `lit`: the material has the `vLit` varying, whose glowing parts (windows) are left alone.
+ */
+export function weatherShader(shader, lit = false) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vLmW;\nvarying vec3 vLmN;')
+    .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+      vec4 lmW = vec4(transformed, 1.0);
+      vec3 lmN = objectNormal;
+      #ifdef USE_INSTANCING
+        lmW = instanceMatrix * lmW;
+        lmN = mat3(instanceMatrix) * lmN;
+      #endif
+      vLmW = (modelMatrix * lmW).xyz;
+      vLmN = mat3(modelMatrix) * lmN;`)
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', /* glsl */ `#include <common>
+      varying vec3 vLmW;
+      varying vec3 vLmN;
+      float lmHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+      // value noise, its cells wrapped every 1024 so the hash keeps its precision far from the origin
+      float lmNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        vec2 a = mod(i, 1024.0), b = mod(i + 1.0, 1024.0);
+        return mix(mix(lmHash(a), lmHash(vec2(b.x, a.y)), f.x), mix(lmHash(vec2(a.x, b.y)), lmHash(b), f.x), f.y);
+      }`)
+    .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+      {
+        vec3 N = normalize(vLmN);
+        float wall = 1.0 - smoothstep(0.35, 0.6, abs(N.y));
+        vec2 side = normalize(vec2(-N.z, N.x) + 1e-5);
+        float u = dot(vLmW.xz, side);
+        vec2 q = mix(vLmW.xz, vec2(u, vLmW.y), wall); // on a wall: along it and up; on the flat: the ground plan
+        float px = length(fwidth(vLmW));
+        float near = 1.0 - smoothstep(0.03, 0.25, px);
+        float big = lmNoise(q * 0.3) * 0.6 + lmNoise(q * 1.2 + 17.0) * 0.4;
+        float fine = lmNoise(q * 9.0) * 0.55 + lmNoise(q * 31.0 + 5.0) * 0.45;
+        float tone = 1.0 + (big - 0.5) * 0.16 + (fine - 0.5) * 0.12 * near;
+        // dirt run down from the tops of walls and sills: narrow along the wall, long down it
+        float streak = lmNoise(vec2(u * 2.6, vLmW.y * 0.1)) * lmNoise(vec2(u * 0.37 + 3.0, vLmW.y * 0.045));
+        tone -= wall * smoothstep(0.22, 0.55, streak) * 0.18;
+        ${lit ? 'tone = mix(tone, 1.0, clamp(vLit.r + vLit.g + vLit.b, 0.0, 1.0));' : ''}
+        diffuseColor.rgb *= tone;
+      }`)
+}
+
 /** Flat-shaded, vertex-coloured; `aLit` glows at night (windows, floodlit stone), `always` by day too. */
 export function nightMaterial(extra = {}, always = 0) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, ...extra })
@@ -62,6 +111,7 @@ export function nightMaterial(extra = {}, always = 0) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying vec3 vLit;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += vLit * max(uNight, ${always.toFixed(2)}) * 1.6;`)
+    weatherShader(shader, true)
   }
   return mat
 }
