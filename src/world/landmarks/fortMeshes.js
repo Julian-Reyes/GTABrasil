@@ -158,8 +158,8 @@ export function fortMeshes(F) {
   big.push(tris(apronTris, C.apron))
   // the square outside the gate: pale stone, a black band round it
   const P = F.plaza
-  big.push(part(new THREE.CylinderGeometry(10.6, 10.6, 0.05, 32), '#3a3936', 0, { x: P.x, y: FORT.y + 0.02, z: P.z })) // its granite kerb
-  const plaza = plazaMesh(P.x, FORT.y + 0.055, P.z, 10.45)
+  big.push(part(new THREE.CylinderGeometry(13.05, 13.05, 0.05, 48), '#3a3936', 0, { x: P.x, y: FORT.y + 0.02, z: P.z })) // its granite kerb
+  const plaza = plazaMesh(P.x, FORT.y + 0.055, P.z, 12.9)
 
   // ---- the walls -------------------------------------------------------------------------------------------
   for (const w of F.walls) {
