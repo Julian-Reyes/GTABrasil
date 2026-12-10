@@ -58,6 +58,7 @@ const FACADE = /* glsl */ `
   vec2 paneW = vec2(0.04, 0.025); // the frame's width there
   float paneR = 0.5; // the pane's own hash: what's behind it
   float glassFade = 1.0; // the facade's distance fade, for the glass's roughness
+  float cladGloss = 0.0; // polished granite on the ground floor: a sheen that reflects the street
   float paneLit = 1.0; // how much of a lit room's light gets through this pixel (curtains, blinds, frames)
   float bumpH = 0.0; // relief in metres off the wall, for the bump (facadeBump(), after the normal)
   float winGlint = 0.0;
@@ -132,10 +133,12 @@ const FACADE = /* glsl */ `
         // apartment lobby floor: the glazed entrance, garage and fence are their
         // own meshes in front of this clad wall
         col = mix(clad, clad * 0.45, 1.0 - smoothstep(0.22, 0.22 + aa, h));
+        cladGloss = abs(floor(vMore.w / 4.0 + 0.01) - 1.0) < 0.5 ? 1.0 - fade : 0.0;
       } else if (groundKind < 1.5) {
         // shops: the storefront panels (their own mesh) fill the bays; between
         // and above them is the clad wall, with a dark kick strip at the foot
         col = mix(clad, clad * 0.45, 1.0 - smoothstep(0.22, 0.22 + aa, h));
+        cladGloss = abs(floor(vMore.w / 4.0 + 0.01) - 1.0) < 0.5 ? 1.0 - fade : 0.0;
       } else if (groundKind < 2.5) {
         // house: painted base band, a door and a window
         col = mix(col, vAccent, 1.0 - smoothstep(0.95 - aa, 0.95 + aa, h));
@@ -375,8 +378,11 @@ function facadeMaterial() {
           if (kind < 0.5) return wall * 0.92;
           float fine = 1.0 - smoothstep(0.02, 0.08, px);
           if (kind < 1.5) {
+            // Rio's polished granites: grey speckled (cinza andorinha), red-brown (vermelho brasília), dark grey
+            float pick = bHash(floor(wall.rg * 97.0) + floor(wall.b * 31.0));
+            vec3 base = pick < 0.45 ? vec3(0.2, 0.195, 0.19) : pick < 0.75 ? vec3(0.21, 0.115, 0.085) : vec3(0.075, 0.072, 0.07);
             float speck = bHash(floor(vec2(u, h) / 0.03));
-            vec3 g = vec3(0.075, 0.07, 0.068) * mix(1.0, 0.7 + 0.8 * speck, fine);
+            vec3 g = base * mix(1.0, 0.7 + 0.8 * speck, fine);
             vec2 j = abs(fract(vec2(u / 0.9, h / 0.6)) - 0.5);
             return mix(g, vec3(0.13), smoothstep(0.485, 0.5, max(j.x, j.y)) * fine);
           }
@@ -443,7 +449,8 @@ function facadeMaterial() {
         }
       ` + FACADE)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, mix(0.06, 0.3, glassFade), winMask); // glass: the sky light reflects off it at a glancing angle`)
+        roughnessFactor = mix(roughnessFactor, mix(0.06, 0.3, glassFade), winMask); // glass: the sky light reflects off it at a glancing angle
+        roughnessFactor = mix(roughnessFactor, 0.18, cladGloss * (1.0 - winMask));`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         if (abs(bumpH) > 0.0 || fwidth(bumpH) > 0.0) normal = facadeBump(-vViewPosition, normal, bumpH * 1.0);`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
