@@ -234,8 +234,9 @@ export class PlayerCombat {
       damage(final, w.damage * (final.head ? w.headshot : 1), info)
       game.hitMarker = { at: performance.now(), kill: info.killed, head: final.head }
       police.crime(info.cop ? (info.killed ? 'killCop' : 'hitCop') : info.killed ? 'kill' : 'hit', p.x, p.z)
-    } else if (final.kind === 'car' && final.ref?.police && !final.ref.police.abandoned) police.crime('hitCop', p.x, p.z)
+    } else if (final.kind === 'car' && final.car?.police && !final.car.police.abandoned) police.crime('hitCop', p.x, p.z)
     else police.crime('shot', p.x, p.z)
+    if (final.kind === 'car' && final.car?.shot) final.car.shot(w.damage) // a car you've driven (src/car/)
     alarm(p.x, p.z, AIM.shotAlarm, p.x, p.z)
     if (final.kind !== 'none') alarm(final.x, final.z, AIM.landAlarm, p.x, p.z)
     // the kick: some of it stays (the muzzle climbs), the rest wears off

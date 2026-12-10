@@ -32,6 +32,10 @@ import { policeAudio } from './police/policeAudio.js'
 import { policeVoice } from './police/policeVoice.js'
 import { HOSPITALS, DELEGACIAS, nearestStation } from './police/stations.js'
 import { currentCrowd } from './people/crowdWorld.js'
+import { Car, CAR } from './car/carPhysics.js'
+import { carWorld, playerCars, keepCar, parkedBoxes, smokiness } from './car/playerCar.js'
+import { nearestCar, takeParked, carjack, boxGap, TAKE } from './car/carWorld.js'
+import { CIVILIAN_HEALTH } from './combat/weapons.js'
 
 /** Wasted or busted: the world slowed to `slow` for `seconds` (real time) under the HUD's card, then back. */
 const DOWN = { seconds: 4.2, slow: 0.3 }
@@ -76,6 +80,19 @@ function readInput(out) {
   out.steer = Math.max(-1, Math.min(1, steer))
   return out
 }
+function readCar(out) {
+  out.throttle = any('KeyW', 'ArrowUp') || touchInput.throttle ? 1 : 0
+  out.brake = any('KeyS', 'ArrowDown') || touchInput.brake ? 1 : 0
+  out.handbrake = any('Space')
+  const steer = (any('KeyD', 'ArrowRight') ? 1 : 0) - (any('KeyA', 'ArrowLeft') ? 1 : 0) + touchInput.steer
+  out.steer = Math.max(-1, Math.min(1, steer))
+  return out
+}
+// a car's sound: the bike's synthesised engine as a four, at a car's revs
+const CAR_SOUND = { engine: { idleRpm: 850, redlineRpm: 6400 }, sound: { cylinders: 4 } }
+// running someone down: a hit below `kill` m/s, dead at or above it; nothing below `from`
+const RUN_OVER = { from: 2.5, kill: 9, cooldown: 0.8 }
+
 function readFoot(out, dt) {
   const ahead = any('KeyW', 'ArrowUp') || touchInput.throttle, back = any('KeyS', 'ArrowDown') || touchInput.brake
   out.forward = (ahead ? 1 : 0) - (back ? 1 : 0)
@@ -119,7 +136,10 @@ export default function Bike() {
     policeCtx: { traffic: null, crowd: null, player: { x: 0, y: 0, z: 0, speed: 0, onFoot: false, chest: 1 }, alive: true, hurt: null }, footInput: { forward: 0, turn: 0, run: false, held: 0 },
     freeInput: { wx: 0, wz: 0, run: false, aim: false, face: 0 }, moveKeys: { forward: 0, strafe: 0 },
     // the parked bike as the traffic sees it, and as a solid to the courier
-    footPlayer: { x: 0, z: 0, heading: 0, also: { x: 0, z: 0 } },
+    footPlayer: { x: 0, z: 0, heading: 0, also: [] }, bikeAlso: { x: 0, z: 0 },
+    // a car (src/car/): the one you're in, getting in, its input, you as the traffic sees you, the solids to sync
+    inCar: false, car: null, enter: null, carInput: { throttle: 0, brake: 0, steer: 0, handbrake: false },
+    carPlayer: { x: 0, y: 0, z: 0, heading: 0, r: 2.2, also: [] }, moverList: [], smokeT: 0, carPose: { x: 0, y: 0, z: 0, heading: 0 },
     bikeBox: { x: 0, z: 0, hx: 0.24, hz: 0.8, c: 1, s: 0, top: 0, kind: 'bike', seen: 0 } })
   const moved = useMemo(() => ({ x: 0, z: 0 }), [])
 
@@ -205,6 +225,123 @@ export default function Bike() {
     game.onFoot = true
   }
 
+  // into a car (src/car/): yours again at once; a parked one broken into, or a driver pulled out of one in the
+  // traffic, takes a moment. The car is yours (drawn, solid) from the start; you're in it when the moment's up.
+  const beginEnter = (t) => {
+    const s = sim.current
+    let car = t.ref
+    if (t.kind !== 'mine') {
+      car = new Car(t.model, t.paint)
+      car.place(t.x, t.y, t.z, t.heading)
+      if (t.kind === 'parked') {
+        takeParked(t.ref)
+        car.hot = police.crime('steal', walker.x, walker.z) || police.wanted.level > 0
+      } else {
+        const cop = !!t.ref.police
+        carjack(t.ref, currentCrowd(), walker.x, walker.z)
+        police.crime(cop ? 'stealCop' : 'carjack', walker.x, walker.z)
+        car.hot = true
+        car.cop = cop
+      }
+      keepCar(car)
+    }
+    s.enter = { car, t: 0, need: t.kind === 'mine' ? 0.3 : t.kind === 'parked' ? TAKE.breakIn : TAKE.jack, kind: t.kind }
+    game.entering = s.enter
+    combat.arsenal.holster()
+    walker.heading = Math.atan2(car.x - walker.x, car.z - walker.z)
+  }
+  const enterCar = () => {
+    const s = sim.current, car = s.enter.car
+    s.enter = null
+    game.entering = null
+    s.car = car
+    s.inCar = true
+    s.foot = false
+    keepCar(car)
+    game.car = car
+    game.inCar = true
+    game.onFoot = false
+    game.nearBike = false
+    game.nearCar = null
+    courier.object.visible = false
+    car.savePrevious()
+    chase.setRig('car')
+    bikeAudio.setBike(CAR_SOUND)
+    if (car.alive) bikeAudio.starter()
+    s.wasFoot = null
+  }
+  // out of the car: on the driver's side (the left), or the right if that's a wall; the car stays where it stopped
+  const exitCar = (force = false) => {
+    const s = sim.current, car = s.car
+    if (!force && Math.abs(car.speed) > 3) {
+      game.message = 'Slow down to get out'
+      game.messageT = 1.5
+      return
+    }
+    const lx = Math.cos(car.heading), lz = -Math.sin(car.heading)
+    let best = null
+    for (const side of [1, -1]) {
+      const d = car.hw + 0.6
+      const sx = car.x + lx * side * 0.4, sz = car.z + lz * side * 0.4
+      slideRider(sx, car.y, sz, lx * side * (d - 0.4), lz * side * (d - 0.4), moved)
+      const got = (moved.x * lx + moved.z * lz) * side + 0.4
+      if (!best || got > best.got) best = { got, x: sx + moved.x, z: sz + moved.z }
+      if (got > d * 0.9) break
+    }
+    car.speed = car.side = 0
+    car.braking = false
+    s.inCar = false
+    s.car = null
+    game.car = null
+    game.inCar = false
+    walker.place(best.x, best.z, car.heading + Math.PI / 2)
+    walker.savePrevious()
+    courier.setPack(rider.bike.id === 'sport')
+    s.foot = true
+    s.park = 1
+    game.onFoot = true
+    chase.setRig('foot')
+    bikeAudio.setBike(rider.bike)
+    s.wasFoot = null
+  }
+  // the car within reach of the courier: one of yours first, else the nearest parked or stopped one
+  const carBeside = (traffic) => {
+    let best = null
+    for (const car of playerCars) {
+      const gap = boxGap(walker.x, walker.z, car.x, car.z, car.heading, car.hw, car.hl)
+      if (gap <= TAKE.reach && (!best || gap < best.gap)) best = { kind: 'mine', ref: car, gap, x: car.x, z: car.z }
+    }
+    if (best) return best
+    return nearestCar(walker.x, walker.z, traffic)
+  }
+  // back to the bike from wherever: out of the car (or not getting into one)
+  const leaveCar = () => {
+    const s = sim.current
+    if (s.inCar) exitCar(true)
+    s.enter = null
+    game.entering = null
+  }
+  // the car someone's in, running into the people in its way
+  const runOver = (car, crowd) => {
+    const speed = Math.abs(car.speed)
+    if (!crowd?.targets || speed < RUN_OVER.from) return
+    const now = performance.now() / 1000
+    for (const w of crowd.walkers) {
+      if (w.dead != null || (w.hitT ?? 0) > now) continue
+      if (Math.abs(w.x - car.x) > 4 || Math.abs(w.z - car.z) > 4) continue
+      if (boxGap(w.x, w.z, car.x, car.z, car.heading, car.hw + 0.25, car.hl + 0.25) > 0) continue
+      w.hitT = now + RUN_OVER.cooldown
+      const fx0 = Math.sin(car.heading) * Math.sign(car.speed), fz0 = Math.cos(car.heading) * Math.sign(car.speed)
+      const info = { weapon: 'car', head: false, dx: fx0, dz: fz0, fromX: car.x, fromZ: car.z, killed: false, cop: false }
+      crowd.targets.damage({ w }, speed >= RUN_OVER.kill ? CIVILIAN_HEALTH * 3 : CIVILIAN_HEALTH * 0.45 * (speed / RUN_OVER.kill), info)
+      // thrown aside, out of the car's way
+      if (!info.killed) { w.x += fx0 * 0.8; w.z += fz0 * 0.8 }
+      car.speed *= 0.86
+      game.shake = Math.min(1, (game.shake || 0) + 0.4)
+      police.crime(info.cop ? (info.killed ? 'killCop' : 'hitCop') : info.killed ? 'kill' : 'hit', car.x, car.z)
+    }
+  }
+
   // up (or down) a landmark: the cable car or the train, played as a film (world/landmarks/rides.js)
   const startRide = (board) => {
     const s = sim.current
@@ -244,6 +381,8 @@ export default function Bike() {
     game.teleport = (x, z, heading = 0) => {
       if (sim.current.ride) endRide()
       if (sim.current.crash) getOn(true) // mid-crash, back on the bike and away
+      if (sim.current.inCar) exitCar(true) // out of the car, which stays where it is
+      if (sim.current.enter) { sim.current.enter = null; game.entering = null }
       if (sim.current.foot) walker.place(x, z, heading) // on foot, the courier goes; the bike stays
       else rider.teleport(x, z, heading)
       chase.snap()
@@ -347,6 +486,7 @@ export default function Bike() {
     if (game.respawn) {
       game.respawn = false
       if (s.ride) endRide()
+      leaveCar()
       if (s.foot || s.crash) getOn(true)
       if (game.mode === 'shift' && game.shift && game.shift.order) penalizeRespawn(game.shift)
       combat.arsenal.refill()
@@ -360,6 +500,7 @@ export default function Bike() {
       game.travel = null
       if (!s.down) police.reset(currentTraffic(), currentCrowd())
       if (s.ride) endRide()
+      leaveCar()
       if (s.foot || s.crash) getOn(true)
       rider.teleport(t.x, t.z, t.heading)
       chase.snap()
@@ -367,8 +508,11 @@ export default function Bike() {
     }
     if (game.footToggle) {
       game.footToggle = false
-      if (s.crash || s.ride) { /* still picking themselves up; or on the way up a mountain */ }
-      else if (s.foot && game.board && Math.hypot(walker.x - rider.x, walker.z - rider.z) > FOOT.reach) startRide(game.board)
+      const bikeD = Math.hypot(walker.x - rider.x, walker.z - rider.z)
+      if (s.crash || s.ride || s.enter) { /* still picking themselves up; on the way up a mountain; getting into a car */ }
+      else if (s.inCar) exitCar()
+      else if (s.foot && game.board && bikeD > FOOT.reach) startRide(game.board)
+      else if (s.foot && game.nearCar && (bikeD > FOOT.reach || game.nearCar.gap < bikeD - 0.6)) beginEnter(game.nearCar)
       else if (s.foot) getOn()
       else getOff()
     }
@@ -380,8 +524,8 @@ export default function Bike() {
     if (s.ride && game.rideSkip) s.ride.skip()
     game.rideSkip = false
     // the gun: on foot, or one-handed from the bike (not tumbling, or riding up a mountain)
-    const walking = s.foot && !s.crash && !s.ride
-    const onBike = !s.foot && !s.crash && !s.ride
+    const walking = s.foot && !s.crash && !s.ride && !s.enter
+    const onBike = !s.foot && !s.crash && !s.ride && !s.inCar
     const armed = combat.frame(dt, s.down ? null : walking ? 'foot' : onBike ? 'bike' : null, camera, rider.heading)
     courier.setGun(walking && armed ? combat.arsenal.current : null)
     rider.model.setGun(onBike && armed ? combat.arsenal.current : null)
@@ -394,8 +538,11 @@ export default function Bike() {
         s.moveKeys.strafe = (any('KeyD', 'ArrowRight') ? 1 : 0) - (any('KeyA', 'ArrowLeft') ? 1 : 0)
         combat.footInput(s.moveKeys, s.footInput.run, s.freeInput)
       }
-    } else readInput(s.input)
+      if (s.enter) { s.footInput.forward = s.footInput.turn = 0; s.freeInput.wx = s.freeInput.wz = 0 } // breaking in
+    } else if (s.inCar) readCar(s.carInput)
+    else readInput(s.input)
     if (s.down) {
+      s.carInput.throttle = s.carInput.steer = 0; s.carInput.brake = 1; s.carInput.handbrake = true
       // no more riding or walking under the card
       s.input.throttle = 0; s.input.steer = 0; s.input.brake = 1
       s.footInput.forward = 0; s.footInput.turn = 0; s.footInput.run = false
@@ -406,24 +553,41 @@ export default function Bike() {
     const bikeBox = s.bikeBox, player = s.footPlayer
     while (s.acc >= STEP) {
       // the traffic first, so the rider collides with where the cars are this step
-      const off = s.foot || !!s.crash // the player is the courier, the bike is left where it lies or stands
-      const me = s.ride ? s.ride.pose : s.crash || (s.foot ? walker : rider)
+      const off = s.foot || !!s.crash || s.inCar // the player is the courier (or a car), the bike is left where it lies or stands
+      const me = s.ride ? s.ride.pose : s.crash || (s.inCar ? s.car : s.foot ? walker : rider)
+      // you as the traffic sees you, and the vehicles you've left that it waits for too
+      const you = s.inCar ? s.carPlayer : off ? player : rider
+      you.also = you.also || []
+      you.also.length = 0
+      if (off) { s.bikeAlso.x = rider.x; s.bikeAlso.z = rider.z; you.also.push(s.bikeAlso) }
+      for (const car of playerCars) if (car !== s.car) you.also.push(car)
+      if (s.inCar) s.carPlayer.r = s.car.hl * 0.9
       if (off) {
-        player.x = me.x; player.y = me.y; player.z = me.z; player.heading = me.heading
-        player.also.x = rider.x; player.also.z = rider.z
+        you.x = me.x; you.y = me.y; you.z = me.z; you.heading = me.heading
         // the bike as a solid: standing on its stand, or lying on its side (wider, low)
         bikeBox.x = rider.x; bikeBox.z = rider.z; bikeBox.top = rider.y + (s.fallen ? 0.6 : 1)
         bikeBox.hx = s.fallen ? 0.55 : 0.24
         bikeBox.c = Math.cos(rider.heading); bikeBox.s = Math.sin(rider.heading)
       }
       if (traffic) {
-        traffic.step(STEP, off ? player : rider)
+        traffic.step(STEP, you)
         for (const h of traffic.horns) bikeAudio.horn(Math.hypot(h.x - me.x, h.z - me.z), h.bike)
       }
       // (mid-crash the bike isn't a solid to the courier: they start on top of it)
-      if (traffic || off) syncMovers(traffic, me.x, me.z, s.foot ? bikeBox : null)
+      const extra = s.moverList
+      extra.length = 0
+      if (s.foot || s.inCar) extra.push(bikeBox)
+      parkedBoxes(s.car, extra)
+      if (traffic || extra.length) syncMovers(traffic, me.x, me.z, extra)
       if (s.ride) {
         s.ride.step(STEP)
+      } else if (s.inCar) {
+        const car = s.car, wasAlive = car.alive
+        car.step(STEP, s.carInput, carWorld)
+        runOver(car, currentCrowd())
+        if (car.impact > 3) game.shake = Math.min(1, (game.shake || 0) + car.impact * 0.05)
+        if (wasAlive && !car.alive) { game.message = 'The engine is dead'; game.messageT = 2.5 }
+        if (car.y < LOST_Y) { exitCar(true); getOn(true) }
       } else if (s.crash) {
         s.crash.step(STEP)
         if (s.crash.done) endCrash()
@@ -431,6 +595,7 @@ export default function Bike() {
       } else if (s.foot) {
         if (combat.active) walker.stepFree(STEP, s.freeInput)
         else walker.step(STEP, s.footInput)
+        if (s.enter && (s.enter.t += STEP) >= s.enter.need) enterCar()
         if (walker.y < LOST_Y) getOn(true)
         else if (armed) combat.step(STEP, Math.min(1, Math.hypot(walker.vx, walker.vz) / 1.5))
       } else {
@@ -447,7 +612,7 @@ export default function Bike() {
       s.acc -= STEP
     }
     if (s.ride?.done) endRide()
-    if (!s.foot && !s.crash && !traffic) setMovers([])
+    if (!s.foot && !s.crash && !s.inCar && !traffic && !playerCars.length) setMovers([])
     game.simAlpha = s.acc / STEP // how far between fixed steps this frame is drawn, for TrafficView
     let pose, eye
     if (s.ride) {
@@ -468,6 +633,17 @@ export default function Bike() {
       pose.y = Math.max(cp.feet, cp.y - CRASH.centre)
       eye = courier.eye
       game.nearBike = false
+    } else if (s.inCar) {
+      // driving: the bike left where it stands (or lies), the courier out of sight in the car
+      if (s.fallen) rider.renderParked(1, -rider.lean, 0.35)
+      else rider.renderParked(1, PARKED_LEAN, PARKED_STEER)
+      pose = s.car.render(s.acc / STEP, s.carPose)
+      eye = null
+      courier.object.visible = false
+      game.nearBike = false
+      game.nearCar = null
+      game.board = null
+      chase.gaze = null
     } else if (s.foot) {
       // the bike settles onto its stand (or lies where it fell); the courier walks
       s.park = Math.min(1, s.park + dt * 3)
@@ -478,6 +654,8 @@ export default function Bike() {
       courier.update(pose)
       eye = courier.eye
       game.nearBike = Math.hypot(walker.x - rider.x, walker.z - rider.z) < FOOT.reach
+      // a car beside the courier: yours, a parked one, or one stopped in the traffic
+      game.nearCar = s.enter || s.crash ? null : carBeside(traffic)
       // at a landmark's station: F rides up (or down)
       game.board = boardingAt(landmarks(), walker.x, walker.y, walker.z)
       chase.gaze = gazeAt(walker, s.gaze)
@@ -514,6 +692,12 @@ export default function Bike() {
       chase.orbit(dt, pose, combat.render, inRoom(pose.x, pose.z))
     } else if (combat.active && onBike) {
       chase.orbit(dt, pose, combat.render, false, rider.eye)
+    } else if (s.inCar) {
+      // no first person in a car yet: the near chase arm instead
+      const view = chase.view
+      if (view === 'first') chase.view = 'near'
+      chase.update(dt, pose, eye, back)
+      chase.view = view
     } else if (s.crash && chase.view === 'first') {
       chase.view = 'near'
       chase.update(dt, pose, eye, back)
@@ -551,11 +735,13 @@ export default function Bike() {
     headlight.target.position.set(pose.x + hx * HEADLIGHT.aim, pose.y + slope * HEADLIGHT.aim, pose.z + hz * HEADLIGHT.aim)
     syncHead(headlight)
     game.heading = pose.heading
-    game.speed = s.crash ? 0 : s.foot ? walker.speed : rider.telemetry.speed
-    game.rpm = rider.engine.rpm
-    game.engineSpec = rider.engine.spec
-    game.gear = rider.engine.gear
-    game.grounded = s.crash ? s.crash.grounded : s.foot ? walker.grounded : rider.telemetry.grounded
+    const engine = s.inCar ? s.car.engine : rider.engine
+    game.speed = s.crash ? 0 : s.inCar ? s.car.telemetry.speed : s.foot ? walker.speed : rider.telemetry.speed
+    game.rpm = engine.rpm
+    game.engineSpec = engine.spec
+    game.gear = engine.gear
+    game.carHealth = s.inCar ? s.car.health / CAR.health : null
+    game.grounded = s.crash ? s.crash.grounded : s.inCar ? true : s.foot ? walker.grounded : rider.telemetry.grounded
     game.landmark = landmarkAt(pose.x, pose.z)
     game.bikePos.x = rider.x
     game.bikePos.z = rider.z
@@ -568,18 +754,29 @@ export default function Bike() {
       e.rpm += (e.spec.idleRpm - e.rpm) * Math.min(1, 3 * dt)
       e.load = 0
       bikeAudio.update(dt, rider.telemetry, rider.engine, false, rider.takeLanding())
-    } else if (s.foot) bikeAudio.walk(walker.steps, walker.running, !isPaved(pose.x, pose.z, walker.ground.roof))
+    } else if (s.inCar) bikeAudio.update(dt, s.car.telemetry, s.car.engine, carWorld.rough(pose.x, pose.z), s.car.takeLanding())
+    else if (s.foot) bikeAudio.walk(walker.steps, walker.running, !isPaved(pose.x, pose.z, walker.ground.roof))
     else bikeAudio.update(dt, rider.telemetry, rider.engine, !isPaved(pose.x, pose.z, rider.ground.roof), rider.takeLanding())
+    // a damaged car smokes from under its bonnet, black when it's dying
+    for (const car of playerCars) {
+      const k = smokiness(car)
+      if (k <= 0 || Math.random() > dt * (5 + 16 * k)) continue
+      const f = Math.sin(car.heading), g = Math.cos(car.heading), v = car.speed
+      fx.smoke(car.x + f * car.hl * 0.75, car.y + car.height * 0.7, car.z + g * car.hl * 0.75, k, f * v, g * v)
+    }
     // the police: after you (or not), and what they do about it
     const crowd = currentCrowd()
     health.update(dt)
     const pctx = s.policeCtx
     pctx.hurt ??= (amount, fromX, fromZ) => {
+      // in a car, the body takes some of it
+      if (s.inCar) { s.car.shot(amount * 0.5); amount *= 0.6 }
       health.hurt(amount, fromX, fromZ)
       game.shake = Math.min(1, (game.shake || 0) + 0.5)
     }
     pctx.knock ??= (speed) => {
-      // a police car knocks the bike over
+      // a police car knocks the bike over (or rams the car you're in)
+      if (s.inCar) { s.car.health = Math.max(0, s.car.health - speed * 14); game.shake = 1; return }
       if (s.foot || s.crash || s.ride || rider.crash) return
       rider.crash = { impact: speed * 1.4, speed: Math.max(Math.abs(rider.speed), speed), landing: false }
       game.shake = 1
@@ -588,10 +785,12 @@ export default function Bike() {
     pctx.crowd = crowd
     const P = pctx.player
     P.x = pose.x; P.y = pose.y; P.z = pose.z
-    P.speed = Math.abs(game.speed); P.onFoot = s.foot; P.chest = s.foot ? 1.25 : 1.05
+    P.speed = Math.abs(game.speed); P.onFoot = s.foot; P.chest = s.foot ? 1.25 : s.inCar ? 0.95 : 1.05
+    P.disguised = s.inCar && !s.car.hot // a car they aren't after
     P.inRoom = inRoom(pose.x, pose.z)
     pctx.alive = health.alive && !s.down
     const verdict = s.crash || s.ride ? null : police.update(dt, pctx)
+    if (s.inCar && police.seen) s.car.hot = true // seen in it: now they know the car
     if (verdict === 'busted' && !s.down) s.down = game.down = { kind: 'busted', t: 0 }
     if (!health.alive && !s.down) s.down = game.down = { kind: 'wasted', t: 0 }
     for (const e of police.events) {
@@ -607,7 +806,7 @@ export default function Bike() {
       // spotted, lost, cleared, a shout, a wreck: the HUD's banner, a cue, a voice
       game.policeAlert = { kind: a.kind, at: performance.now() }
       if (a.kind === 'spotted' || a.kind === 'lost' || a.kind === 'cleared') policeAudio.sting(a.kind)
-      policeVoice.say(a.kind, { armed: game.armed, onBike: !s.foot, d: Math.hypot(a.x - pose.x, a.z - pose.z) })
+      policeVoice.say(a.kind, { armed: game.armed, onBike: !s.foot && !s.inCar, inCar: s.inCar, d: Math.hypot(a.x - pose.x, a.z - pose.z) })
     }
     police.alerts.length = 0
     game.wanted = police.wanted

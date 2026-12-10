@@ -22,6 +22,9 @@ import { part, box, WHITE, propMaterial } from '../world/propParts.js'
 import { signalClock } from '../world/streetSignMeshes.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
 import { NIGHT } from '../world/env.js'
+import { playerCars } from '../car/playerCar.js'
+
+const carPose = { x: 0, y: 0, z: 0, heading: 0 }
 import { currentTraffic } from './trafficWorld.js'
 import { TRAFFIC, POLICE_CAR } from './traffic.js'
 
@@ -167,6 +170,26 @@ class View {
     for (const mesh of this.all) mesh.count = 0
     const cx = game.pos.x, cz = game.pos.z
     const night = NIGHT.value > 0
+    // the cars that are yours (src/car/): the one you drive and the ones you've left, drawn as the traffic's
+    for (const car of playerCars) {
+      const p = car.render(a, carPose)
+      const d2 = (p.x - cx) ** 2 + (p.z - cz) ** 2
+      if (d2 > CAR_LOD_DISTANCE[2] ** 2) continue
+      dummy.position.set(p.x, p.y, p.z)
+      dummy.rotation.set(car.slope + car.pitch, p.heading, car.roll)
+      dummy.scale.set(1, 1, 1)
+      const lod = d2 < CAR_LOD_DISTANCE[0] ** 2 ? 0 : d2 < CAR_LOD_DISTANCE[1] ** 2 ? 1 : 2
+      this.put(this.cars[car.model][lod], car.paint)
+      const lit = car.alive && car === game.car
+      if (lit && (car.braking || car.speed < -0.3)) this.put(this.brakes[car.model])
+      else if (lit && night) this.put(this.tails[car.model])
+      if (lit && night) this.put(this.heads[car.model])
+      const m = CAR_MODELS[car.model]
+      dummy.position.y = p.y + 0.03
+      dummy.rotation.set(0, p.heading, 0)
+      dummy.scale.set(m.width + 0.5, 1, m.length + 0.55)
+      this.put(this.shadows)
+    }
     for (const v of traffic.vehicles) {
       const x = v.px + (v.x - v.px) * a, z = v.pz + (v.z - v.pz) * a
       const d2 = (x - cx) ** 2 + (z - cz) ** 2

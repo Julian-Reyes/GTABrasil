@@ -132,7 +132,7 @@ export default function People({ statics, tableware = [], world }) {
       at.x = Infinity // gather the still ones again without them
       return crowd.addFree(p.look, p.x, p.y, p.z, p.ry)
     }
-    return addTargets({
+    const provider = ({
       hit(ox, oy, oz, dx, dy, dz, max, o) {
         let best = max
         for (const w of crowd.walkers) {
@@ -173,6 +173,8 @@ export default function People({ statics, tableware = [], world }) {
         }
       },
     })
+    crowd.targets = provider // for a car running someone down (src/car/)
+    return addTargets(provider)
   }, [built])
 
   useEffect(() => () => {

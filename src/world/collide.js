@@ -436,6 +436,122 @@ function slideOnce(x, y, z, dx, dz, out) {
   return true
 }
 
+// ---- a car (src/car/): three circles down its length instead of the rider's one --------------------------------
+
+const CAR_STEP_UP = 0.42 // a kerb is nothing to a car; the seafront's flights of steps are
+const CAR_GRADE = 0.55 // steepest it can drive up
+const carHit = { x: 0, z: 0, hit: false, nx: 0, nz: 0 }
+
+/** Push a circle of radius R at (x, z) out of the solids (not `skip`): writes the push into carHit. */
+function pushCircle(x, y, z, R, top, skip) {
+  let px = x, pz = z
+  const n = near(x, z, R)
+  for (let i = 0; i < n; i++) {
+    const b = found[i]
+    if (b === skip || b.top <= y + CAR_STEP_UP || b.bottom > y + top) continue
+    const dx = px - b.x, dz = pz - b.z
+    let lx = dx * b.c - dz * b.s
+    let lz = dx * b.s + dz * b.c
+    const qx = Math.max(-b.hx, Math.min(b.hx, lx))
+    const qz = Math.max(-b.hz, Math.min(b.hz, lz))
+    if (b.rise && roofAt(b, qx) <= y + CAR_STEP_UP) continue
+    const ex = lx - qx, ez = lz - qz
+    const d2 = ex * ex + ez * ez
+    if (d2 >= R * R) continue
+    if (d2 > 1e-10) {
+      const d = Math.sqrt(d2)
+      lx = qx + (ex / d) * R
+      lz = qz + (ez / d) * R
+    } else if (b.hx - Math.abs(lx) < b.hz - Math.abs(lz)) lx = Math.sign(lx || 1) * (b.hx + R)
+    else lz = Math.sign(lz || 1) * (b.hz + R)
+    px = b.x + lx * b.c + lz * b.s
+    pz = b.z - lx * b.s + lz * b.c
+  }
+  carHit.x = px - x
+  carHit.z = pz - z
+}
+
+/** Whether the ground at (x, z) lets a car at height y onto it: not the sea, not a step or slope too steep, on the map. */
+function carGround(x, y, z, fromX, fromZ) {
+  if (Math.abs(x) > LIMIT || Math.abs(z) > LIMIT) return false
+  const h = groundHere(x, z, tn)
+  if (h < WATER_EDGE) return false
+  if (h > y + CAR_STEP_UP) return false
+  const mx = x - fromX, mz = z - fromZ, dist = Math.hypot(mx, mz)
+  if (dist > 1e-6 && h > y - 0.5) {
+    const grade = -(tn.nx * mx + tn.nz * mz) / (tn.ny * dist)
+    if (grade > CAR_GRADE) return false
+  }
+  return true
+}
+
+/**
+ * Move a car (centre x, y, z, `heading`, half length hl, half width hw, `height`) by (dx, dz): its three circles
+ * pushed out of walls (and the traffic's cars, not `skip`, its own mover box), stopped by the sea, steep ground and
+ * steps. Writes the movement made into `out` ({ x, z }) and returns the wall's normal ({ hit, nx, nz }) if it met one.
+ */
+export function carMove(x, y, z, heading, hl, hw, height, dx, dz, out, skip = null) {
+  const len = Math.hypot(dx, dz)
+  const parts = Math.max(1, Math.ceil(len / 0.35))
+  const fx = Math.sin(heading), fz = Math.cos(heading)
+  const R = hw * 0.98, off = Math.max(0, hl - R)
+  let cx = x, cz = z, hit = false, nx = 0, nz = 0
+  for (let p = 0; p < parts; p++) {
+    let tx = cx + dx / parts, tz = cz + dz / parts
+    // the circles' pushes, a couple of rounds so a corner settles
+    for (let round = 0; round < 2; round++) {
+      let sx = 0, sz = 0
+      for (const k of [-1, 0, 1]) {
+        pushCircle(tx + fx * off * k, y, tz + fz * off * k, R, height, skip)
+        sx += carHit.x
+        sz += carHit.z
+      }
+      if (sx === 0 && sz === 0) break
+      tx += sx
+      tz += sz
+      const l = Math.hypot(sx, sz)
+      if (l > 1e-6) { hit = true; nx = sx / l; nz = sz / l }
+    }
+    // the ground under the front and back wheels
+    let ok = true
+    for (const k of [-1, 1]) {
+      if (!carGround(tx + fx * off * k, y, tz + fz * off * k, cx + fx * off * k, cz + fz * off * k)) { ok = false; break }
+    }
+    if (!ok) {
+      hit = true
+      const l = Math.hypot(dx, dz) || 1
+      nx = -dx / l
+      nz = -dz / l
+      break
+    }
+    cx = tx
+    cz = tz
+  }
+  out.x = cx - x
+  out.z = cz - z
+  carHit.hit = hit
+  carHit.nx = nx
+  carHit.nz = nz
+  return carHit
+}
+
+/** The height of the ground a car's wheels are on at (x, z) (the rider's surface: roofs it's driven up included). */
+export function carGroundAt(x, z, reachY) {
+  return surfaceAt(x, z, reachY, tnCar)
+}
+const tnCar = { nx: 0, ny: 1, nz: 0, y: 0, roof: false }
+
+/** Take a solid away again (a parked car driven off). */
+export function removeSolid(b) {
+  if (!b) return
+  const i = solids.indexOf(b)
+  if (i >= 0) solids.splice(i, 1)
+  for (const list of buckets.values()) {
+    const j = list.indexOf(b)
+    if (j >= 0) list.splice(j, 1)
+  }
+}
+
 /**
  * Distance along a ray to the first solid (terrain or building), or
  * `maxDistance` if clear. The direction must be normalized. Marches in short

@@ -19,9 +19,12 @@ export const HEAT = {
   kill: 3.2, // someone killed
   hitCop: 4, // a police officer hit
   killCop: 6.5, // a police officer killed
+  steal: 0.8, // a parked car broken into, seen
+  carjack: 1.6, // a driver pulled out of their car
+  stealCop: 4, // a police car taken
 }
 /** The fewest stars each crime brings. */
-export const FLOOR = { shot: 1, hit: 1, kill: 2, hitCop: 3, killCop: 3 }
+export const FLOOR = { shot: 1, hit: 1, kill: 2, hitCop: 3, killCop: 3, steal: 1, carjack: 1, stealCop: 2 }
 /** Heat for 1..5 stars. */
 export const LEVELS = [0.5, 4, 10, 20, 34]
 

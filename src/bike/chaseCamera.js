@@ -23,6 +23,11 @@ const CHASE_FOOT = {
   far: { distance: 4.6, height: 2.55, focusHeight: 1.45, lookAhead: 3 },
   near: { distance: 3.0, height: 2.05, focusHeight: 1.5, lookAhead: 2.5 },
 }
+/** Driving a car (src/car/): further back and higher, so the road ahead shows over the roof. */
+const CHASE_CAR = {
+  far: { distance: 8.2, height: 3.1, focusHeight: 1.35, lookAhead: 6 },
+  near: { distance: 5.8, height: 2.45, focusHeight: 1.3, lookAhead: 4.5 },
+}
 /** Inside a shop (src/interiors/): a short arm, kept under the rolled-up shutter's housing over the opening. */
 const CHASE_INDOOR = {
   far: { distance: 2.5, height: 2.0, focusHeight: 1.4, lookAhead: 2 },
@@ -78,6 +83,8 @@ export class ChaseCamera {
     this.rigT = 0
     this.indoorTarget = 0 // 1 inside a shop
     this.indoorT = 0
+    this.carTarget = 0 // 1 driving a car
+    this.carT = 0
     this.arm0 = { distance: 0, height: 0, focusHeight: 0, lookAhead: 0 }
     this.eyePosition = new THREE.Vector3()
     this.eyeRotation = new THREE.Quaternion()
@@ -164,10 +171,11 @@ export class ChaseCamera {
     this.snap()
   }
 
-  /** Follow the bike, the courier on foot or the courier inside a shop ('bike' | 'foot' | 'indoor'); the arm swings over. */
+  /** Follow the bike, the courier on foot, inside a shop or driving a car ('bike' | 'foot' | 'indoor' | 'car'); the arm swings over. */
   setRig(rig) {
-    this.rigTarget = rig === 'bike' ? 0 : 1
+    this.rigTarget = rig === 'bike' || rig === 'car' ? 0 : 1
     this.indoorTarget = rig === 'indoor' ? 1 : 0
+    this.carTarget = rig === 'car' ? 1 : 0
   }
 
   /** Jump straight to the resting position, e.g. after a respawn. */
@@ -205,8 +213,9 @@ export class ChaseCamera {
     const key = this.view === 'first' ? 'near' : this.view
     this.rigT = this.initialized ? this.rigT + (this.rigTarget - this.rigT) * dampFactor(4, dt) : this.rigTarget
     this.indoorT = this.initialized ? this.indoorT + (this.indoorTarget - this.indoorT) * dampFactor(5, dt) : this.indoorTarget
-    const arm0 = this.arm0, a = CHASE[key], b = CHASE_FOOT[key], c = CHASE_INDOOR[key], t = this.rigT, u = this.indoorT
-    for (const k in arm0) arm0[k] = (a[k] + (b[k] - a[k]) * t) * (1 - u) + c[k] * u
+    this.carT = this.initialized ? this.carT + (this.carTarget - this.carT) * dampFactor(4, dt) : this.carTarget
+    const arm0 = this.arm0, a = CHASE[key], b = CHASE_FOOT[key], c = CHASE_INDOOR[key], d = CHASE_CAR[key], t = this.rigT, u = this.indoorT, cw = this.carT
+    for (const k in arm0) arm0[k] = ((a[k] + (b[k] - a[k]) * t) * (1 - u) + c[k] * u) * (1 - cw) + d[k] * cw
     const { distance, focusHeight } = arm0
     // looking back: a little higher, and aimed well down the road behind, so it shows over the rider's shoulder
     const height = back ? arm0.height * 1.3 : arm0.height

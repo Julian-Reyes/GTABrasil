@@ -29,6 +29,7 @@ const HARD = 6 // m/s², braking for something in the way
 const BRAKE = 8 // the most a vehicle slows in a step, m/s²
 const AMBER = 3.2 // stop at amber only if it takes no more braking than this
 const PROBE = 1.4 // metres between probes along the route
+const one = [null], none = [] // the player's parked vehicles, as a list
 const DEADLOCK = 3 // seconds stuck with nothing moving before shoving through
 const PUSH = 1.6
 const HONK = 2.5 // seconds waiting for the player before honking
@@ -371,9 +372,10 @@ export class Traffic {
     const pdx0 = player.x - v.x, pdz0 = player.z - v.z
     // not the player up on a footbridge over the road
     const playerNear = pdx0 * pdx0 + pdz0 * pdz0 < (range + 2) ** 2 && !(player.y > v.y + 3)
-    // the player's parked bike, while they're off it on foot: waited for too
-    const also = player.also
-    const alsoNear = !!also && (also.x - v.x) ** 2 + (also.z - v.z) ** 2 < (range + 2) ** 2
+    // the player's parked bike (and the cars they've left), while they're off it: waited for too
+    const alsos = player.also ? (Array.isArray(player.also) ? player.also : (one[0] = player.also, one)) : none
+    let alsoNear = false
+    for (const a of alsos) if ((a.x - v.x) ** 2 + (a.z - v.z) ** 2 < (range + 2 + (a.r || 0)) ** 2) alsoNear = true
     if (!near.length && !playerNear && !alsoNear) return { clear, queued, isPlayer, blocker }
 
     let k = 0, s = v.s, travelled = 0
@@ -395,15 +397,19 @@ export class Traffic {
       // the player first: always waited for
       if (playerNear) {
         const pdx = player.x - rx, pdz = player.z - rz
-        if (pdx * pdx + pdz * pdz < (0.55 + v.hw) ** 2) {
+        if (pdx * pdx + pdz * pdz < ((player.r || 0.55) + v.hw) ** 2) {
           clear = travelled - v.hl
           isPlayer = true
           break
         }
       }
       if (alsoNear) {
-        const bdx = also.x - rx, bdz = also.z - rz
-        if (bdx * bdx + bdz * bdz < (0.7 + v.hw) ** 2) {
+        let met = false
+        for (const a of alsos) {
+          const bdx = a.x - rx, bdz = a.z - rz
+          if (bdx * bdx + bdz * bdz < ((a.r || 0.7) + v.hw) ** 2) { met = true; break }
+        }
+        if (met) {
           clear = travelled - v.hl
           isPlayer = true
           break

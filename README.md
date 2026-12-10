@@ -27,6 +27,8 @@ npm run build   # dist/index.html, a single self-contained file
 
 **Police:** shooting where people can hear it, hurting or killing people (worse, officers) earns wanted stars. Police cars come with sirens, and officers get out: at one star they try to arrest you, from two they shoot. Police cars chase you straight down the road, but only on roads: the calçadão, the beach, squares, footbridges and favela lanes are where the bike gets away. Make them crash, break their line of sight round a corner, and the search begins (the stars blink, the minimap shows the circle and what each of them can see). They spread out the way you were heading, so double back or hide, ideally out of the circle: hiding inside it takes longer, and doesn't count while they're right there. Health comes back when you aren't hit for a while. Wasted, you wake up at a hospital; busted, you leave a delegacia without your spare ammunition.
 
+**Cars:** on foot, walk up to a car and press F. A parked car takes a moment to break into; a car stopped in traffic gets its driver pulled out, and they run off. Either counts as a crime if anyone sees it. W / S drive and brake (held at a stop, reverse), A / D steer, Space is the handbrake for sliding round corners, and F gets you out once you've slowed down. Crashes and bullets wear the car down until it smokes and the engine dies. Running people over is a crime too. Once the police have seen you in a car they know it, so while they're searching, switching to another car (or getting out) makes you much harder to spot.
+
 To try it on a phone during development, run `npm run dev -- --host 0.0.0.0` and open the network URL on the same Wi-Fi.
 
 ## Remotes

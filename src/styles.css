@@ -82,6 +82,11 @@ kbd {
 .foot-prompt.walk-in { background: rgba(20, 90, 50, 0.7); }
 .foot-prompt.over-gauges { bottom: 100px; }
 .foot-prompt.board { background: rgba(200, 70, 30, 0.75); }
+.foot-prompt .also { font-weight: 400; opacity: 0.75; font-size: 13px; }
+.foot-prompt.dim { opacity: 0.8; font-size: 13px; font-weight: 600; }
+.foot-prompt.entering { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 200px; }
+.foot-prompt.entering .bar { width: 180px; }
+.bar div.hurt { background: #ff6a4d; }
 /* a ride up a landmark (world/landmarks/rides.js): widescreen bars, the title, skip */
 .ride-film { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
 .ride-bar { position: absolute; left: 0; right: 0; height: 9vh; background: #000; animation: ride-bars 0.6s ease-out; }

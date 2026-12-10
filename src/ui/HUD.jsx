@@ -31,6 +31,9 @@ import MapView, { drawRooms, drawRides } from './MapView.jsx'
 import { radio } from '../radio/radio.js'
 import { levelOf, xpToNext, ACHIEVEMENTS, LEVEL } from '../delivery/levels.js'
 
+// what F does at a car (src/car/)
+const CAR_VERB = { mine: 'Get in', parked: 'Steal car', traffic: 'Carjack', police: 'Steal police car' }
+
 
 // ---------- minimap ----------------------------------------------------------
 // The street map baked by cityMap.js, drawn north-up around the rider.
@@ -144,7 +147,7 @@ function Minimap() {
         ctx.stroke()
       }
       // on foot, where the bike was left: a yellow dot, or a pin on the edge
-      if (game.onFoot) {
+      if (game.onFoot || game.inCar) {
         const dx = (game.bikePos.x - game.pos.x) * MM / VIEW, dz = (game.bikePos.z - game.pos.z) * MM / VIEW
         const distance = Math.hypot(dx, dz), radius = MM / 2 - 10
         const k = Math.min(1, radius / Math.max(1, distance))
@@ -612,7 +615,7 @@ export default function HUD({ quality, level, onQuality }) {
           <LevelBar xp={g.progress.xp} />
           <Rewards />
           <div className="topleft">
-            <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas · ★ ${formatRating(rating)}` : 'Free ride'}{!touch && (g.onFoot ? ' · Shift run · F get on · V camera · Esc for menu' : ' · F get off · V camera · C look back · Esc for menu')}</div>
+            <div className="small">{shift ? `Turno · ${formatMoney(shift.earnings)} · ${shift.deliveries} entregas · ★ ${formatRating(rating)}` : 'Free ride'}{!touch && (g.onFoot ? ' · Shift run · F get on / steal a car · V camera · Esc for menu' : g.inCar ? ' · F get out · Space handbrake · V camera · C look back · Esc for menu' : ' · F get off · V camera · C look back · Esc for menu')}</div>
             {active && <div className={`order-card${shift.order.offer.rush ? ' rush' : ''}`}>
               <strong>{shift.order.offer.rush && <Flame />}{shift.order.target === 'pickup' ? 'Coletar em' : 'Entregar em'} {target.name}</strong>
               <div className="order-meta"><span className={`cargo-chip ${shift.order.offer.cargo}`}>{CARGO_LABEL[shift.order.offer.cargo]}</span>
@@ -719,7 +722,14 @@ export default function HUD({ quality, level, onQuality }) {
           {g.messageT > 0 && <div className="message">{g.message}</div>}
           {walkIn && !(g.onFoot && g.nearBike) && g.messageT <= 0 && <div className={g.onFoot ? 'foot-prompt walk-in' : 'foot-prompt walk-in over-gauges'}>
             {!g.onFoot && (touch ? 'Tap Get off · ' : <><kbd>F</kbd></>)}{walkIn}</div>}
-          {g.onFoot && g.nearBike && g.messageT <= 0 && <div className="foot-prompt">{touch ? 'Tap Ride to get on' : <><kbd>F</kbd> Get on</>}</div>}
+          {g.onFoot && g.nearBike && !g.nearCar && g.messageT <= 0 && <div className="foot-prompt">{touch ? 'Tap Ride to get on' : <><kbd>F</kbd> Get on</>}</div>}
+          {g.onFoot && g.nearCar && !g.entering && g.messageT <= 0 && <div className="foot-prompt">
+            {touch ? 'Tap Ride: ' : <kbd>F</kbd>} {CAR_VERB[g.nearCar.kind === 'traffic' && g.nearCar.ref?.police ? 'police' : g.nearCar.kind]}
+            {g.nearBike && !touch && <span className="also"> · on the bike: step closer to it</span>}</div>}
+          {g.entering && g.entering.need > 0.4 && <div className="foot-prompt entering">
+            <span>{g.entering.kind === 'parked' ? 'Breaking in…' : 'Pulling the driver out…'}</span>
+            <div className="bar"><div style={{ width: `${Math.min(1, g.entering.t / g.entering.need) * 100}%` }} /></div></div>}
+          {g.inCar && g.messageT <= 0 && Math.abs(g.speed) < 3 && <div className="foot-prompt over-gauges dim">{touch ? 'Tap Get off to get out' : <><kbd>F</kbd> Get out · <kbd>Space</kbd> handbrake</>}</div>}
           {g.onFoot && g.board && !g.nearBike && !g.riding && g.messageT <= 0 && <div className="foot-prompt board">
             {touch ? 'Tap Ride' : <kbd>F</kbd>} Take the {g.board.ride.short} to {g.board.end.to}</div>}
           {g.riding && <div className="ride-film">
@@ -734,6 +744,10 @@ export default function HUD({ quality, level, onQuality }) {
               <label>Revs</label>
               <div className="bar"><div style={{ width: `${revs * 100}%` }} className={revs > 0.85 ? 'on' : ''} /></div>
             </div>
+            {g.inCar && g.carHealth != null && <div className="g rev car-health">
+              <label>Car</label>
+              <div className="bar"><div style={{ width: `${Math.max(0, g.carHealth) * 100}%` }} className={g.carHealth < 0.4 ? 'hurt' : ''} /></div>
+            </div>}
           </div>}
         </>
       )}

@@ -38,7 +38,7 @@ export const POLICE = {
   passing: 8, // got within `stuckNear` and now this much further off than the closest: the lanes go no nearer, get out
   // what they can see: a cone ahead (half-angle, range), shorter at night; once they've seen you they keep
   // their eyes on you (`track` s, any direction) until a wall gets between you; and they hear you close by
-  sight: { car: 70, carCone: 0.85, foot: 55, footCone: 1.05, track: 1.4, night: 0.65, room: 8 },
+  sight: { car: 70, carCone: 0.85, foot: 55, footCone: 1.05, track: 1.4, night: 0.65, room: 8, disguise: 0.3 },
   hear: { walk: 2.5, run: 8, bike: 8, bikePerSpeed: 0.75, bikeMax: 22 },
   look: 0.2, // seconds between sight checks
   chase: 75, // a car closer than this that can see the player leaves its lanes and drives straight at them
@@ -140,14 +140,16 @@ export class Police {
 
   /** A crime by the player at (x, z): 'shot' needs someone to see it; the rest have a victim who does. */
   crime(kind, x, z) {
-    if (kind === 'shot' && !this.witnessed(x, z)) return
+    if ((kind === 'shot' || kind === 'steal') && !this.witnessed(x, z)) return false
     this.wanted.crime(kind, x, z)
+    return true
   }
 
   // ---- the frame -------------------------------------------------------------------
 
   /**
-   * ctx: { traffic, crowd, player: { x, y, z, speed, onFoot, chest }, hurt(amount, fromX, fromZ), alive }.
+   * ctx: { traffic, crowd, player: { x, y, z, speed, onFoot, chest, inRoom, disguised (in a car they aren't
+   * after) }, hurt(amount, fromX, fromZ), knock(speed, fx, fz), alive }.
    * Returns 'busted' the frame the player is arrested, 'cleared' when they've got away, else null.
    */
   update(dt, ctx) {
@@ -253,6 +255,8 @@ export class Police {
     const chestY = p.y + p.chest
     const dark = 1 - (1 - S.night) * (NIGHT.value || 0)
     const hidden = p.inRoom ? S.room : Infinity
+    // while they're searching, a car they aren't looking for (not the one you were seen in) is hard to pick out
+    const disguise = p.disguised && this.wanted.searching ? S.disguise : 1
     const hear = p.onFoot ? (p.speed > 2.5 ? H.run : H.walk) : Math.min(H.bikeMax, H.bike + p.speed * H.bikePerSpeed)
     const look = (u, x, y, z, facing, range, cone) => {
       u.trackT = Math.max(0, (u.trackT || 0) - dt)
@@ -261,8 +265,8 @@ export class Police {
       const dx = p.x - x, dy = chestY - y, dz = p.z - z
       const d = Math.hypot(dx, dz)
       let sees = false
-      if (d < hear) sees = true
-      else if (d <= Math.min(range * (u.trackT > 0 ? 1.15 : 1), hidden)) {
+      if (d < hear * (disguise < 1 ? 0.5 : 1)) sees = true
+      else if (d <= Math.min(range * (u.trackT > 0 ? 1.15 : disguise), hidden)) {
         const off = Math.abs(wrap(Math.atan2(dx, dz) - facing))
         if (u.trackT > 0 || off < cone) {
           const d3 = Math.hypot(dx, dy, dz)
@@ -301,6 +305,12 @@ export class Police {
     const { v, state } = c
     const W = this.wanted
     if (W.level === 0) return
+    // stood down after an escape, and now after you again (a new crime before it drove off)
+    if (!state.target) {
+      state.target = { x: W.lastX, z: W.lastZ }
+      if (v.police) v.police.target = state.target
+      state.siren = true
+    }
     // live officers still out of the car
     state.out = state.out.filter((w) => w.dead == null && this.officers.includes(w))
     if (state.parked && state.crew === 0 && state.out.length === 0) {

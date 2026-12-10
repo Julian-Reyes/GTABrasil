@@ -13,6 +13,7 @@ import { game } from '../../game.js'
 import { buildCar, LODS } from './carGen.js'
 import { CAR_MODELS } from './carModels.js'
 import { carMaterial, carShadow } from './carMaterial.js'
+import { setParkedField } from '../../car/carWorld.js'
 
 export const CAR_LOD_DISTANCE = [35, 120, 320]
 const SHADOW_DISTANCE = 160
@@ -87,6 +88,7 @@ class Field {
         if (!list) continue
         for (const k of list) {
           const c = this.cars[k]
+          if (c.taken) continue // driven off (src/car/)
           const d2 = (c.x - x) ** 2 + (c.z - z) ** 2
           if (d2 > far * far) continue
           const lod = d2 < CAR_LOD_DISTANCE[0] ** 2 ? 0 : d2 < CAR_LOD_DISTANCE[1] ** 2 ? 1 : 2
@@ -112,6 +114,7 @@ class Field {
 /** The parked cars: [{ x, y, z, ry, c, model }] (streetProps.js), drawn by distance around the rider. */
 export default function CarField({ cars }) {
   const field = useMemo(() => new Field(cars), [cars])
+  setParkedField(field)
   if (import.meta.env.DEV) window.__cars = field // for checking in the console: __cars.group.visible = false
   useFrame(() => field.update(game.pos.x, game.pos.z))
   return <primitive object={field.group} />

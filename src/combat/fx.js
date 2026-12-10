@@ -437,6 +437,14 @@ class Effects {
     this.holes.add(x, y, z, nx, ny, nz, 0.075 + rnd() * 0.04, rnd() * Math.PI * 2)
   }
 
+  /** A puff of smoke rising from a damaged engine (`dark` 0 grey steam .. 1 black, a dying one), carried by (vx, vz). */
+  smoke(x, y, z, dark, vx = 0, vz = 0) {
+    if (!this.ready) return
+    const c = 0.62 - dark * 0.5
+    this.dust.add(x + (rnd() - 0.5) * 0.4, y, z + (rnd() - 0.5) * 0.4, vx * 0.5 + (rnd() - 0.5) * 0.4, 0.9 + rnd() * 0.6, vz * 0.5 + (rnd() - 0.5) * 0.4,
+      c, c * 0.98, c * 0.96, 0.25 + rnd() * 0.15, 1.6, 0.35 + dark * 0.25, 1.4 + rnd() * 0.8, -0.6, 1.2)
+  }
+
   /** Blood spreading on the ground under someone shot dead, starting after `delay` seconds (once they're down). */
   bloodPool(x, y, z, delay = 0) {
     if (!this.ready) return
