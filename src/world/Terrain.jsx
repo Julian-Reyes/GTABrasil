@@ -162,7 +162,7 @@ const GROUND_FRAG = /* glsl */ `
   // metres per pixel along each axis: looking down a street a pixel spans metres along it
   // but centimetres across, so lines along it are sized by the one and dashes by the other
   vec2 pxAxis = vec2(length(vec2(dFdx(vXZ.x), dFdy(vXZ.x))), length(vec2(dFdx(vXZ.y), dFdy(vXZ.y))));
-  vec3 ASPHALT = vec3(0.085, 0.085, 0.095);
+  vec3 ASPHALT = vec3(0.125, 0.123, 0.13);
   vec3 PAVING = vec3(0.46, 0.43, 0.38);
   vec3 GRASS = vec3(0.09, 0.22, 0.05);
   vec3 PAINT = vec3(0.72, 0.72, 0.68);

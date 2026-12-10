@@ -68,7 +68,7 @@ const AREA_FUNCS = /* glsl */ `
     return 1.0 + (0.18 * (h12(floor(sp)) - 0.5) - 0.28 * (1.0 - smoothstep(0.0, 0.2, edge))) * grain;
   }
   vec3 asphalt(vec2 p, float px) {
-    vec3 c = vec3(0.085, 0.085, 0.095) * (0.88 + 0.24 * vn(p * 0.15));
+    vec3 c = vec3(0.125, 0.123, 0.13) * (0.88 + 0.24 * vn(p * 0.15));
     return c * (1.0 + 0.22 * (h12(floor(p * 30.0)) - 0.5) * (1.0 - smoothstep(0.01, 0.04, px)));
   }
   vec3 lawn(vec2 w, vec2 ts, float px) {

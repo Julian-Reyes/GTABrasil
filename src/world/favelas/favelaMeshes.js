@@ -36,7 +36,7 @@ const PAVINGS = {
   // u: metres across from the centre line, v: metres along; vHalf: the road's half width
   asphalt: /* glsl */ `
     float g = rn(vRoad.xy * vec2(3.1, 3.1)) * 0.5 + rn(vRoad.xy * 0.4) * 0.5;
-    vec3 c = vec3(0.10, 0.10, 0.11) * (0.85 + 0.3 * g);
+    vec3 c = vec3(0.13, 0.128, 0.135) * (0.85 + 0.3 * g);
     // patches of newer and older asphalt
     float patchy = step(0.72, rn(floor(vRoad.xy * vec2(0.5, 0.12)) + 3.0));
     c = mix(c, c * 1.35, patchy * 0.6);
