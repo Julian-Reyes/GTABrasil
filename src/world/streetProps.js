@@ -201,8 +201,8 @@ function pickModel(r, district) {
   return r < 0.5 ? MODEL.hatch : r < 0.75 ? MODEL.sedan : MODEL.suv
 }
 const STREET_TREES = {
-  copacabana: ['amendoeira', 'amendoeira', 'sibipiruna', 'sibipiruna', 'flamboyant', 'ipe'],
-  ipanema: ['amendoeira', 'sibipiruna', 'sibipiruna', 'ipe', 'flamboyant'],
+  copacabana: ['amendoeira', 'amendoeira', 'sibipiruna', 'oiti', 'flamboyant', 'ipe'],
+  ipanema: ['amendoeira', 'oiti', 'sibipiruna', 'ipe', 'flamboyant'],
   other: ['sibipiruna', 'sibipiruna', 'amendoeira', 'ipe', 'flamboyant'],
 }
 
