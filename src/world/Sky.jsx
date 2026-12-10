@@ -47,6 +47,16 @@ const frag = /* glsl */ `
     vec3 col = mix(uHorizon, uZenith, pow(h, uNight > 0.5 ? 0.4 : 0.55));
     float s = max(dot(d, uSunDir), 0.0);
     if (uNight < 0.5) {
+      // golden hour (Rio-Revamp.md P2): peach straight into blue turns lilac-grey halfway up, so the dome
+      // goes through a pale clear blue; away from the sun the low sky is cooler and pinker (the belt of
+      // Venus), toward it warmer; at the horizon itself it stays the fog's colour, so the two still meet
+      float t = pow(h, 0.45);
+      vec3 mid = vec3(0.6, 0.73, 0.86);
+      col = t < 0.32 ? mix(uHorizon, mid, smoothstep(0.0, 1.0, t / 0.32)) : mix(mid, uZenith * 1.05, (t - 0.32) / 0.68);
+      vec2 flat_ = normalize(d.xz + 1e-5), sunFlat = normalize(uSunDir.xz);
+      float toward = dot(flat_, sunFlat) * 0.5 + 0.5;
+      float low = smoothstep(0.0, 0.06, h) * (1.0 - smoothstep(0.1, 0.4, h));
+      col = mix(col, mix(vec3(0.82, 0.66, 0.72), vec3(1.0, 0.72, 0.48), toward), low * 0.45);
       col += uSun * pow(s, 8.0) * 0.45;           // wide glow
       col += uSun * pow(s, 60.0) * 0.8;
       col += vec3(1.0, 0.9, 0.75) * smoothstep(0.9993, 0.9997, s) * 6.0; // disc (blooms)
