@@ -59,6 +59,7 @@ const FACADE = /* glsl */ `
   float paneR = 0.5; // the pane's own hash: what's behind it
   float glassFade = 1.0; // the facade's distance fade, for the glass's roughness
   float paneLit = 1.0; // how much of a lit room's light gets through this pixel (curtains, blinds, frames)
+  float bumpH = 0.0; // relief in metres off the wall, for the bump (facadeBump(), after the normal)
   float winGlint = 0.0;
   vec3 winLight = vec3(0.0); // a room lit behind the glass, at night
   vec3 col = diffuseColor.rgb;
@@ -242,6 +243,21 @@ const FACADE = /* glsl */ `
       float on = mix(step(0.5, bHash(cell + fs * 29.0 + 7.0)), 0.45, fade);
       winLight = roomLight(bHash(cell.yx + fs * 61.0)) * winMask * on * (0.75 + 0.5 * bHash(cell + 3.7)) * paneLit;
     }
+    // ---- relief (Rio-Revamp.md P4): the floor slabs' edges standing out a few cm, the windows set back,
+    // the render's grain; turned into a bumped normal after the lighting's normal, so each edge catches the
+    // low sun or falls into shade by the sun's real direction. Faded out with distance like the detail.
+    {
+      float near_ = 1.0 - fade;
+      float stucco = vNoise(vec2(u, h) / 0.06 + fs * 50.0) * 0.6 + vNoise(vec2(u, h) / 0.017 + fs * 9.0) * 0.4;
+      float relief = 0.0018 * stucco * (1.0 - smoothstep(0.004, 0.012, px));
+      if (h > ${GROUND_FLOOR.toFixed(1)} && style < 3.5) {
+        float fyb = mod(h - ${GROUND_FLOOR.toFixed(1)}, ${UPPER_FLOOR.toFixed(1)});
+        float ledge = smoothstep(0.0, aa + 0.01, fyb) * (1.0 - smoothstep(0.17 - aa - 0.01, 0.17, fyb));
+        relief += 0.03 * ledge * step(h, topH - 0.2);
+      }
+      relief -= 0.07 * clamp(winMask * 1.4, 0.0, 1.0);
+      bumpH = relief * near_;
+    }
     // ---- age (weathering.js): faded paint, grime down from every ledge, damp, peeling, cracks, pichação ----
     if (style < 3.5 && h >= 0.0 && winMask < 0.62) { // (not on the glass: cleaned now and then, and a third of the facade)
       float wear = vWear;
@@ -336,6 +352,19 @@ function facadeMaterial() {
         varying float vWear;
         ${WEAR_GLSL}
         float bHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(bHash(i), bHash(i + vec2(1.0, 0.0)), f.x), mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        // bump mapping from a height in metres, by screen-space derivatives (three's perturbNormalArb)
+        vec3 facadeBump(vec3 pos, vec3 n, float hgt) {
+          vec3 sx = dFdx(pos), sy = dFdy(pos);
+          vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+          float det = dot(sx, r1);
+          vec3 grad = sign(det) * (dFdx(hgt) * r1 + dFdy(hgt) * r2);
+          return normalize(abs(det) * n - grad);
+        }
         // 1 inside the rectangle lo..hi, antialiased over aa
         float boxMask(vec2 p, vec2 lo, vec2 hi, float aa) {
           vec2 a = smoothstep(lo - aa, lo + aa, p) * (1.0 - smoothstep(hi - aa, hi + aa, p));
@@ -415,6 +444,8 @@ function facadeMaterial() {
       ` + FACADE)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, mix(0.06, 0.3, glassFade), winMask); // glass: the sky light reflects off it at a glancing angle`)
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+        if (abs(bumpH) > 0.0 || fwidth(bumpH) > 0.0) normal = facadeBump(-vViewPosition, normal, bumpH * 1.0);`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
         totalEmissiveRadiance += uSunColor * winGlint * 1.8 * (1.0 - uNight) + winLight * uNight * 1.5;
         // the glass reflects the sky (Rio-Revamp.md P4): more at a glancing angle (Fresnel) and higher up,
