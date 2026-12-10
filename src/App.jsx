@@ -45,7 +45,7 @@ function MobileCamera() {
 }
 
 // Applies the parts of a quality level that R3F doesn't handle by itself, and
-// reports when the machine can't hold ~50 fps (used by the Auto setting).
+// reports when the machine can't hold ~30 fps (used by the Auto setting: Medium's look is worth a frame rate in the 30s).
 function QualitySync({ composer, shadowType, onDecline }) {
   const dpr = useThree((s) => s.viewport.dpr)
   const gl = useThree((s) => s.gl)
@@ -61,7 +61,7 @@ function QualitySync({ composer, shadowType, onDecline }) {
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.needsUpdate = true
     })
   }, [gl, scene, shadowType])
-  return <PerformanceMonitor bounds={() => [50, Infinity]} onDecline={onDecline} />
+  return <PerformanceMonitor bounds={() => [30, Infinity]} onDecline={onDecline} />
 }
 
 export default function App() {

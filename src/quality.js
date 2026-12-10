@@ -17,7 +17,7 @@ export const QUALITY_LEVELS = {
   high: { label: 'High', maxDpr: 1.5, shadowMap: 4096, shadowType: THREE.PCFSoftShadowMap, smaa: SMAAPreset.HIGH, ao: true, hillDetail: 1 },
 }
 
-// 'auto' starts at medium and drops to low if the frame rate stays under ~50 fps.
+// 'auto' starts at medium and drops to low if the frame rate stays under ~30 fps.
 // It never moves up to high on its own.
 export const QUALITY_CHOICES = ['auto', 'low', 'medium', 'high']
 export const AUTO_START = 'medium'
