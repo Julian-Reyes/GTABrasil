@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { planCity, planDetails, GROUND_FLOOR, UPPER_FLOOR, PARAPET, FACES, districtAt, SHOPS, SHOP_KIND, GROUND_INSET, BUILDING_NAMES, GARAGE_SLOT } from './buildings.js'
+import { planCity, planDetails, facadeAt, PASTILHA_FINISH, GROUND_FLOOR, UPPER_FLOOR, PARAPET, FACES, districtAt, SHOPS, SHOP_KIND, GROUND_INSET, BUILDING_NAMES, GARAGE_SLOT } from './buildings.js'
 import { CITY, cityCols } from './terrain.js'
 import { blockEdges } from './streetGrid.js'
 import { onSeafront } from './coast.js'
@@ -78,12 +78,70 @@ test('the neighbourhoods build differently: Copacabana is a wall of apartments o
 })
 
 test('balconies run up every storey of the front, above the ground floor', () => {
-  const { slabs } = planDetails(plan.buildings.slice(0, 400))
-  const withBalconies = plan.buildings.slice(0, 400).filter((b) => b.balcony)
-  const marquises = plan.buildings.slice(0, 400).filter((b) => b.marquise)
-  const canopies = plan.buildings.slice(0, 400).filter((b) => b.ground === 0) // one over every lobby door
+  const sample = plan.buildings.slice(0, 400)
+  const { slabs, rails, curves } = planDetails(sample)
+  const withBalconies = sample.filter((b) => b.balcony)
+  const marquises = sample.filter((b) => b.marquise)
+  const canopies = sample.filter((b) => b.ground === 0) // one over every lobby door
   const expected = withBalconies.reduce((n, b) => n + b.floors - 1, 0) + marquises.length + canopies.length
-  assert.equal(slabs.length, expected)
+  assert.equal(slabs.length + curves.length, expected)
+  assert.equal(rails.length + curves.length, expected - marquises.length - canopies.length)
+})
+
+test('apartment facade finishes follow the lot and put screens and brises on usable faces', () => {
+  const copa = []
+  const modernist = []
+  for (const b of plan.buildings) {
+    const finish = facadeAt(b)
+    if (b.style !== 'apartment') {
+      assert.deepEqual(finish, { tiles: 0, palette: 0, screen: 0, brise: 0, wood: false, curved: false })
+      continue
+    }
+    const front = FACES.find((f) => f.nx === b.nx && f.nz === b.nz)
+    const back = FACES.find((f) => f.nx === -b.nx && f.nz === -b.nz)
+    const screen = Math.abs(finish.screen)
+    const brise = Math.abs(finish.brise)
+    assert.ok(finish.tiles >= 0 && finish.tiles <= 3 && finish.palette < PASTILHA_FINISH.length)
+    if (screen) {
+      assert.ok(screen === back.bit || (screen !== front.bit && (screen & b.mask)))
+    }
+    if (brise) {
+      assert.ok(brise & b.mask)
+      assert.notEqual(brise, screen)
+      assert.ok(!b.balcony || brise !== front.bit)
+    }
+    if (finish.curved) assert.ok(b.balcony && (b.nx ? b.sz : b.sx) >= 5)
+    const district = districtAt(b.x, b.z)
+    if (district === 'copacabana') copa.push(finish)
+    if (['botafogo', 'flamengo', 'leblon'].includes(district)) modernist.push(finish)
+  }
+  assert.ok(copa.filter((f) => f.tiles).length > copa.length / 2)
+  assert.deepEqual(new Set(copa.map((f) => f.tiles)), new Set([0, 1, 2, 3]))
+  assert.equal(new Set(copa.filter((f) => f.tiles).map((f) => f.palette)).size, PASTILHA_FINISH.length)
+  assert.ok(copa.some((f) => f.screen < 0) && copa.some((f) => f.screen > 0))
+  assert.ok(copa.some((f) => f.curved))
+  assert.ok(modernist.some((f) => f.brise < 0) && modernist.some((f) => f.brise > 0))
+  assert.deepEqual(plan.buildings.map(facadeAt), planCity().buildings.map(facadeAt))
+})
+
+test('curved balconies trace the street front on turned and grid lots', () => {
+  for (const turned of [false, true]) {
+    const b = plan.buildings.find((b) => !!b.ry === turned && facadeAt(b).curved)
+    assert.ok(b)
+    const detail = planDetails([b])
+    const yaw = b.ry || 0
+    const halfDepth = (b.nx ? b.sx : b.sz) / 2
+    const frontYaw = Math.atan2(b.nx, b.nz) + yaw
+    assert.equal(detail.curves.length, b.floors - 1)
+    assert.equal(detail.rails.length, 0)
+    detail.curves.forEach((balcony, floor) => {
+      assert.ok(Math.abs(balcony.x - b.x - Math.sin(frontYaw) * halfDepth) < 1e-9)
+      assert.ok(Math.abs(balcony.z - b.z - Math.cos(frontYaw) * halfDepth) < 1e-9)
+      assert.ok(Math.abs(balcony.ry - frontYaw) < 1e-9)
+      assert.equal(balcony.y, b.floorY + GROUND_FLOOR + floor * UPPER_FLOOR)
+      assert.equal(balcony.sx, (b.nx ? b.sz : b.sx) - 1.6)
+    })
+  }
 })
 
 test('shops get a storefront in every bay, of the kind their sign says', () => {

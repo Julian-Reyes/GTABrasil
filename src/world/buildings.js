@@ -98,8 +98,8 @@ export const NAME_COUNT = BUILDING_NAMES.length + 1
 /** Ground-floor wall finishes: paint, polished granite, beige stone, white tile. */
 export const CLADDING = { paint: 0, granite: 1, stone: 2, tile: 3 }
 
-// Colours (from delivery-game's palette, plus Rio's pale apartment paints and
-// the small mosaic tiles, pastilhas, of mid-century Copacabana facades).
+// Base wall colours from delivery-game and Rio's pale apartment palette.
+// Keep the original tile roll for the base colour. facadeAt picks the applied finish separately.
 const PAINT = [0xf2c14e, 0xe9785b, 0x4fa3a5, 0x7fb7e6, 0xf4e9d4, 0xe8a0b0, 0x8fc97a, 0xd9603b, 0xf3f0e8, 0x5b7fb5, 0xc9b28a, 0xa67cc0, 0xf6d98a, 0x6fbf9a]
 const APARTMENT_PAINT = [0xf3f0e8, 0xe9e2d0, 0xd8e6e8, 0xf1dcc4, 0xcfd8dc, 0xf0e6b8, 0xe8d9c4, 0xdcd6cc, 0xf4ece0]
 const PASTILHA = [0x9cc3d5, 0xa9cfb4, 0xdccaa5, 0xb8c4cc, 0xe0d6c2, 0xc7d9d0]
@@ -776,6 +776,61 @@ export function shopBays(width) {
   return { n, bayWidth: (width - 0.8) / n }
 }
 
+export const PASTILHA_FINISH = [0x629eb9, 0x76a68d, 0xd0bb91, 0xca8d7c, 0xe0ddd0, 0x98b6bf]
+// Chances of tiles, a service screen, brises and curved balconies, in that order.
+const FACADE_CHANCES = {
+  copacabana: [0.58, 0.33, 0.09, 0.30],
+  ipanema: [0.37, 0.24, 0.14, 0.13],
+  leblon: [0.34, 0.23, 0.29, 0.17],
+  botafogo: [0.41, 0.35, 0.32, 0.12],
+  flamengo: [0.38, 0.30, 0.34, 0.16],
+  lagoa: [0.26, 0.20, 0.13, 0.09],
+}
+const OTHER_FACADES = [0.18, 0.16, 0.06, 0.04]
+
+/** Architectural finishes from the final lot and its seed, independent of all planning streams. */
+export function facadeAt(b) {
+  const finish = { tiles: 0, palette: 0, screen: 0, brise: 0, wood: false, curved: false }
+  if (b.style !== 'apartment') return finish
+
+  const key = Math.imul(Math.round(b.x * 100), 0x9e3779b1) ^ Math.imul(Math.round(b.z * 100), 0x85ebca77) ^ b.seed
+  const hash = (salt) => {
+    let h = Math.imul(key ^ salt, 0x45d9f3b)
+    h = Math.imul(h ^ (h >>> 16), 0x45d9f3b)
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+  }
+  const district = districtAt(b.x, b.z)
+  const [tiles, screen, brise, curved] = FACADE_CHANCES[district] || OTHER_FACADES
+  const copaSeafront = district === 'copacabana' && (b.ry || b.toAvenue)
+  const main = faceBit(b.nx, b.nz)
+  const back = faceBit(-b.nx, -b.nz)
+  const width = (f) => f.nx ? b.sz : b.sx
+  const sides = FACES.filter((f) => (b.mask & f.bit) && f.bit !== main && f.bit !== back && width(f) >= 5)
+
+  if (hash(1) < tiles + (copaSeafront ? 0.16 : 0)) {
+    finish.tiles = 1 + Math.floor(3 * hash(2)) // full face, spandrels, or pilasters
+    finish.palette = Math.floor(PASTILHA_FINISH.length * hash(3))
+  }
+  if (hash(4) < screen) {
+    const side = sides[Math.floor(hash(5) * sides.length)]
+    const face = side && hash(6) < 0.72 ? side.bit : back
+    if (width(FACES.find((f) => f.bit === face)) >= 4.7) finish.screen = hash(7) < 0.33 ? -face : face
+  }
+  if (hash(8) < brise) {
+    const face = b.balcony ? sides.find((f) => f.bit !== Math.abs(finish.screen))?.bit : main
+    if (face) finish.brise = hash(9) < 0.52 ? face : -face
+  }
+  finish.wood = hash(10) < (district === 'copacabana' || district === 'botafogo' ? 0.32 : 0.18)
+  finish.curved = b.balcony && (b.nx ? b.sz : b.sx) >= 5 &&
+    hash(11) < curved + (copaSeafront ? 0.15 : 0)
+  return finish
+}
+
+const detailLists = () => ({
+  slabs: [], rails: [], curves: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [],
+  names: [], fences: [], bushes: [], solids: [], roofs: [], penthouses: [],
+})
+
 /**
  * Everything that sticks out of the buildings, as instance lists for
  * buildingMeshes.js. Each item is { x, y, z, sx, sy, sz, ry?, c } like City.jsx's
@@ -785,12 +840,13 @@ export function shopBays(width) {
  * rider collides with besides the buildings: fences and planters.
  */
 export function planDetails(buildings) {
-  const out = { slabs: [], rails: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [], names: [], fences: [], bushes: [], solids: [], roofs: [], penthouses: [] }
+  const out = detailLists()
   for (let bi = 0; bi < buildings.length; bi++) {
     const b = buildings[bi]
+    const facade = facadeAt(b)
     const first = out.storefronts.length
-    if (!b.ry) detailBuilding(out, b)
-    else detailTurned(out, b)
+    if (!b.ry) detailBuilding(out, b, facade)
+    else detailTurned(out, b, facade)
     // which building each storefront is in (the interiors cut their room out of its solid)
     for (let k = first; k < out.storefronts.length; k++) out.storefronts[k].building = bi
   }
@@ -798,9 +854,9 @@ export function planDetails(buildings) {
 }
 
 // a building turned to face the sea: detail it square about the origin, then turn everything with it
-function detailTurned(out, b) {
-  const local = { slabs: [], rails: [], fixtures: [], tanks: [], awnings: [], signs: [], storefronts: [], names: [], fences: [], bushes: [], solids: [], roofs: [], penthouses: [] }
-  detailBuilding(local, { ...b, x: 0, z: 0, groundBox: b.localGround })
+function detailTurned(out, b, facade) {
+  const local = detailLists()
+  detailBuilding(local, { ...b, x: 0, z: 0, groundBox: b.localGround }, facade)
   const c = Math.cos(b.ry), s = Math.sin(b.ry)
   for (const key in local) {
     for (const it of local[key]) {
@@ -889,7 +945,7 @@ function entrance(out, rnd, b, main) {
   }
 }
 
-function detailBuilding(out, b) {
+function detailBuilding(out, b, facade) {
   const rnd = mulberry32(b.seed)
   const roofY = b.floorY + b.height
   const main = FACES.find((f) => f.bit === faceBit(b.nx, b.nz))
@@ -906,8 +962,13 @@ function detailBuilding(out, b) {
       const span = W - 1.6
       for (let k = 1; k < b.floors; k++) {
         const y = floorY(k)
-        out.slabs.push(faceBox(fr, f, 0, 0.55, y, span, 0.14, 1.1, TRIM_WHITE))
-        out.rails.push(faceBox(fr, f, 0, 1.075, y + 0.14, span, 0.9, 0.05, b.rail))
+        if (facade.curved) {
+          const colour = facade.tiles === 1 ? PASTILHA_FINISH[facade.palette] : b.wall
+          out.curves.push({ x: fr.cx, y, z: fr.cz, sx: span, sy: 1, sz: 1.1, ry: Math.atan2(f.nx, f.nz), c: colour })
+        } else {
+          out.slabs.push(faceBox(fr, f, 0, 0.55, y, span, 0.14, 1.1, TRIM_WHITE))
+          out.rails.push(faceBox(fr, f, 0, 1.075, y + 0.14, span, 0.9, 0.05, b.rail))
+        }
         if (rnd() < b.ac * 0.8) out.fixtures.push(faceBox(fr, f, span / 2 - 0.6, 0.35, y + 1.2, 0.75, 0.45, 0.4, AC_UNIT))
       }
     } else if (b.style !== 'raw' || rnd() < 0.5) {
