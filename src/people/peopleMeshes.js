@@ -51,39 +51,70 @@ function piece(geo, part, { x = 0, y = 0, z = 0, rx = 0 } = {}) {
 }
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d)
 
-/** A band of the torso, y0 to y1 (it runs 0.9 to 1.5), narrowing from the shoulders to the hips. */
+/**
+ * A band of the torso, y0 to y1 (it runs 0.9 to 1.5): an ellipse in plan, narrowing from the shoulders to
+ * the waist and out a little at the hips, rounded over at the top of the shoulders.
+ */
 function torsoBand(y0, y1) {
-  const g = box(0.36, y1 - y0, 0.21)
+  const g = limb(0.36, 0.21, y1 - y0, { open: y0 > 0.95 && y1 < 1.45 })
   const p = g.attributes.position
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i) + (y0 + y1) / 2
-    p.setX(i, p.getX(i) * (0.9 + ((y - 0.9) / 0.6) * 0.22))
+    const t = (y - 0.9) / 0.6
+    const waist = 1 - 0.07 * Math.exp(-(((y - 1.05) / 0.09) ** 2)) // a waist above the hips
+    const top = y > 1.47 ? 0.82 : 1 // the shoulders rounding over into the neck
+    p.setX(i, p.getX(i) * (0.9 + t * 0.22) * waist * top)
+    p.setZ(i, p.getZ(i) * (y > 1.2 && y < 1.42 ? 1.06 : 1) * (y > 1.47 ? 0.88 : 1)) // the chest
   }
   return g.translate(0, (y0 + y1) / 2, 0)
 }
 /** A limb box from y0 to y1 (bands of one limb, so trouser legs and sleeves end cleanly). */
-const band = (w, d, y0, y1) => box(w, y1 - y0, d).translate(0, (y0 + y1) / 2, 0)
+// Rounded pieces (Rio-Revamp.md P6, until skinned figures): an elliptic cylinder w wide and d deep, tapering
+// from `top` (a fraction) at its upper end, open where another piece covers its end.
+const SIDES = 9
+function limb(w, d, h, { top = 1, open = false } = {}) {
+  return new THREE.CylinderGeometry(top * 0.5, 0.5, h, SIDES, 1, open).scale(w, 1, d)
+}
+const band = (w, d, y0, y1, top = 1) => limb(w, d, y1 - y0, { top, open: true }).translate(0, (y0 + y1) / 2, 0)
+
+/** A shoe: a box rounded at the toe and heel. */
+function roundedFoot() {
+  const g = new THREE.CylinderGeometry(0.5, 0.5, 0.07, 10).scale(0.11, 1, 0.25)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    // squarer across, so it reads as a shoe rather than a disc
+    const x = p.getX(i), z = p.getZ(i)
+    p.setX(i, Math.sign(x) * Math.min(0.055, Math.abs(x) * 1.3))
+    p.setZ(i, z)
+  }
+  return g
+}
 
 export function personGeometry() {
   const parts = [
     // hips (the waistband), belly, chest (a bikini top), shoulders
     ...[[0.9, 1.0], [1.0, 1.27], [1.27, 1.4], [1.4, 1.5]].map(([a, b]) => piece(torsoBand(a, b), P.torso)),
-    piece(box(0.1, 0.08, 0.1), P.head, { y: 1.53 }), // neck
-    piece(new THREE.DodecahedronGeometry(0.118, 0).scale(0.86, 1.05, 0.98), P.head, { y: 1.665 }),
-    piece(box(0.2, 0.07, 0.22), P.hair, { y: 1.765, z: -0.01 }),
-    piece(box(0.2, 0.13, 0.07), P.hair, { y: 1.69, z: -0.085 }),
+    piece(limb(0.1, 0.1, 0.09, { open: true }), P.head, { y: 1.535 }), // neck
+    piece(new THREE.SphereGeometry(0.118, 10, 8).scale(0.84, 1.06, 0.98), P.head, { y: 1.665 }),
+    // hair: a cap over the crown and down the back of the head
+    piece(new THREE.SphereGeometry(0.124, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.88, 0.9, 1.0).rotateX(-0.42), P.hair, { y: 1.68, z: -0.008 }),
   ]
   for (const side of [1, -1]) {
     const x = side * 0.09
     // the thigh in three bands: bikini, shorts, knee-length
-    for (const [a, b] of [[0.81, 0.915], [0.69, 0.81], [0.465, 0.69]]) parts.push(piece(band(0.14, 0.16, a, b), side > 0 ? P.lThigh : P.rThigh, { x }))
-    parts.push(piece(box(0.115, 0.47, 0.13), side > 0 ? P.lShin : P.rShin, { x, y: 0.235 + 0.07 / 2 }))
-    parts.push(piece(box(0.11, 0.07, 0.25), side > 0 ? P.lShin : P.rShin, { x, y: 0.035, z: 0.05 })) // foot
+    // (each band a little wider at its top: the thigh tapering to the knee)
+    for (const [a, b, w0, w1] of [[0.81, 0.915, 0.15, 0.16], [0.69, 0.81, 0.138, 0.15], [0.465, 0.69, 0.115, 0.138]]) {
+      parts.push(piece(band(w0, w0 * 1.12, a, b, w1 / w0), side > 0 ? P.lThigh : P.rThigh, { x }))
+    }
+    // the shin: the calf, narrowing to the ankle
+    parts.push(piece(limb(0.08, 0.09, 0.2, { top: 1.45 }), side > 0 ? P.lShin : P.rShin, { x, y: 0.17 }))
+    parts.push(piece(limb(0.116, 0.13, 0.26, { top: 0.95, open: true }), side > 0 ? P.lShin : P.rShin, { x, y: 0.4 }))
+    parts.push(piece(roundedFoot(), side > 0 ? P.lShin : P.rShin, { x, y: 0.035, z: 0.05 })) // foot
     const ax = side * 0.235
     // the upper arm in two bands: short sleeve, long
-    for (const [a, b] of [[1.29, 1.465], [1.155, 1.29]]) parts.push(piece(band(0.095, 0.1, a, b), side > 0 ? P.lUpper : P.rUpper, { x: ax }))
-    parts.push(piece(box(0.085, 0.3, 0.09), side > 0 ? P.lFore : P.rFore, { x: ax, y: 1.01 }))
-    parts.push(piece(box(0.08, 0.09, 0.065), side > 0 ? P.lFore : P.rFore, { x: ax, y: 0.82 })) // hand
+    for (const [a, b, top] of [[1.29, 1.465, 1.12], [1.155, 1.29, 1.0]]) parts.push(piece(band(0.09, 0.098, a, b, top), side > 0 ? P.lUpper : P.rUpper, { x: ax }))
+    parts.push(piece(limb(0.066, 0.07, 0.3, { top: 1.3 }), side > 0 ? P.lFore : P.rFore, { x: ax, y: 1.01 }))
+    parts.push(piece(new THREE.SphereGeometry(0.045, 7, 5).scale(0.85, 1.15, 0.7), side > 0 ? P.lFore : P.rFore, { x: ax, y: 0.82 })) // hand
   }
   // a long-neck in the right hand (shown only with FLAG.bottle)
   parts.push(piece(new THREE.CylinderGeometry(0.028, 0.032, 0.15, 6), P.bottle, { x: -0.235, y: 0.8, z: 0.045 }))
