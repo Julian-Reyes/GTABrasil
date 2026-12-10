@@ -11,7 +11,7 @@ import { SMAAPreset } from 'postprocessing'
 //                under balconies and between parked cars (Rio-Revamp.md P2); High only: on the P0
 //                MacBook it costs 3-5 ms at DPR 1.5
 export const QUALITY_LEVELS = {
-  low: { label: 'Low', maxDpr: 1, shadowMap: 2048, shadowType: THREE.BasicShadowMap, smaa: SMAAPreset.LOW, ao: false, hillDetail: 0 },
+  low: { label: 'Low', maxDpr: 1, shadowMap: 2048, shadowType: THREE.PCFShadowMap, smaa: SMAAPreset.LOW, ao: false, hillDetail: 0 },
   medium: { label: 'Medium', maxDpr: 1.25, shadowMap: 2048, shadowType: THREE.PCFSoftShadowMap, smaa: SMAAPreset.MEDIUM, ao: false, hillDetail: 1 },
   // High stops at 1.5: at 2 the main pass took 38.6 ms of a 52 ms GPU frame on the P0 MacBook (Rio-Revamp.md P0b)
   high: { label: 'High', maxDpr: 1.5, shadowMap: 4096, shadowType: THREE.PCFSoftShadowMap, smaa: SMAAPreset.HIGH, ao: true, hillDetail: 1 },
