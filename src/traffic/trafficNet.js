@@ -24,6 +24,7 @@ import { PARKING } from '../world/streetGrid.js'
 import { CROSSWALK } from '../world/streets.js'
 import { junctionOffset } from '../world/streetSigns.js'
 import { N, LANE, GUTTER, SPANS, coastPoint, coastAxes, openingOffset } from '../world/coast.js'
+import { toCoast } from '../world/coastFrame.js'
 
 /** Speed limits, m/s: side streets, main streets and avenues, the seafront avenue. */
 export const SPEED = { street: 8.5, main: 12, seafront: 14, aterro: 16 }
@@ -174,6 +175,14 @@ export function buildTrafficNet(streets, coast = null) {
   const limitOf = (s) => (s.major ? SPEED.main : SPEED.street)
   // the junction below where a cross street meets the avenue lies out on the avenue itself: no streets run from it
   const drowned = (c, r) => mouths.get(c)?.r === r - 1
+  // the grid square to the axes leaves bits of street on the beach where the shore curves (the junctions planned
+  // there are under the seafront, which draws no street): no lane may run seaward of the avenue's city sidewalk
+  const SEA_Q = {}
+  const onSeafront = (x, z) => {
+    if (!coast || x < -1300 || x > 1170) return false
+    toCoast(x, z, SEA_Q)
+    return SEA_Q.ok && SEA_Q.n > N.sea - 30 && SEA_Q.n < N.sidewalk && SPANS.some((sp) => SEA_Q.t > sp.t0 - 10 && SEA_Q.t < sp.t1 + 10)
+  }
 
   const edges = new Map()
   const mouths = new Map() // north–south line c → where it comes down to the avenue
@@ -301,7 +310,9 @@ export function buildTrafficNet(streets, coast = null) {
       if (!atMouth && drowned(c2, r2)) return null
       const d1 = atMouth ? mouth.z - 3.5 - jz(r) : cell - perp(c2, r2, k) - STOP
       if (d1 - d0 < 4) return null
-      const e = makeEdge(key, [...gridPoint(c, r, k, d0, lat), ...gridPoint(c, r, k, d1, lat)], {
+      const a = gridPoint(c, r, k, d0, lat), b = gridPoint(c, r, k, d1, lat)
+      if (onSeafront(a[0], a[1]) || onSeafront((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) || (!atMouth && onSeafront(b[0], b[1]))) return null
+      const e = makeEdge(key, [...a, ...b], {
         lane: i, lanes: s.lanes, laneW: laneWidth(c, r, k), limit: limitOf(s),
       })
       if (atMouth) {
