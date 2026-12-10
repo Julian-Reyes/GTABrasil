@@ -139,8 +139,18 @@ const frag = /* glsl */ `
     float s = fract((depth * 4.0 + uTime * 2.2 + fn * 1.8) / 6.2832);
     float line = smoothstep(0.0, 0.05, s) * (1.0 - smoothstep(0.1, 0.45, s));
     float lace = smoothstep(0.3, 0.7, vnoise(xz * 0.5 + uTime * 0.2));
-    float foam = band * line * (0.5 + 0.4 * lace) + (1.0 - smoothstep(0.1, 0.5 + fn * 0.5, depth));
+    float foam = band * line * (0.5 + 0.4 * lace);
     col = mix(col, white, clamp(foam, 0.0, 1.0) * 0.85);
+    // the swash zone: a film of water over wet sand, glistening with the sky, and the thin lacy edge of
+    // each wave running up the beach and sliding back (it used to be painted solid foam, a white strip)
+    float film = (1.0 - lagoon) * (1.0 - smoothstep(0.04, 0.55 + fn * 0.35, depth));
+    vec3 wetSand = vec3(0.30, 0.235, 0.14) * (0.75 + 0.5 * max(uSunDir.y, 0.0)) * mix(1.0, 0.05, uNight);
+    vec3 wet = mix(wetSand, sky, 0.05 + 0.5 * fres);
+    col = mix(col, wet, film * 0.85) + uSunColor * spec * film * 1.2; // (the glint off the film)
+    float run = 0.5 + 0.5 * sin(uTime * 0.55 + fn * 4.0); // each wave's reach up the beach
+    float front = 0.06 + 0.42 * run;
+    float edge = (1.0 - smoothstep(0.0, 0.045 + 0.03 * fn, abs(depth - front))) * (0.45 + 0.55 * lace);
+    col = mix(col, white, (1.0 - lagoon) * edge * 0.75);
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
