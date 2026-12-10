@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { makeInstanced } from './instancing.js'
 import { SPANS, N, LEVEL, KERB, SEA_EDGE, GRASS, LANE, GUTTER, DECAL, KIOSK, KIOSK_NAMES, STAIRS, STAIRS_FOOT, treadHeight, coastPoint, coastAxes, roadLevel, deckHeight, beachHeight } from './coast.js'
 import { part, box, cyl, WHITE, GLOW, tableGeo, chairGeo, propMaterial } from './propParts.js'
+import { patchGroundShader } from './ground/groundShader.js'
 
 // surface kinds, read by the deck shader
 const S = { calcadao: 0, bike: 1, road: 2, plain: 3, walk: 4, grass: 5, sidewalk: 6, kerb: 7, face: 8 }
@@ -234,9 +235,9 @@ const f = (v) => v.toFixed(2)
 const DECK_FUNCS = /* glsl */ `
   attribute vec3 aSurf;
   varying vec3 vSurf;
+  varying float vKerbFace;
 `
 const DECK_FRAG_FUNCS = /* glsl */ `
-  varying vec3 vSurf;
   float h12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
@@ -271,6 +272,11 @@ const DECK_FRAG_FUNCS = /* glsl */ `
     return c * (1.0 + 0.22 * (h12(floor(p * 30.0)) - 0.5) * (1.0 - smoothstep(0.01, 0.04, px)));
   }
 `
+const DECK_MOSAIC = /* glsl */ `
+  vec3 mosaic(vec3 color, vec2 p, float px, vec4 detail) {
+    return color * detail.x * mix(stones(p, px), 1.0, uGroundReady_pavers);
+  }
+`
 const DECK_FRAG = /* glsl */ `
   {
     float kind = floor(vSurf.x + 0.5);
@@ -280,6 +286,7 @@ const DECK_FRAG = /* glsl */ `
     // one across, dashes by the one along, so they stay sharp far up the avenue
     float pxN = length(vec2(dFdx(p.y), dFdy(p.y))), pxT = length(vec2(dFdx(p.x), dFdy(p.x)));
     float fine = 1.0 - smoothstep(4.0, 9.0, pxN); // the paint fades only far out
+    float macro = groundUV.fade > 0.0 ? vn(vGroundXZ * 0.21 + 7.2) : 0.5;
     vec3 WHITE = vec3(0.62, 0.60, 0.55), BLACK = vec3(0.06, 0.06, 0.07), RUST = vec3(0.42, 0.17, 0.10);
     vec3 PAINT = vec3(0.74, 0.74, 0.70);
     vec3 c = vec3(0.5);
@@ -289,24 +296,41 @@ const DECK_FRAG = /* glsl */ `
       float t = abs(fract(w / 2.2) - 0.5);
       float wpx = px / 2.2;
       float ink = mix(1.0 - smoothstep(0.25 - wpx, 0.25 + wpx, t), 0.5, smoothstep(0.25, 0.5, wpx));
-      c = mix(WHITE, BLACK, ink) * stones(p, px);
+      groundDetail = ground_pavers(groundUV, macro);
+      c = mosaic(mix(WHITE, BLACK, ink), p, px, groundDetail);
+      // Windblown sand catches along the beach-facing edge of the paving.
+      float dust = (1.0 - smoothstep(0.0, 0.45, p.y - ${f(N.calcadao + SEA_EDGE)})) * smoothstep(0.40, 0.73, macro);
+      c = mix(c, vec3(0.58, 0.46, 0.28), dust * groundUV.fade * uGroundReady_pavers * 0.33);
     } else if (kind < 1.5) {
       // the bike lane: red, dashed down the middle, white at the edges
       c = vec3(0.40, 0.11, 0.08) * (0.9 + 0.2 * vn(p * 0.3)) * (1.0 + 0.15 * (h12(floor(p * 30.0)) - 0.5) * (1.0 - smoothstep(0.01, 0.04, px)));
+      groundDetail = ground_asphalt(groundUV, macro);
+      c *= mix(1.0, groundDetail.x, 0.72);
       float mid = (${f(N.bike)} + ${f(N.oceanRoad - KERB)}) * 0.5;
       float m = line(p.y, mid, 0.1, pxN) * dashes(p.x, 2.0, 0.5, pxT);
       m = max(m, line(p.y, ${f(N.bike + 0.12)}, 0.08, pxN));
       m = max(m, line(p.y, ${f(N.oceanRoad - KERB - 0.12)}, 0.08, pxN));
       c = mix(c, PAINT, m * fine);
+      groundDetail.yzw *= 1.0 - 0.65 * m * fine;
     } else if (kind < 3.5) {
       c = asphalt(p, px);
+      float repair = groundUV.fade > 0.0 ? smoothstep(0.60, 0.77, vn(p * vec2(0.16, 0.46))) : 0.0;
+      groundDetail = groundRoad(groundUV, macro, repair);
+      c *= groundDetail.x * (1.0 - 0.17 * repair * groundUV.fade * uGroundReady_asphalt_patch);
       if (kind < 2.5) {
         // two lanes: solid edge lines, a dashed line between
         float r0 = p.y < ${f((N.median + N.cityRoad) / 2)} ? ${f(N.oceanRoad)} : ${f(N.cityRoad)};
         float lv = p.y - r0;
+        float worn = tyreWear(lv - ${f(GUTTER)}, ${f(LANE)}, pxN)
+          * smoothstep(${f(GUTTER)}, ${f(GUTTER + 0.30)}, lv)
+          * (1.0 - smoothstep(${f(GUTTER + 2 * LANE - 0.30)}, ${f(GUTTER + 2 * LANE)}, lv))
+          * (0.35 + 0.65 * macro) * uGroundReady_asphalt;
+        c *= 1.0 - 0.19 * worn;
+        groundDetail.w -= 0.10 * worn;
         float m = max(line(lv, 0.35, 0.12, pxN), line(lv, ${f(LANE * 2 + GUTTER * 2 - 0.35)}, 0.12, pxN));
         m = max(m, line(lv, ${f(GUTTER + LANE)}, 0.12, pxN) * dashes(p.x, 8.0, 0.38, pxT));
         c = mix(c, PAINT * (0.8 + 0.2 * h12(floor(p * 4.0))), m * fine);
+        groundDetail.yzw *= 1.0 - 0.72 * m * fine;
         // the gutters, in the kerbs' shadow
         c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.25, min(lv, ${f(LANE * 2 + GUTTER * 2)} - lv)));
       }
@@ -316,7 +340,8 @@ const DECK_FRAG = /* glsl */ `
       vec3 a = m < 0.42 ? WHITE : m < 0.56 ? BLACK : m < 0.64 ? WHITE : RUST;
       // far off, the shapes blur to their average rather than shimmer
       a = mix(a, mix(WHITE, BLACK, 0.3), smoothstep(0.3, 0.9, px));
-      c = a * stones(p, px);
+      groundDetail = ground_pavers(groundUV, macro);
+      c = mosaic(a, p, px, groundDetail);
     } else if (kind < 5.5) {
       // the planting strip
       c = vec3(0.10, 0.24, 0.06) * (0.8 + 0.4 * vn(p * 0.7)) * (0.9 + 0.2 * h12(floor(p * 12.0)));
@@ -326,12 +351,18 @@ const DECK_FRAG = /* glsl */ `
       float t = abs(fract(w / 2.2) - 0.5);
       float wpx = px / 2.2;
       float ink = mix(1.0 - smoothstep(0.25 - wpx, 0.25 + wpx, t), 0.5, smoothstep(0.25, 0.5, wpx));
-      c = mix(WHITE, BLACK, ink) * stones(p, px);
+      groundDetail = ground_pavers(groundUV, macro);
+      c = mosaic(mix(WHITE, BLACK, ink), p, px, groundDetail);
     } else if (kind < 7.5) {
       // granite kerb stones
       c = vec3(0.55, 0.54, 0.51) * (0.92 + 0.12 * h12(floor(vec2(p.x / 0.9, p.y))));
+      groundDetail = ground_granite(groundUV, macro);
+      float joint = line(fract(p.x / 0.9 + 0.5) * 0.9, 0.45, 0.018, pxT);
+      c *= groundDetail.x * (1.0 - 0.26 * joint * groundUV.fade * uGroundReady_granite);
     } else {
       c = vec3(0.44, 0.43, 0.41) * (0.9 + 0.1 * vn(p * 2.0));
+      groundDetail = ground_concrete(groundUV, macro);
+      c *= groundDetail.x;
     }
     diffuseColor.rgb = c;
   }
@@ -339,13 +370,14 @@ const DECK_FRAG = /* glsl */ `
 
 function deckMaterial() {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 })
-  mat.onBeforeCompile = (shader) => {
+  mat.onBeforeCompile = (shader, renderer) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + DECK_FUNCS)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = aSurf;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = aSurf;\nvKerbFace = step(abs(normal.y), 0.5);')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + DECK_FRAG_FUNCS)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSurf;\nvarying float vKerbFace;\n' + DECK_FRAG_FUNCS + DECK_MOSAIC)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + DECK_FRAG)
+    patchGroundShader(shader, renderer, ['asphalt', 'asphalt_patch', 'pavers', 'granite', 'concrete'], 'mix(vGroundXZ, vSurf.yz, vKerbFace)')
   }
   mat.customProgramCacheKey = () => 'coast-deck'
   return mat
@@ -412,20 +444,21 @@ function buildBeach(plan) {
   g.computeVertexNormals()
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0, side: THREE.DoubleSide })
   // fine wind ripples and grain up close, so the sand isn't flat colour
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vSandXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSandXZ = position.xz;')
+  mat.onBeforeCompile = (shader, renderer) => {
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vSandXZ;\n' + DECK_FRAG_FUNCS.replace('varying vec3 vSurf;', ''))
+      .replace('#include <common>', '#include <common>\n' + DECK_FRAG_FUNCS)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         {
+          vec2 vSandXZ = vGroundXZ * vec2(1.0, -1.0);
           float px = max(fwidth(vSandXZ.x), fwidth(vSandXZ.y));
           float near = 1.0 - smoothstep(0.03, 0.2, px);
           float ripple = sin(dot(vSandXZ, vec2(0.83, 0.56)) * 9.0 + vn(vSandXZ * 0.6) * 6.0);
           diffuseColor.rgb *= 1.0 + 0.05 * ripple * near + 0.08 * (h12(floor(vSandXZ * 22.0)) - 0.5) * near;
           diffuseColor.rgb *= 0.94 + 0.12 * vn(vSandXZ * 0.08);
+          groundDetail = ground_sand(groundUV, vn(vSandXZ * 0.28 + 1.5));
+          diffuseColor.rgb *= groundDetail.x;
         }`)
+    patchGroundShader(shader, renderer, ['sand'])
   }
   mat.customProgramCacheKey = () => 'coast-sand'
   const mesh = new THREE.Mesh(g, mat)
