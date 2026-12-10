@@ -1,0 +1,471 @@
+{
+ "url": "http://127.0.0.1:5321/?revamp=route&quality=low",
+ "seconds": 30,
+ "allocMBps": 32.23560333333333,
+ "allocTop": [
+  [
+   "probe ?revamp=route&quality=low:5844",
+   4.842
+  ],
+  [
+   "setValueV3f ?revamp=route&quality=low:3787",
+   2.733
+  ],
+  [
+   "subarray :0",
+   1.661
+  ],
+  [
+   "setValueM4 ?revamp=route&quality=low:3787",
+   1.656
+  ],
+  [
+   "index ?revamp=route&quality=low:5844",
+   1.36
+  ],
+  [
+   "hypot :0",
+   1.23
+  ],
+  [
+   "(anonymous) ?revamp=route&quality=low:6625",
+   0.945
+  ],
+  [
+   "join :0",
+   0.937
+  ],
+  [
+   "inside ?revamp=route&quality=low:4285",
+   0.848
+  ],
+  [
+   "coastZ ?revamp=route&quality=low:4262",
+   0.813
+  ],
+  [
+   "getParameters ?revamp=route&quality=low:3837",
+   0.782
+  ],
+  [
+   "toCoast ?revamp=route&quality=low:4271",
+   0.754
+  ],
+  [
+   "getProgramCacheKeyParameters ?revamp=route&quality=low:3837",
+   0.69
+  ],
+  [
+   "(anonymous) ?revamp=route&quality=low:6649",
+   0.645
+  ],
+  [
+   "painterSortStable ?revamp=route&quality=low:3837",
+   0.541
+  ],
+  [
+   "setValueM3 ?revamp=route&quality=low:3787",
+   0.522
+  ],
+  [
+   "beachHeight ?revamp=route&quality=low:4271",
+   0.518
+  ],
+  [
+   "place ?revamp=route&quality=low:6625",
+   0.475
+  ],
+  [
+   "drive ?revamp=route&quality=low:5844",
+   0.464
+  ],
+  [
+   "projectObject ?revamp=route&quality=low:3889",
+   0.459
+  ],
+  [
+   "sampleProfile ?revamp=route&quality=low:5755",
+   0.45
+  ],
+  [
+   "heightAt ?revamp=route&quality=low:4271",
+   0.431
+  ],
+  [
+   "sleeve ?revamp=route&quality=low:5755",
+   0.421
+  ],
+  [
+   "(anonymous) ?revamp=route&quality=low:4262",
+   0.416
+  ],
+  [
+   "landmarkHeight ?revamp=route&quality=low:4271",
+   0.385
+  ],
+  [
+   "segment ?revamp=route&quality=low:5755",
+   0.332
+  ],
+  [
+   "peak ?revamp=route&quality=low:4271",
+   0.331
+  ],
+  [
+   "WebGLRenderer.renderBufferDirect ?revamp=route&quality=low:3889",
+   0.319
+  ],
+  [
+   "fbm ?revamp=route&quality=low:4262",
+   0.31
+  ],
+  [
+   "step ?revamp=route&quality=low:5844",
+   0.271
+  ],
+  [
+   "update ?revamp=route&quality=low:5755",
+   0.262
+  ],
+  [
+   "sort :0",
+   0.26
+  ],
+  [
+   "update ?revamp=route&quality=low:6955",
+   0.248
+  ],
+  [
+   "tijucaRidge ?revamp=route&quality=low:4271",
+   0.233
+  ],
+  [
+   "heightOn ?revamp=route&quality=low:5844",
+   0.225
+  ],
+  [
+   "set :0",
+   0.217
+  ],
+  [
+   "place ?revamp=route&quality=low:5844",
+   0.207
+  ],
+  [
+   "setProgram ?revamp=route&quality=low:3889",
+   0.193
+  ],
+  [
+   "setValueM4Array ?revamp=route&quality=low:3787",
+   0.181
+  ],
+  [
+   "refreshMaterialUniforms ?revamp=route&quality=low:3889",
+   0.181
+  ]
+ ],
+ "liveMB": 374.5,
+ "nodes": 5293214,
+ "liveTop": [
+  [
+   "system / JSArrayBufferData",
+   269.9,
+   5747
+  ],
+  [
+   "(array)",
+   27.44,
+   223781
+  ],
+  [
+   "(number)",
+   24.54,
+   2074791
+  ],
+  [
+   "Object",
+   15.89,
+   392557
+  ],
+  [
+   "(code)",
+   14.88,
+   88530
+  ],
+  [
+   "system / ExternalStringData",
+   5.65,
+   553
+  ],
+  [
+   "Array",
+   3.46,
+   216424
+  ],
+  [
+   "(string)",
+   1.65,
+   2115036
+  ],
+  [
+   "ArrayBuffer",
+   1.18,
+   19590
+  ],
+  [
+   "blink::HeapHashTableBacking<blink::HashTable<std::pair<blink::String, blink::Tex",
+   1.09,
+   53
+  ],
+  [
+   "blink::PlainTextNode",
+   0.94,
+   762
+  ],
+  [
+   "(object shape)",
+   0.89,
+   16696
+  ],
+  [
+   "Float64Array",
+   0.84,
+   14067
+  ],
+  [
+   "system / PropertyArray",
+   0.84,
+   36036
+  ],
+  [
+   "system / WeakArrayList",
+   0.64,
+   3276
+  ],
+  [
+   "Float32Array",
+   0.46,
+   5215
+  ],
+  [
+   "blink::HeapHashTableBacking<blink::HashTable<std::pair<blink::String, blink::Tex",
+   0.34,
+   53
+  ],
+  [
+   "(closure)",
+   0.32,
+   10613
+  ],
+  [
+   "WebGLBuffer",
+   0.23,
+   2845
+  ],
+  [
+   "system / FunctionTemplateInfo",
+   0.21,
+   3254
+  ],
+  [
+   "WebGLUniformLocation",
+   0.15,
+   2622
+  ],
+  [
+   "blink::ImmutableCSSPropertyValueSet",
+   0.13,
+   1087
+  ],
+  [
+   "Vector3",
+   0.12,
+   4823
+  ],
+  [
+   "WebGLVertexArrayObject",
+   0.11,
+   834
+  ],
+  [
+   "blink::StyleRule",
+   0.08,
+   1003
+  ],
+  [
+   "Float32BufferAttribute",
+   0.08,
+   1546
+  ],
+  [
+   "SingleUniform",
+   0.08,
+   2496
+  ],
+  [
+   "blink::ShapeResult",
+   0.07,
+   1137
+  ],
+  [
+   "InstancedMesh",
+   0.07,
+   452
+  ],
+  [
+   "Matrix3",
+   0.07,
+   4290
+  ],
+  [
+   "blink::HeapVectorBacking<blink::HarfBuzzRunGlyphData>",
+   0.06,
+   1137
+  ],
+  [
+   "CanvasRenderingContext2D",
+   0.06,
+   35
+  ],
+  [
+   "system / ArrayList",
+   0.06,
+   98
+  ],
+  [
+   "blink::ShapeResultRun",
+   0.06,
+   1137
+  ],
+  [
+   "InstancedBufferAttribute",
+   0.06,
+   1043
+  ],
+  [
+   "blink::HeapVectorBacking<cppgc::internal::BasicMember<blink::WebGLBuffer, cppgc:",
+   0.06,
+   835
+  ],
+  [
+   "(concatenated string)",
+   0.05,
+   2684
+  ],
+  [
+   "Xh2",
+   0.05,
+   522
+  ],
+  [
+   "BufferAttribute",
+   0.05,
+   980
+  ],
+  [
+   "system / DoubleStringCache",
+   0.05,
+   1
+  ],
+  [
+   "Color",
+   0.05,
+   1675
+  ],
+  [
+   "MeshStandardMaterial",
+   0.05,
+   137
+  ],
+  [
+   "blink::HeapHashTableBacking<blink::HashTable<blink::FontDescription, blink::KeyV",
+   0.04,
+   1
+  ],
+  [
+   "Matrix4",
+   0.04,
+   2565
+  ],
+  [
+   "Euler",
+   0.04,
+   1070
+  ],
+  [
+   "BufferGeometry",
+   0.04,
+   571
+  ],
+  [
+   "blink::HeapHashTableBacking<blink::HashTable<blink::FontDescription, blink::KeyV",
+   0.03,
+   14
+  ],
+  [
+   "Mesh$1",
+   0.03,
+   248
+  ],
+  [
+   "Quaternion",
+   0.03,
+   915
+  ],
+  [
+   "blink::HeapHashTableBacking<blink::HashTable<cppgc::internal::BasicMember<blink:",
+   0.03,
+   1
+  ],
+  [
+   "blink::CSSValueList",
+   0.03,
+   642
+  ],
+  [
+   "system / PropertyCell",
+   0.03,
+   1341
+  ],
+  [
+   "blink::CanvasRenderingContext2DState",
+   0.03,
+   34
+  ],
+  [
+   "blink::Font",
+   0.03,
+   145
+  ],
+  [
+   "Sphere",
+   0.02,
+   1031
+  ],
+  [
+   "blink::HeapVectorBacking<blink::RuleData>",
+   0.02,
+   16
+  ],
+  [
+   "blink::CSSVariableData",
+   0.02,
+   357
+  ],
+  [
+   "Uint16Array",
+   0.02,
+   235
+  ],
+  [
+   "blink::FontResource",
+   0.02,
+   7
+  ],
+  [
+   "Vector2",
+   0.02,
+   1055
+  ]
+ ]
+}

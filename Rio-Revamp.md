@@ -53,8 +53,8 @@ As of 10 December 2026.
 
 | Package | Status | Remaining |
 | --- | --- | --- |
-| P0 Baseline and capture | **Partial** | Done:<br>• the harness (`src/dev/RevampHarness.jsx`, dev only);<br>• the fixed views and route;<br>• desktop High and Low route reports at 8b41a92 and da862c8 (taken on the dev server).<br>Remaining:<br>• the harness in a production-like build, and the baseline remeasured there;<br>• mobile capture;<br>• the full still image set (day and night, `hud=1`);<br>• cold and warm load timing;<br>• per-pass GPU timing;<br>• a car-driving route;<br>• the art direction board. |
-| P0b Frame budget recovery | Not started | Everything. |
+| P0 Baseline and capture | **Done except mobile and still captures** | Mobile capture and the full still image set (day and night, including `hud=1`). |
+| P0b Frame budget recovery | **Partly done.** Low runs at about 60 fps at 1280 × 633 on the P0 MacBook. The High DPR cap raised route performance from 23.6 to 33.2 fps. | The owner deferred GC hitches (live heap and allocation rate), the ParkedBikes LOD build stall, Medium measurement and dynamic resolution on 10 December 2026. Visual work can proceed. |
 | P1–P12 | Not started | Existing lighting, water and gameplay predate this plan and aren't counted as finished upgrades. |
 | P13.1 Cars | **Mostly done** (da862c8) | In: stealing, carjacking, handling, damage, running people down, police recognising the car. Same-route performance shows no regression.<br>Gaps:<br>• a touch handbrake, and the touch Get off / Ride button labelled for cars;<br>• deliveries made from a car, not yet tested;<br>• the courier seen getting in and out (they appear in the car);<br>• a car-driving performance scenario. |
 | P13.2–P13.5 | Not started | |
@@ -259,8 +259,9 @@ Low and Medium get their budgets from P0b on the minimum-spec MacBook.
 
 Requirements:
 - Keep reference images and profiling reports in docs/revamp/.
-- A URL or command reproduces each view, the fixed ride route and a fixed car-driving route. The harness is compiled in only for a profiling build (`npm run build:profile`, served by `vite preview`), never in a release build.
+- A URL or command reproduces each view, the fixed ride route and a fixed car-driving route. `npm run build:profile` includes the harness and `npm run preview:profile` serves it. `npm run build` leaves the harness out.
 - Disable live radio and network variability for profiling.
+- Record the machine check (`calibrationMs`) in every capture. Run before and after captures back to back and reject any run whose check exceeds 1.5× normal.
 
 **Measure on a production build only** (the profiling build), never on the dev server: the dev server serves unbundled modules and React's development mode, so its frame times aren't the game's. Measure after warmup while moving, on each declared device:
 - median and 95th percentile frame time, and 1% low fps;
@@ -331,9 +332,11 @@ Every package below has the same four parts: **Approach**, **Files**, **Budget**
 
 ### P0 — Baseline, reproducible capture, and art direction
 
+Done except for mobile capture and the full still image set. The profiling build, automated capture, per-pass GPU timing and fixed car route are in place. The desktop Low and High baselines were remeasured on the profiling build and are in docs/revamp/README.md.
+
 **Approach:**
-- Finish the harness Codex started (`dev/RevampHarness.jsx`; protocol in docs/revamp/README.md):
-  - a profiling build (`build:profile`: the production build with the harness compiled in behind a build flag), served by `vite preview`; remeasure the High and Low baselines there, since the existing ones were taken on the dev server;
+- The capture protocol for the harness Codex started (`dev/RevampHarness.jsx`) covers:
+  - desktop baselines on the profiling build (`npm run build:profile`, served by `npm run preview:profile`);
   - mobile Low capture;
   - the still image set at High, day and night, also with `hud=1`;
   - cold and warm load timing with a network trace;
@@ -364,6 +367,8 @@ Every package below has the same four parts: **Approach**, **Files**, **Budget**
 
 Make room before anything adds cost.
 
+Partly done. Low runs at about 60 fps at 1280 × 633 on the P0 MacBook (57.7 fps on the bike route after the fixes). Capping High DPR at 1.5 raised that route from 23.6 to 33.2 fps. On 10 December 2026 the owner deferred the GC hitches (live heap and allocation rate), the ParkedBikes LOD build stall, Medium measurement and dynamic resolution so visual work can proceed.
+
 **Approach:**
 1. **Find where the time goes.** From P0's per-pass timings: scene, shadow, bloom, SMAA, and the fragment cost of the facade and terrain shaders. Test the facade and terrain cost by swapping in a plain material.
 2. **Remove the hitches:**
@@ -373,7 +378,7 @@ Make room before anything adds cost.
 4. **Cut fragment cost with distance:**
    - skip the weathering, pichação and window detail where a pixel covers more than a few centimetres (as `weathering.js` already does);
    - cheaper terrain detail past 200 m.
-5. **Dynamic resolution** (see the roadmap) and a High pixel-ratio cap of 1.5.
+5. **Dynamic resolution** (see the roadmap).
 6. **Check `QualitySync`'s Auto mode** against the new tiers.
 
 **Files:** `App.jsx`, `quality.js`, `Lights.jsx`, `world/buildingMeshes.js`, `world/Terrain.jsx`, `world/trees/TreeField.jsx`, `world/StreetProps.jsx`, `world/ParkedBikes.jsx`, `people/People.jsx`.

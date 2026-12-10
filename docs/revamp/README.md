@@ -1,12 +1,12 @@
 # Rio revamp baseline capture
 
-This is the P0 capture protocol for Rio-Revamp.md. The harness is available only in Vite development mode. It does not change the production build or the car simulation. The original game remains at http://localhost:5320/ without a revamp query.
+This is the P0 capture protocol for Rio-Revamp.md. The harness runs in Vite development mode and in the profiling build. `npm run build` leaves it out. The original game remains at http://localhost:5320/ without a revamp query.
 
 ## Run
 
-1. Start npm run dev and open a URL below. The revamp query starts free ride, moves the bike to a fixed position, fixes the camera, and mutes audio. The HUD is hidden by default; add hud=1 to show it. Add stats=1 for an onscreen frame interval and renderer counter readout. Add quality=low, medium, or high to force a tier for this page load. Add time=day or night to override a view's default.
+1. Start npm run dev for visual checks, or use the profiling preview below for timing. Open a URL below. The revamp query starts free ride, moves the bike to a fixed position, fixes the camera, and mutes audio. The HUD is hidden by default; add hud=1 to show it. Add stats=1 for an onscreen frame interval and renderer counter readout. Add quality=low, medium, or high to force a tier for this page load. Add time=day or night to override a view's default.
 2. Wait until the city and near detail have appeared, then wait another five seconds before taking a screenshot or reading timing. Keep browser zoom at 100% and record viewport dimensions and DPR. Avoid switching tabs during a measurement.
-3. For a JSON report, run window.__revamp.report() in the console, or window.__revamp.download() to save it. window.__revamp.clear() starts a fresh sample window. On the route view, use window.__revamp.restartRoute() after warmup; it returns the bike to the start and clears samples. The route stops adding samples at the endpoint. The report keeps up to 3,600 recent frame intervals and includes draw calls, triangles, geometry/texture counts, viewport, DPR, browser, tier and time.
+3. After warmup, run `window.__revamp.calibrate()` for the machine check. For a JSON report, run window.__revamp.report() in the console, or window.__revamp.download() to save it. window.__revamp.clear() starts a fresh sample window. On the route view, use window.__revamp.restartRoute() to return the bike to the start and clear samples. The route stops adding samples at the endpoint. The report keeps up to 3,600 recent frame intervals and includes draw calls, triangles, geometry/texture counts, viewport, DPR, browser, tier and time.
 4. Use the same preset, time, quality, viewport, browser and hardware before and after a change. Save screenshots as docs/revamp/captures/<view>-<time>-<quality>-<version>.png and JSON alongside them. Include the date and commit or worktree note in a short capture log.
 
 ## Fixed views
@@ -56,6 +56,47 @@ An initial smoke image is in captures/headless-smoke-copa-city-low.png. It was r
 First visual notes from that smoke image: the city has recognizable massing and a useful seafront layout, but many facades read as flat repeated window bands; the nearest pedestrian is a dark, angular silhouette against the bright road; ground surfaces and building edges have little contact detail at eye level. These are candidates for P2, P4, and P6. Recheck them in normal desktop High before assigning scores or changing assets.
 
 Record screenshots for the ten still views at High on desktop, and at least copa-city, copa-ocean, copa-bike, night-street, and route on mobile Low. Repeat with hud=1 for UI review. Record separate cold and warm load times from navigation to first fully populated frame, with a network trace showing any failed requests. Check console errors. Live radio is muted by the harness.
+
+## Profiling build and automated captures (Claude, 2026-12-10)
+
+`npm run build:profile` makes the release build with the capture harness and keeps names for the JS profiler. `npm run preview:profile` serves it on port 5321 with the `Document-Policy: js-profiling` header.
+
+```sh
+node scripts/capture.mjs <label> [views] [qualities] [--port= --width= --height=]
+```
+
+The script opens its own Chrome window with a temporary profile and the real GPU. The default 1280 × 720 window gives a 1280 × 633 viewport. For each view and quality, it loads the page, waits for the city to settle, runs the machine check, then runs the route to its endpoint or samples a still view for 12 seconds. It saves `<view>-<quality>-<label>.json` and `<view>-<quality>-<label>.png` in `docs/revamp/captures/`. Views and qualities are comma-separated and default to `route,car-route` and `low,high`.
+
+`?revamp=car-route` puts the courier in a car with `game.devCar` and drives along the Atlantica's eastbound lanes from t=60 to t=470 at 14 m/s, braking for traffic.
+
+`__revamp.calibrate()` runs a fixed workload and records its time as `calibrationMs` in every capture report. Normal is about 265 ms on the P0 MacBook. In some phases this machine runs about 2.4× slower, possibly from thermal throttling or background load. Earlier Low readings that day of 23–25 fps with 45 ms of CPU per frame came from one of those phases. The earlier 44.2 fps Low baseline may also have been affected. Always capture before and after back to back and reject any run whose check reads over 1.5× normal.
+
+The reports also record `build` and `gpu`. With `EXT_disjoint_timer_query_webgl2`, `gpu` gives median, p95 and p99 GPU milliseconds per composer pass and in `totalMs`. It also includes `cpuMs` (main-thread milliseconds per frame), `shadowRedraws` and `scenePassOnShadowRedraw`. Add `&gpu=0` to turn off timer queries.
+
+The console exposes these tools on `__revamp`.
+
+- `cpuProfile(seconds)` takes a JS sampling profile and needs the profiling preview.
+- `frameCosts(seconds)` measures milliseconds per `useFrame` callback. `spikes(seconds, overMs)` lists long frames and the callbacks that took the time.
+- `programChurn(seconds)` shows materials whose shader program three re-resolves per draw.
+- `census()` and `shadowCpu()` inspect the scene and shadow CPU cost. `sweep()` was too noisy to be useful on this machine. `scene` and `gl` are available for inspection.
+
+`scripts/heap-profile.mjs` takes an allocation sample and heap snapshot in its own Chrome window. In Node, `scripts/heap-census.mjs` measures retained heap per planning step and `scripts/alloc-traffic.mjs` measures traffic garbage per simulated second.
+
+These runs were captured back to back on the AMD Radeon Pro 560 in Chrome at 1280 × 633, with a normal machine check (263–269 ms). Frame times are median / p95 / p99 in ms. GPU and CPU times are medians in ms.
+
+| Run | Before (417c52d) | After (d1807a4) |
+| --- | --- | --- |
+| route Low, DPR 1 | 58.0 fps, 16.7 / 22.3 / 27.0 (GPU 13.5, CPU 8.4) | 57.7 fps, 16.7 / 22.4 / 30.2 (GPU 13.5, CPU 7.9) |
+| car-route Low, DPR 1 | 57.9 fps, 16.6 / 22.2 / 29.8 (GPU 13.3, CPU 7.5) | 56.4 fps, 16.6 / 23.5 / 38.5 (GPU 13.3, CPU 7.3) |
+| route High | DPR 2, 23.6 fps, 41.7 / 53.2 / 132.8 (GPU 35.6, CPU 9.9) | DPR 1.5, 33.2 fps, 28.6 / 40.3 / 60.3 (GPU 23.9, CPU 9.2) |
+| car-route High | DPR 2, 23.8 fps, 41.0 / 51.1 / 54.2 (GPU 35.2) | DPR 1.5, 32.9 fps, 29.0 / 39.0 / 42.3 (GPU 23.8) |
+
+The JSON reports and PNGs are in `docs/revamp/captures/` under `<view>-<quality>-<commit>`.
+
+- Low is GPU-bound near vsync. At High DPR 2 in a larger 1554 × 856 viewport, the main scene pass took 38.6 ms of 52 ms GPU time. Bloom + Vignette + ToneMapping and SMAA took about 7 ms each. Shadow redraws added about 12 ms GPU on Low and 1–6 ms CPU, below the cost of the measured hitches. No shaders compiled during the route.
+- Full garbage collections took about 400 ms. The live heap was about 370 MB, with 270 MB of typed-array data, mostly geometry kept on the CPU after upload, and about 5.3 million small heap objects, including 2 million boxed numbers. Plan data included 33 MB for `planDetails`, 21 MB for street props and 16 MB for favelas.
+- Allocations ran at 15–32 MB/s while riding. The traffic probe and index generated about 13 MB per simulated second in Node with 146 vehicles. Other sources included three.js uniform uploads, terrain lookups (`toCoast`, `coastZ`, `heightAt`) and `Math.hypot`. `ParkedBikes` LOD builds caused 150–500 ms frames for about a second after a teleport.
+- Commit `d1807a4` set `forceSinglePass` on transparent `DoubleSide` materials and lowered High `maxDpr` from 2 to 1.5. Three draws those materials in two passes by default and bumps `material.version` each time. The cable-car glass was re-resolving its shader program 12 times per frame.
 
 ## Initial art direction for review
 
