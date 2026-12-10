@@ -278,7 +278,7 @@ const PERSON_COLOR = /* glsl */ `
  * tops of things brightest, instead of by the sun or moon.
  */
 export function personMaterial(clock, indoor = false) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true })
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, envMapIntensity: 1.0 }) // (standard, so the sky lights the shaded side as it does everything else)
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock
     shader.vertexShader = shader.vertexShader
@@ -333,7 +333,7 @@ export function dogGeometry() {
 }
 
 export function dogMaterial(clock) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 })
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock
     shader.vertexShader = shader.vertexShader
