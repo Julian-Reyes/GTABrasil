@@ -294,30 +294,119 @@ function octagon(a, b, k) {
 }
 
 // ---- the boats ----
-function sailboatGeo() {
-  const hull = new THREE.Shape()
-  hull.moveTo(-1.3, -5); hull.lineTo(1.3, -5); hull.lineTo(1.45, 1); hull.lineTo(0.7, 3.8); hull.lineTo(0, 5); hull.lineTo(-0.7, 3.8); hull.lineTo(-1.45, 1); hull.closePath()
-  const h = new THREE.ExtrudeGeometry(hull, { depth: 1.1, bevelEnabled: false }).rotateX(-Math.PI / 2)
+// The rows of a hull's sections, 0 at the keel and 1 at the sheer (both sides): the boot stripe and the bands
+// between them follow the sheer as rows of the grid do.
+const HULL_K = [0, 0.1, 0.22, 0.34, 0.42, 0.5, 0.62, 0.76, 0.88, 1]
+/**
+ * A lofted hull, bow toward +z, keel at y 0: a V bottom flaring into near-plumb topsides, the forefoot rising
+ * and the sides closing in a fine entry to the stem, the sheer sweeping up to the bow, a flat transom and a
+ * deck. `paint(k)` gives each row's [colour, tint] (tint 1: the instance colour); the deck takes `deck`.
+ */
+function hullGeo({ L = 10, B = 2.9, D = 1.15, rise = 0.35, deadrise = 0.5, paint, deck }) {
+  const N = 18, K = HULL_K, M = K.length
+  const stations = []
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, f = Math.max(0, (t - 0.42) / 0.58) // 0 aft of the shoulder, 1 at the stem
+    stations.push({
+      z: -L / 2 + t * L,
+      half: (B / 2) * (t < 0.42 ? 0.88 + 0.12 * Math.sin((t / 0.42) * Math.PI / 2) : Math.sqrt(Math.max(0, 1 - f * f))),
+      sheer: D + rise * f * f + 0.06 * (1 - t),
+      keel: 0.06 + 0.5 * f * f * f,
+    })
+  }
+  // vertices: per station, the port side from the sheer down to the keel, then the starboard side back up
+  const pos = []
+  const vi = (i, side, r) => i * (2 * M) + (side < 0 ? M - 1 - r : M + r)
+  for (const st of stations) {
+    for (const side of [-1, 1]) {
+      for (let r0 = 0; r0 < M; r0++) {
+        const r = side < 0 ? M - 1 - r0 : r0
+        const k = K[r]
+        pos.push(side * st.half * Math.pow(k, deadrise), st.keel + (st.sheer - st.keel) * k, st.z)
+      }
+    }
+  }
+  const index = [], rowOf = []
+  for (let i = 0; i < N; i++) {
+    for (const side of [-1, 1]) {
+      for (let r = 0; r < M - 1; r++) {
+        const a = vi(i, side, r), b = vi(i + 1, side, r), c = vi(i + 1, side, r + 1), d = vi(i, side, r + 1)
+        // outward: port faces -x, starboard +x
+        if (side > 0) index.push(a, c, b, a, d, c); else index.push(a, b, c, a, c, d)
+        rowOf.push(r, r)
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(index)
+  g.computeVertexNormals()
+  const sides = g.toNonIndexed()
+  const n = sides.attributes.position.count, col = new Float32Array(n * 3), tint = new Float32Array(n), c = new THREE.Color()
+  for (let tri = 0; tri < n / 3; tri++) {
+    const [hex, t] = paint((K[rowOf[tri]] + K[rowOf[tri] + 1]) / 2)
+    c.set(hex)
+    for (let v = tri * 3; v < tri * 3 + 3; v++) { col.set([c.r, c.g, c.b], v * 3); tint[v] = t }
+  }
+  sides.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  sides.setAttribute('aTint', new THREE.BufferAttribute(tint, 1))
+  // the deck: from sheer to sheer at every station; the transom: the aft section closed flat
+  const dk = [], tr = []
+  for (let i = 0; i < N; i++) {
+    const s0 = stations[i], s1 = stations[i + 1]
+    dk.push(-s0.half, s0.sheer, s0.z, s0.half, s0.sheer, s0.z, s1.half, s1.sheer, s1.z, -s0.half, s0.sheer, s0.z, s1.half, s1.sheer, s1.z, -s1.half, s1.sheer, s1.z)
+  }
+  const s0 = stations[0], mid = (s0.keel + s0.sheer) / 2
+  for (const side of [-1, 1]) {
+    for (let r = 0; r < M - 1; r++) {
+      const ka = K[r], kb = K[r + 1]
+      const a = [side * s0.half * Math.pow(ka, deadrise), s0.keel + (s0.sheer - s0.keel) * ka, s0.z]
+      const b = [side * s0.half * Math.pow(kb, deadrise), s0.keel + (s0.sheer - s0.keel) * kb, s0.z]
+      if (side > 0) tr.push(0, mid, s0.z, ...b, ...a); else tr.push(0, mid, s0.z, ...a, ...b)
+    }
+  }
+  const flat = (arr) => { const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); f.computeVertexNormals(); return f }
+  return mergeGeometries([sides, part(flat(dk), deck, 0), part(flat(tr), WHITE, 1)])
+}
+// a stay from one point to another (y, z), a thin wire in the boat's middle plane
+function stay(y0, z0, y1, z1, r = 0.025) {
+  const dy = y1 - y0, dz = z1 - z0
+  return part(cyl(r, Math.hypot(dy, dz), 4), 0xb9bec2, 0, { y: (y0 + y1) / 2, z: (z0 + z1) / 2, rx: Math.atan2(dz, dy) })
+}
+export function sailboatGeo() {
+  const hull = hullGeo({
+    B: 2.9, D: 1.2, rise: 0.4, deck: 0xcdb88f,
+    paint: (k) => (k < 0.42 ? [0x5e2420, 0] : k < 0.5 ? [0x1b2126, 0] : k > 0.88 ? [0xf2f0ea, 0] : [WHITE, 1]),
+  })
   return mergeGeometries([
-    part(h, WHITE, 1),
-    part(box(2.4, 0.08, 9.2), 0xd9cdb4, 0, { y: 1.14 }), // the teak deck
-    part(box(1.8, 0.7, 3.2), 0xf4f2ec, 0, { y: 1.5, z: -0.6 }), // the cabin
-    part(cyl(0.07, 12, 5), 0xcfd2d4, 0, { y: 7.1, z: 0.6 }), // the mast
-    part(cyl(0.06, 4.2, 5), 0xcfd2d4, 0, { y: 2.2, z: -1.4, rx: Math.PI / 2 }), // the boom
-    part(cyl(0.22, 3.8, 6), 0xf6f3ea, 0, { y: 2.45, z: -1.4, rx: Math.PI / 2 }), // the sail furled on it, under its cover
+    hull,
+    part(box(1.8, 0.55, 3.4), 0xf4f2ec, 0, { y: 1.55, z: -0.4 }), // the cabin trunk
+    part(box(1.84, 0.14, 2.6), 0x1e2a33, 0, { y: 1.6, z: -0.35 }), // its windows
+    part(new THREE.CylinderGeometry(0.9, 0.9, 1.5, 8, 1, false, -Math.PI / 2, Math.PI), 0x24425e, 0, { y: 1.82, z: -2.05, rz: Math.PI / 2 }), // the sprayhood
+    part(cyl(0.075, 12.5, 6), 0xcfd2d4, 0, { y: 7.4, z: 0.6 }), // the mast
+    part(box(1.4, 0.06, 0.06), 0xcfd2d4, 0, { y: 8.6, z: 0.6 }), // the spreaders
+    stay(13.4, 0.6, 1.55, 4.85), stay(13.4, 0.6, 1.3, -4.95), // forestay, backstay
+    part(cyl(0.06, 4.4, 5), 0xcfd2d4, 0, { y: 2.45, z: -1.6, rx: Math.PI / 2 }), // the boom
+    part(cyl(0.2, 3.9, 8), 0x24425e, 0, { y: 2.68, z: -1.6, rx: Math.PI / 2 }), // the sail furled under its cover
+    part(box(0.04, 0.5, 6.6), 0xc4c8cb, 0, { x: 1.3, y: 1.55, z: -0.4 }), part(box(0.04, 0.5, 6.6), 0xc4c8cb, 0, { x: -1.3, y: 1.55, z: -0.4 }), // the guard rails
   ])
 }
-function motorboatGeo() {
-  const hull = new THREE.Shape()
-  hull.moveTo(-1.5, -5); hull.lineTo(1.5, -5); hull.lineTo(1.6, 0.5); hull.lineTo(0.9, 3.6); hull.lineTo(0, 5); hull.lineTo(-0.9, 3.6); hull.lineTo(-1.6, 0.5); hull.closePath()
-  const h = new THREE.ExtrudeGeometry(hull, { depth: 1.4, bevelEnabled: false }).rotateX(-Math.PI / 2)
+export function motorboatGeo() {
+  const hull = hullGeo({
+    B: 3.2, D: 1.5, rise: 0.45, deadrise: 0.35, deck: 0xd8c9a6,
+    paint: (k) => (k < 0.42 ? [0x1d2a38, 0] : k < 0.5 ? [0xf4f2ec, 0] : k > 0.76 && k < 0.88 ? [WHITE, 1] : [0xf4f2ec, 0]),
+  })
   return mergeGeometries([
-    part(h, WHITE, 0),
-    part(box(3.05, 0.25, 9.6), WHITE, 1, { y: 0.95 }), // the coloured band round its topsides
-    part(box(2.2, 1.1, 4.0), 0xf4f2ec, 0, { y: 1.95, z: -0.8 }), // the saloon
-    part(box(2.25, 0.5, 3.0), 0x22303a, 0, { y: 2.1, z: -0.2 }), // its windows
-    part(box(1.8, 0.7, 2.2), 0xf4f2ec, 0, { y: 2.85, z: -1.2 }), // the flybridge
-    part(cyl(0.05, 1.6, 4), 0xcfd2d4, 0, { y: 3.9, z: -1.6 }),
+    hull,
+    part(box(2.4, 1.1, 4.2), 0xf4f2ec, 0, { y: 2.05, z: -0.9 }), // the saloon
+    part(box(2.44, 0.55, 3.4), 0x1b2731, 0, { y: 2.2, z: -0.6 }), // its windows
+    part(box(2.3, 0.55, 1.6), 0x1b2731, 0, { y: 2.25, z: 1.25, rx: -0.55 }), // the raked windscreen
+    part(box(2.0, 0.12, 2.6), 0xf4f2ec, 0, { y: 2.66, z: -1.4 }), // the flybridge's deck
+    part(box(1.9, 0.5, 0.08), 0x1b2731, 0, { y: 2.95, z: -0.2, rx: -0.4 }), // its screen
+    part(box(2.2, 0.08, 1.6), 0xf4f2ec, 0, { y: 3.55, z: -1.9 }), // the hardtop
+    part(cyl(0.04, 0.9, 4), 0xcfd2d4, 0, { x: 0.9, y: 3.1, z: -1.2 }), part(cyl(0.04, 0.9, 4), 0xcfd2d4, 0, { x: -0.9, y: 3.1, z: -1.2 }),
+    part(cyl(0.04, 1.8, 4), 0xcfd2d4, 0, { y: 4.4, z: -1.9 }), // the radar mast
+    part(box(0.04, 0.45, 3.4), 0xc4c8cb, 0, { x: 1.45, y: 1.85, z: 2.6 }), part(box(0.04, 0.45, 3.4), 0xc4c8cb, 0, { x: -1.45, y: 1.85, z: 2.6 }), // the bow rails
   ])
 }
 function goalGeo() {
@@ -477,11 +566,14 @@ export function flamengoMeshes(P) {
 
   const objects = [aterroGround(), matte.mesh(nightMaterial({ side: THREE.DoubleSide })), glass.mesh(nightMaterial({ roughness: 0.2, metalness: 0.45 }), { cast: false })]
   const props = propMaterial()
+  const boatMat = propMaterial()
+  boatMat.flatShading = false // the lofted hulls are smooth
+  boatMat.side = THREE.DoubleSide // (the deck and transom fans are wound either way)
   const one = (list, c) => list.map((it) => ({ ...it, sx: 1, sy: 1, sz: 1, c }))
-  const boats = (sail) => P.boats.filter((b) => b.sail === sail).map((b) => ({ x: b.x, y: -0.45, z: b.z, ry: b.ry, sx: b.len / 10, sy: b.len / 10, sz: b.len / 10, c: HULLS[b.c] }))
+  const boats = (sail) => P.boats.filter((b) => b.sail === sail).map((b) => ({ x: b.x, y: -0.6, z: b.z, ry: b.ry, sx: b.len / 10, sy: b.len / 10, sz: b.len / 10, c: HULLS[b.c] }))
   objects.push(
-    makeInstanced(sailboatGeo(), props, boats(true), { cast: false }),
-    makeInstanced(motorboatGeo(), props, boats(false), { cast: false }),
+    makeInstanced(sailboatGeo(), boatMat, boats(true), { cast: false }),
+    makeInstanced(motorboatGeo(), boatMat, boats(false), { cast: false }),
     makeInstanced(goalGeo(), props, one(P.goals, 0xffffff), { cast: false }),
     makeInstanced(benchGeo(), props, one(P.benches, 0x6e5034), { cast: false }),
     makeInstanced(parkLampGeo(), props, one(P.lamps, 0x23352a), { cast: false }),

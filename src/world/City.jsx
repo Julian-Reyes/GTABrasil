@@ -1,3 +1,5 @@
+import { sailboatGeo, motorboatGeo } from './landmarks/flamengoMeshes.js'
+import { propMaterial } from './propParts.js'
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -538,18 +540,24 @@ function burnLegacyCloudRand() {
 }
 
 function buildBoats() {
-  const hulls = [], sails = []
+  // (the same draws from the shared stream as ever, so the city behind doesn't move: x, z, heading, then
+  // whether it's a sailboat)
+  const sail = [], motor = []
   for (let i = 0; i < 26; i++) {
     const x = -2600 + rand() * 5000
     const z = 250 + rand() * 1600
     if (heightAt(x, z) > -3) continue
     const ry = rand() * 6
-    hulls.push({ x, y: 0.2, z, ry, sx: 3, sy: 1.4, sz: 9, c: '#f4f1ea' })
-    if (rand() < 0.6) sails.push({ x, y: 1.4, z, ry, sx: 0.2, sy: 11, sz: 4.5, c: '#fffaf0' })
+    const len = 9 + 5 * hash01(x, z)
+    const boat = { x, y: -0.6, z, ry, sx: len / 10, sy: len / 10, sz: len / 10, c: '#f4f1ea' }
+    ;(rand() < 0.6 ? sail : motor).push(boat)
   }
-  const sailGeo = new THREE.ConeGeometry(1, 1, 3).translate(0, 0.5, 0)
-  return [makeInstanced(boxGeo, flatMat(), hulls), makeInstanced(sailGeo, flatMat(), sails)]
+  const mat = propMaterial()
+  mat.flatShading = false
+  mat.side = THREE.DoubleSide
+  return [makeInstanced(sailboatGeo(), mat, sail, { cast: false }), makeInstanced(motorboatGeo(), mat, motor, { cast: false })]
 }
+const hash01 = (x, z) => { const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return h - Math.floor(h) }
 
 // the buildings' small parts only near the camera (buildingMeshes.js)
 function BuildingDetail() {
