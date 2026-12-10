@@ -1,0 +1,73 @@
+{
+  "view": "dois-irmaos",
+  "quality": "high",
+  "timeOfDay": "day",
+  "viewport": [
+    1280,
+    633
+  ],
+  "pixelRatio": 1.5,
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+  "frames": 349,
+  "frameIntervalMs": {
+    "median": 32.6,
+    "p95": 43.3,
+    "p99": 45.8,
+    "averageFps": 29.1,
+    "onePercentLowFps": 21.8
+  },
+  "render": {
+    "calls": 355,
+    "triangles": 3920718
+  },
+  "memory": {
+    "geometries": 434,
+    "textures": 73
+  },
+  "jsHeapMb": 971.8,
+  "gpu": {
+    "available": true,
+    "frames": 345,
+    "totalMs": {
+      "median": 28.99,
+      "p95": 29.35,
+      "p99": 29.51
+    },
+    "passes": {
+      "0 RenderPass": {
+        "median": 20.39,
+        "p95": 20.68,
+        "p99": 20.76
+      },
+      "1 Pass": {
+        "median": 3.57,
+        "p95": 3.62,
+        "p99": 3.64
+      },
+      "2 Bloom+Vignette+ToneMapping+Grade": {
+        "median": 2.36,
+        "p95": 2.45,
+        "p99": 2.59
+      },
+      "3 SMAA": {
+        "median": 2.66,
+        "p95": 2.76,
+        "p99": 2.79
+      }
+    },
+    "shadowRedraws": 345,
+    "scenePassOnShadowRedraw": {
+      "median": 20.39,
+      "p95": 20.68,
+      "p99": 20.76
+    },
+    "cpuMs": {
+      "median": 9.2,
+      "p95": 10.9,
+      "p99": 11.6
+    }
+  },
+  "calibrationMs": 267.7,
+  "build": "profile",
+  "capturedAt": "2026-12-10T20:27:43.548Z"
+}

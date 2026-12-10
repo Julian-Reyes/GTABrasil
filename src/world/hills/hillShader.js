@@ -1,8 +1,8 @@
 import { NIGHT, SUN_DIR } from '../env.js'
+import { CANOPY_GLSL } from './canopyAppearance.js'
 
 const HILL_FUNCS = /* glsl */ `
-  uniform float uNight;
-  uniform vec3 uSunDir;
+  ${CANOPY_GLSL}
   uniform float uHillDetail;
   varying vec3 vHillPosition;
   varying vec3 vHill;
@@ -13,69 +13,95 @@ const HILL_FUNCS = /* glsl */ `
     float roughness;
   };
 
-  vec3 hillHash(vec2 cell) {
-    vec3 q = fract(vec3(cell.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    q += dot(q, q.yxz + 33.33);
-    return fract((q.xxy + q.yzz) * q.zyx);
-  }
+  struct CrownLayer {
+    float height;
+    float shadow;
+    float seed;
+    vec2 normalXZ;
+  };
 
-  // Smooth value noise and its gradient in noise coordinates.
-  vec3 hillNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    vec2 k = f * f * (3.0 - 2.0 * f), dk = 6.0 * f * (1.0 - f);
-    float a = hillHash(i).x, b = hillHash(i + vec2(1.0, 0.0)).x;
-    float c = hillHash(i + vec2(0.0, 1.0)).x, d = hillHash(i + vec2(1.0)).x;
-    return vec3(mix(mix(a, b, k.x), mix(c, d, k.x), k.y),
-                dk.x * mix(b - a, d - c, k.y), dk.y * mix(c - a, d - b, k.x));
+  CrownLayer crownLayer(vec2 q, vec2 sun, float occupancy, bool emergent) {
+    vec2 cell = floor(q - 0.5);
+    CrownLayer crown = CrownLayer(0.0, 0.0, 0.5, vec2(0.0));
+    for (int i = 0; i < 4; i++) {
+      vec2 id = cell + vec2(float(i % 2), float(i / 2));
+      vec3 rnd = hillHash(id + (emergent ? 193.0 : 21.0));
+      if (emergent && rnd.z > occupancy) continue;
+      vec2 local = q - id - 0.5;
+      // Taper the footprint before a candidate leaves the four-cell search.
+      float edge = 1.0 - smoothstep(0.77, 1.0, max(abs(local.x), abs(local.y)));
+      vec2 offset = local - (rnd.xy - 0.5) * 0.58;
+      float size = fract(rnd.x * 5.37 + rnd.y * 13.91);
+      float radius = emergent ? mix(0.43, 0.56, size) : mix(0.34, 0.63, size * size);
+      vec2 d = offset / radius;
+      float height = mix(0.65, 1.36, fract(rnd.z * 6.73 + rnd.x * 3.41));
+      // Two offset lobes overlap the main dome. Their sizes and separation vary by tree.
+      vec2 axis = vec2(rnd.z - 0.5, fract(size * 9.81) - 0.5);
+      axis *= inversesqrt(max(dot(axis, axis), 0.035));
+      float lobeScale = mix(1.27, 1.70, rnd.y);
+      vec2 d1 = (d - axis * mix(0.48, 0.76, rnd.x)) * lobeScale;
+      vec2 d2 = (d + axis * 0.29 - vec2(-axis.y, axis.x) * 0.57) * 1.55;
+      vec3 cap = max(vec3(0.0), 1.0 - vec3(dot(d, d), dot(d1, d1), dot(d2, d2)));
+      vec3 weight = vec3(0.62, 0.46, 0.39);
+      float top = dot(cap * cap, weight) * height * edge;
+      if (top > crown.height) {
+        crown.height = top;
+        crown.normalXZ = (d * (cap.x * weight.x) + d1 * (cap.y * weight.y * lobeScale) +
+                          d2 * (cap.z * weight.z * 1.55)) * (height * edge * 2.9);
+        crown.seed = fract(rnd.x * 17.13 + rnd.z * 11.59);
+      }
+
+      // Only the down-sun side of a crown can shadow the canopy below it.
+      float behind = -dot(d, sun);
+      float across = abs(dot(d, vec2(-sun.y, sun.x)));
+      float tail = mix(1.92, 1.18, clamp(uSunDir.y, 0.0, 1.0));
+      float shade = smoothstep(0.02, 0.57, behind) * (1.0 - smoothstep(0.75, tail, behind));
+      shade *= 1.0 - smoothstep(0.29, 0.93, across);
+      crown.shadow = max(crown.shadow, shade * height * edge);
+    }
+    return crown;
   }
 
   HillSurface hillCanopy(vec3 p, vec3 base, float density, float footprint, vec3 grove) {
-    // The canopy's broad tonal patches survive averaging out the individual crowns.
     float leafy = smoothstep(0.10, 0.72, density + (grove.x - 0.5) * 0.28);
-    vec3 averageGreen = mix(vec3(0.022, 0.055, 0.019), vec3(0.052, 0.113, 0.033), grove.x);
+    float distanceToEye = length(cameraPosition - p);
+    vec3 averageGreen = canopyGreens(p.xz, grove.x, distanceToEye);
     vec3 forest = averageGreen;
-    vec3 bump = vec3(-grove.y, 0.0, -grove.z) * 0.07;
-    float lod = (1.0 - smoothstep(1.2, 5.0, footprint)) * uHillDetail; // (no crowns on Low: quality.js)
-    if (leafy > 0.0 && lod > 0.0) {
-      // Jittered cells contain overlapping, rounded crowns. A tight bound on
-      // the jitter and crown radius allows a four-cell search around the pixel.
-      // The rotated cells and drifting growth centres break up rows on a slope.
+    vec3 bump = vec3(-grove.y, 0.0, -grove.z) * 0.045;
+    if (leafy > 0.0 && uHillDetail > 0.0 && distanceToEye < 2500.0 && footprint < 11.0) {
+      float massLod = uHillDetail * (1.0 - smoothstep(1.2, 4.4, footprint)) *
+                      (1.0 - smoothstep(650.0, 1650.0, distanceToEye));
+      float upperLod = uHillDetail * (1.0 - smoothstep(3.2, 11.0, footprint)) *
+                       (1.0 - smoothstep(1200.0, 2500.0, distanceToEye));
       const mat2 turn = mat2(0.83, 0.56, -0.56, 0.83);
-      vec2 q = turn * (p.xz + p.y * vec2(0.18, -0.12)) / 5.0;
-      q += (grove.yz * 0.16 + grove.x * vec2(0.32, -0.29));
-      vec2 cell = floor(q - 0.5);
-      vec2 crownSlope = vec2(0.0);
-      float top = 0.0, next = 0.0, seed = 0.5;
-      for (int i = 0; i < 4; i++) {
-        vec2 id = cell + vec2(float(i % 2), float(i / 2));
-        vec3 rnd = hillHash(id + 21.0);
-        vec2 offset = q - id - mix(vec2(0.28), vec2(0.72), rnd.xy);
-        float radius = mix(0.43, 0.72, rnd.z);
-        float cap = max(0.0, 1.0 - dot(offset, offset) / (radius * radius));
-        float height = cap * cap * mix(0.76, 1.18, rnd.x);
-        if (height > top) {
-          next = top;
-          top = height;
-          crownSlope = offset * (cap * mix(0.9, 1.35, rnd.x) / (radius * radius));
-          seed = fract(rnd.y * 7.13 + rnd.z * 13.91);
-        } else {
-          next = max(next, height);
-        }
+      vec2 sun = turn * canopySunXZ();
+      vec2 warp = vec2(hillNoise(p.xz * 0.16 + 8.1).x, hillNoise(p.xz * 0.19 - 39.5).x) - 0.5;
+      vec2 q = turn * (p.xz + warp * 3.8 + grove.yz * 1.1);
+      float massHeight = 0.0;
+      if (massLod > 0.0) {
+        CrownLayer mass = crownLayer(q / 5.5, sun, 1.0, false);
+        massHeight = mass.height;
+        vec2 crownNormal = transpose(turn) * mass.normalXZ;
+        float shadow = smoothstep(0.13, 0.72, mass.shadow - mass.height * 0.75);
+        vec3 tint = canopyTint(averageGreen, mass.seed, smoothstep(0.01, 0.17, mass.height), 0.55);
+        tint *= canopyLight(crownNormal) * (1.0 - 0.52 * shadow);
+        forest = mix(forest, tint, massLod);
+        bump += vec3(crownNormal.x, 0.0, crownNormal.y) * (0.12 * leafy * massLod);
       }
-      // Small overlaps and the spaces between trees both retain shade.
-      float gap = smoothstep(0.008, 0.24, top - next * 0.68);
-      vec2 crownWorld = transpose(turn) * crownSlope;
-      float crownLight = clamp(dot(crownWorld, uSunDir.xz), -0.65, 0.65);
-      vec3 tint = mix(averageGreen * 0.67, averageGreen * vec3(1.58, 1.44, 1.16), smoothstep(0.05, 0.98, seed));
-      // A few of the tallest crowns carry a yellow ipê bloom.
-      if (seed > 0.984) tint = mix(tint, vec3(0.39, 0.275, 0.038), 0.84);
-      tint *= mix(0.55, 1.05, gap) * (1.0 + crownLight * mix(0.61, 0.21, uNight));
-      forest = mix(forest, tint, lod);
-      bump += vec3(crownWorld.x, 0.0, crownWorld.y) * (0.19 * lod * leafy);
+
+      // Scattered emergents rise over the small trees in loose, patchy groups.
+      float occupancy = mix(0.10, 0.43, smoothstep(0.25, 0.75, grove.x));
+      CrownLayer upper = crownLayer(q / 16.0 + vec2(7.2, -13.8), sun, occupancy, true);
+      float crownCover = smoothstep(0.027, 0.27, upper.height) * upperLod;
+      float shade = smoothstep(0.14, 0.74, upper.shadow - upper.height - massHeight * 0.31);
+      forest *= 1.0 - 0.53 * shade * upperLod;
+      vec2 crownNormal = transpose(turn) * upper.normalXZ;
+      vec3 tint = canopyTint(averageGreen, upper.seed, 1.0, 1.0) * canopyLight(crownNormal);
+      forest = mix(forest, tint, crownCover);
+      bump = mix(bump, vec3(crownNormal.x, 0.0, crownNormal.y) * (0.19 * leafy), crownCover);
     }
-    vec3 color = mix(base * (0.83 + 0.3 * grove.x), forest, leafy);
-    color *= mix(1.0, mix(0.76, 0.48, leafy), uNight);
-    return HillSurface(color, bump, 0.96);
+    vec3 scrub = base * (0.83 + 0.30 * grove.x) * mix(1.0, 0.55, uNight);
+    return HillSurface(mix(scrub, canopyNight(forest), leafy), bump, 0.96);
   }
 
   HillSurface hillGranite(vec3 p, vec3 n, vec3 dx, vec3 dy, float footprint, vec3 grove) {
@@ -92,7 +118,7 @@ const HILL_FUNCS = /* glsl */ `
     float flake = hillNoise(vec2(p.x + p.z * 0.6, p.y) * vec2(0.029, 0.053)).x;
     float lichen = smoothstep(0.55, 0.77, grove.x * 0.42 + flake * 0.58);
     vec3 rock = mix(vec3(0.16, 0.167, 0.173), vec3(0.34, 0.346, 0.343), flake);
-    rock = mix(rock, vec3(0.285, 0.29, 0.188), lichen * 0.65) * (1.0 - 0.58 * stain);
+    rock = mix(rock, vec3(0.285, 0.29, 0.188), lichen * 0.65) * (1.0 - 0.3 * stain);
 
     // Procedural mineral relief remains when the streamed maps are absent.
     // Fade the small chips before they become subpixel.
@@ -136,7 +162,9 @@ const HILL_FRAG = /* glsl */ `
       boundary += (hillNoise(vHillPosition.xz * 0.11).x - 0.5) * 0.16 *
                   (1.0 - smoothstep(2.0, 6.0, hillFootprint));
     }
-    float granite = smoothstep(0.87, 1.10, max(slope, vHill.z) + boundary);
+    // Rio's forest clings to slopes far steeper than most (and the map's hills are twice as steep as the
+    // real ones, being squeezed sideways), so only cliffs go bare; the domes' tops come from the summit mask.
+    float granite = max(smoothstep(1.3, 1.75, slope + boundary * 1.4), smoothstep(0.87, 1.10, vHill.z + boundary));
     HillSurface surface = HillSurface(diffuseColor.rgb, vec3(0.0), 0.95);
     if (granite < 1.0) {
       surface = hillCanopy(vHillPosition, surface.color, vHill.y / max(0.005, vHill.x), hillFootprint, grove);

@@ -39,6 +39,20 @@ export const REVAMP_VIEWS = {
     eye: [-38, 6, -15], look: [25, 11, 83], fov: 58,
   },
   'night-street': view('Copacabana night street', 310, 305, 95, 2.2, 360, 111, 4, { time: 'night' }),
+  'night-city': view('Waterfront toward city at night', 180, 180, 64, 2.4, 195, 113, 12, { time: 'night' }),
+  // the hills (P3): Dois Irmãos from Ipanema's beach, Pão de Açúcar across Botafogo's cove, Corcovado over the Lagoa
+  'dois-irmaos': {
+    label: 'Dois Irmãos from Ipanema', spot: roadSpot(-700),
+    eye: coast(-700, 8, 2.4), look: [-1800, 110, -260], fov: 55,
+  },
+  sugarloaf: {
+    label: 'Pão de Açúcar from Botafogo', spot: { x: 1560, z: -860, heading: 2.4 },
+    eye: [1530, 9, -820], look: [2060, 160, -70], fov: 50,
+  },
+  corcovado: {
+    label: 'Corcovado over the Lagoa', spot: { x: -460, z: -470, heading: 3.1 },
+    eye: [-460, 6, -480], look: [340, 260, -1480], fov: 55,
+  },
   'shop-interior': {
     label: 'Shop interior near Copacabana', spot: roadSpot(180),
     eye: null, look: null, fov: 64, foot: true, shop: true,

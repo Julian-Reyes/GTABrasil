@@ -11,6 +11,7 @@ import Terrain from './world/Terrain.jsx'
 import Water from './world/Water.jsx'
 import Sky from './world/Sky.jsx'
 import City from './world/City.jsx'
+import HillCrowns from './world/hills/HillCrowns.jsx'
 import Bike from './Bike.jsx'
 import BikeShowcase from './BikeShowcase.jsx'
 import TrafficView from './traffic/TrafficView.jsx'
@@ -124,6 +125,7 @@ export default function App() {
         <Terrain />
         <Water />
         <City />
+        <HillCrowns />
         <Bike />
         <BikeShowcase />
         <TrafficView />
