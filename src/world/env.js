@@ -32,7 +32,7 @@ export const TIMES = {
     label: 'Night',
     sun: [0.42, 0.5, 0.75], sunColor: '#8ea4d6', sunIntensity: 0.4,
     fog: '#151c30', horizon: '#1b2238', zenith: '#03060f', fogNear: 450, fogFar: 4200,
-    hemi: ['#41527f', '#241e1a', 0.18], ambient: 0.03, env: 0.6,
+    hemi: ['#4a5a88', '#3a2a1c', 0.34], ambient: 0.05, env: 0.7,
     grade: { saturation: 1.05, contrast: 0.25, balance: 0.0, shadows: [0.9, 0.97, 1.12], highlights: [1.06, 1.0, 0.9], gain: [1, 1, 1] },
   },
 }
