@@ -3,6 +3,8 @@ import { Canvas, useThree } from '@react-three/fiber'
 import { PerformanceMonitor } from '@react-three/drei'
 import { EffectComposer, N8AO, Bloom, Vignette, ToneMapping, SMAA } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
+import { GradeEffect } from './post/grade.js'
+import { onTimeChange } from './world/env.js'
 import * as THREE from 'three'
 import Terrain from './world/Terrain.jsx'
 import Water from './world/Water.jsx'
@@ -62,6 +64,9 @@ function QualitySync({ composer, shadowType, onDecline }) {
 
 export default function App() {
   const composer = useRef()
+  // colour grading per time of day (post/grade.js), one effect kept for the page's life
+  const [grade] = useState(() => new GradeEffect())
+  useEffect(() => onTimeChange((t, p) => grade.set(p.grade)), [grade])
   // `quality` is the player's choice; `level` is what is actually running
   // (they differ only on Auto, which starts at medium and can fall back to low).
   const [quality, setQuality] = useState(initialQuality)
@@ -128,6 +133,7 @@ export default function App() {
           <Bloom mipmapBlur intensity={0.7} luminanceThreshold={0.85} luminanceSmoothing={0.2} />
           <Vignette offset={0.25} darkness={0.55} />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+          <primitive object={grade} dispose={null} />
           <SMAA preset={q.smaa} />
         </EffectComposer>
         {showRevampHarness && <Suspense fallback={null}><RevampHarness quality={level} composer={composer} /></Suspense>}
