@@ -17,33 +17,33 @@ export const SPECIES = {
     height: [6.5, 8.5], trunk: 0.22, fork: [0.42, 0.52], limbs: [4, 5], spread: [0.5, 0.85], limbLength: [2.4, 3.2],
     subs: [2, 3], spray: 0.59, squash: 0.79, bend: 0.25,
     bark: BARK_TILE.smoothGrey, tile: LEAF_TILE.pinnate, accent: LEAF_TILE.sibipirunaFlowers, accentShare: 0.16,
-    distant: LEAF_TILE.sibipirunaCanopy, cards: [1400, 270, 82],
+    cards: [1400, 250, 70],
   },
   flamboyant: {
     name: 'Flamboyant',
     height: [5.2, 6.5], trunk: 0.26, fork: [0.34, 0.42], limbs: [5, 6], spread: [1.0, 1.25], limbLength: [2.8, 3.8],
     subs: [2, 3], spray: 0.61, squash: 0.63, bend: 0.12,
     bark: BARK_TILE.greyBrown, tile: LEAF_TILE.fern, accent: LEAF_TILE.flamboyantFlowers, accentShare: 0.65,
-    distant: LEAF_TILE.flamboyantCanopy, cards: [1600, 300, 94],
+    cards: [1600, 292, 84],
   },
   ipe: {
     name: 'Ipê-amarelo',
     height: [5.5, 7.2], trunk: 0.2, fork: [0.48, 0.58], limbs: [3, 4], spread: [0.35, 0.7], limbLength: [1.9, 2.7],
     subs: [2, 3], spray: 0.50, squash: 0.88, bend: 0.3,
     bark: BARK_TILE.darkRough, tile: LEAF_TILE.ipeLeaves, accent: LEAF_TILE.ipeFlowers, accentShare: 0.86,
-    distant: LEAF_TILE.ipeCanopy, cards: [1020, 220, 76],
+    cards: [1020, 210, 64],
   },
   amendoeira: {
     name: 'Amendoeira',
     height: [6, 8], trunk: 0.24, tiers: [3, 4], whorl: [3, 5], tierSpread: [2.6, 1.4], spray: 0.61, squash: 0.83,
     bark: BARK_TILE.greyBrown, tile: LEAF_TILE.broad, accent: LEAF_TILE.broadRed, accentShare: 0.13,
-    distant: LEAF_TILE.amendoeiraCanopy, cards: [1270, 330, 76],
+    cards: [1270, 300, 68],
   },
   oiti: {
     name: 'Oiti',
     height: [6.2, 8.3], trunk: 0.26, fork: [0.43, 0.52], limbs: [4, 5], spread: [0.65, 0.93], limbLength: [2.5, 3.2],
     subs: [2, 3], spray: 0.62, squash: 0.92, bend: 0.23,
-    bark: BARK_TILE.darkRough, tile: LEAF_TILE.oiti, distant: LEAF_TILE.oitiCanopy, cards: [1420, 290, 86],
+    bark: BARK_TILE.darkRough, tile: LEAF_TILE.oiti, cards: [1420, 258, 72],
   },
   palm: { name: 'Coqueiro', height: [8, 11], trunk: 0.2, fronds: [13, 16], bark: BARK_TILE.palm },
 }
@@ -80,11 +80,12 @@ class Mesh {
     this.c = []
     this.s = []
   }
-  vert(p, n, u, v, c, s) {
+  vert(p, n, u, v, c, s, tint = null) {
     this.p.push(p.x, p.y, p.z)
     this.n.push(n.x, n.y, n.z)
     this.uv.push(u, v)
-    this.c.push(c, c, c)
+    if (tint) this.c.push(c * tint[0], c * tint[1], c * tint[2])
+    else this.c.push(c, c, c)
     this.s.push(s)
   }
   get count() {
@@ -236,7 +237,7 @@ function crown(rnd, sp, branches) {
       const r = sp.spray * (0.76 + rnd() * 0.43)
       const c = curve.getPoint(t).addScaledVector(side, (i % 2 ? 1 : -1) * r * (0.12 + rnd() * 0.51))
       c.y += r * (0.15 + rnd() * 0.64)
-      clusters.push({ c, dir, r, shade: 0.9 + rnd() * 0.19, accent: rnd() < (sp.accentShare ?? 0) })
+      clusters.push({ c, dir, r, shade: 0.9 + rnd() * 0.19, accent: rnd() < (sp.accentShare ?? 0), inner: i === 0 })
       centre.add(c)
       low = Math.min(low, c.y - r * sp.squash)
       high = Math.max(high, c.y + r * sp.squash)
@@ -258,11 +259,15 @@ function crownLight(p, k, cr) {
   return THREE.MathUtils.clamp((0.42 + 0.36 * shell + 0.26 * fromAbove + patches * 0.32) * k.shade, 0.32, 1.05)
 }
 
-function sprayCard(mesh, rnd, sp, k, cr, width, tile) {
+function sprayCard(mesh, rnd, sp, k, cr, width, { tile, spread, core, tint }) {
   // Both the positions and the card's long axis follow the shoot, with
   // enough spread and roll to break up the silhouette from every side.
   const jitter = new Vector3(rnd() - 0.5, (rnd() - 0.5) * sp.squash, rnd() - 0.5)
-  const pos = k.c.clone().addScaledVector(jitter, k.r * 1.8)
+  const pos = k.c.clone().addScaledVector(jitter, k.r * spread)
+  if (core) {
+    pos.x = THREE.MathUtils.lerp(pos.x, cr.centre.x, 0.42)
+    pos.z = THREE.MathUtils.lerp(pos.z, cr.centre.z, 0.42)
+  }
   const along = k.dir.clone().add(new Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(1.65)).normalize()
   const across = new Vector3().crossVectors(along, UP)
   if (across.lengthSq() < 1e-4) across.set(1, 0, 0)
@@ -284,18 +289,43 @@ function sprayCard(mesh, rnd, sp, k, cr, width, tile) {
   const normal = n.lerp(out, 0.62).normalize()
   for (const i of [0, 1, 2, 0, 2, 3]) {
     const { p, u, v, light, sway } = corners[i]
-    mesh.vert(p, normal, u, v, light, sway)
+    mesh.vert(p, normal, u, v, light, sway, tint)
   }
 }
 
 function crownCards(mesh, rnd, sp, cr, lod) {
-  const count = sp.cards[lod]
   const { clusters } = cr
+  const add = (k, width, core = false) => {
+    let tint = null
+    if (lod !== 0) {
+      const { x, y, z } = k.c
+      const growth = THREE.MathUtils.smoothstep(noise3(x * 2.4, y * 2.4 + 61, z * 2.4), 0.48, 0.82)
+      // Warmer new growth on a few shoots, with a slightly redder flush on almonds.
+      const warm = sp.tile === LEAF_TILE.broad ? 0.21 : 0.13
+      // The coarse cards average fewer small shadows at their switch distance.
+      const shade = lod === 2 ? 0.95 : 1
+      tint = [(1 + warm * growth) * shade, (1 + 0.045 * growth) * shade, (1 - 0.16 * growth) * shade]
+    }
+    sprayCard(mesh, rnd, sp, k, cr, width * (0.83 + k.r * 0.29), {
+      tile: k.accent ? sp.accent : sp.tile,
+      spread: lod === 0 ? 1.8 : 1.58,
+      core, tint,
+    })
+  }
+  const count = sp.cards[lod]
   for (let i = 0; i < count; i++) {
     // Sample the full branch network at each LOD, including its outer tips.
     const k = clusters[Math.floor(((i + 0.5) / count) * clusters.length)]
-    const tile = lod === 0 ? (k.accent ? sp.accent : sp.tile) : sp.distant
-    sprayCard(mesh, rnd, sp, k, cr, [0.70, 1.24, 1.73][lod] * (0.83 + k.r * 0.29), tile)
+    add(k, [0.70, 1.18, 1.66][lod])
+  }
+  if (lod === 2) {
+    // A small core of overlapping cutouts fills the gaps near the forks.
+    // It stays inside the crown and reuses the same material and draw call.
+    const inner = clusters.filter((k) => k.inner)
+    const count = Math.min(inner.length, 18)
+    for (let i = 0; i < count; i++) {
+      add(inner[Math.floor((i + 0.5) / count * inner.length)], 1.22, true)
+    }
   }
 }
 

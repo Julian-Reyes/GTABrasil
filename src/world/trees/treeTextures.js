@@ -16,11 +16,6 @@ export const LEAF_TILE = {
   sibipirunaFlowers: 7, // sibipiruna's yellow sprays among the leaves
   oiti: 8,
   ipeLeaves: 9,
-  sibipirunaCanopy: 10,
-  flamboyantCanopy: 11,
-  ipeCanopy: 12,
-  amendoeiraCanopy: 13,
-  oitiCanopy: 14,
 }
 const LEAF_COLS = 4, LEAF_ROWS = 4
 
@@ -233,28 +228,92 @@ export function leafAtlas() {
     }
   })
 
-  // Mid/far cards depict overlapping twigs at a finer scale. Give each patch
-  // a different rotation and stagger its edges to avoid a square silhouette.
-  const canopy = (index, tiles) => tile(index, (rnd) => {
-    tiles.forEach((source, i) => {
-      const size = T * (0.45 + rnd() * 0.14)
-      ctx.save()
-      ctx.translate(T * (0.5 + (i % 2 ? 1 : -1) * (0.14 + rnd() * 0.12)), T * (0.5 + (i < 2 ? 1 : -1) * (0.14 + rnd() * 0.12)))
-      ctx.rotate(rnd() * TAU)
-      ctx.drawImage(canvas, (source % LEAF_COLS) * T, Math.floor(source / LEAF_COLS) * T, T, T, -size / 2, -size / 2, size, size)
-      ctx.restore()
-    })
-  })
-  const a = LEAF_TILE
-  canopy(a.sibipirunaCanopy, [a.pinnate, a.pinnate, a.sibipirunaFlowers, a.pinnate])
-  canopy(a.flamboyantCanopy, [a.flamboyantFlowers, a.fern, a.flamboyantFlowers, a.flamboyantFlowers])
-  canopy(a.ipeCanopy, [a.ipeFlowers, a.ipeFlowers, a.ipeLeaves, a.ipeFlowers])
-  canopy(a.amendoeiraCanopy, [a.broad, a.broad, a.broad, a.broadRed])
-  canopy(a.oitiCanopy, [a.oiti, a.oiti, a.oiti, a.oiti])
   leafTexture = new THREE.CanvasTexture(canvas)
   leafTexture.colorSpace = THREE.SRGBColorSpace
   leafTexture.anisotropy = 4
   return leafTexture
+}
+
+let clusterTexture = null
+export function clusterAtlas() {
+  if (clusterTexture) return clusterTexture
+  const source = leafAtlas().image
+  const tileSize = T / 2
+  const canvas = document.createElement('canvas')
+  canvas.width = tileSize * LEAF_COLS
+  canvas.height = tileSize * LEAF_ROWS
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const pixels = new Uint8Array(canvas.width * canvas.height * 4)
+  const groups = [[0, 0, 0.62], [-0.21, -0.16, 0.51], [0.19, -0.18, 0.46], [-0.13, 0.20, 0.48], [0.21, 0.16, 0.42]]
+  // RGB padding keeps the cluster mips brighter. Calibrate their albedo
+  // against the rendered colour of the close cards at the 55 m switch.
+  const albedo = {
+    [LEAF_TILE.pinnate]: 0.54, [LEAF_TILE.sibipirunaFlowers]: 0.54,
+    [LEAF_TILE.fern]: 0.59, [LEAF_TILE.flamboyantFlowers]: 0.59,
+    [LEAF_TILE.ipeLeaves]: 0.55, [LEAF_TILE.ipeFlowers]: 0.55,
+    [LEAF_TILE.broad]: 0.62, [LEAF_TILE.broadRed]: 0.62,
+    [LEAF_TILE.oiti]: 0.51,
+  }
+  const swatch = new THREE.Color()
+  const rgb = { r: 0, g: 0, b: 0 }
+  for (const tile of Object.values(LEAF_TILE)) {
+    if (tile === LEAF_TILE.frond) continue
+    const col = tile % LEAF_COLS, row = Math.floor(tile / LEAF_COLS)
+    const x = col * tileSize, y = row * tileSize
+    const rnd = mulberry32(635 + tile)
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(x + 3, y + 3, tileSize - 6, tileSize - 6)
+    ctx.clip()
+    // Overlap several sprays, leaving gaps between the smaller outer tufts.
+    // The base and accent tiles stay separate, as on the close trees.
+    for (const [dx, dy, scale] of groups) {
+      const size = tileSize * scale * (0.9 + rnd() * 0.2)
+      ctx.save()
+      ctx.translate(x + tileSize * (0.5 + dx + (rnd() - 0.5) * 0.08), y + tileSize * (0.5 + dy + (rnd() - 0.5) * 0.08))
+      ctx.rotate(rnd() * TAU)
+      ctx.drawImage(source, col * T, row * T, T, T, -size / 2, -size / 2, size, size)
+      ctx.restore()
+    }
+    ctx.restore()
+    const { data } = ctx.getImageData(x, y, tileSize, tileSize)
+    let r = 0, g = 0, b = 0, weight = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = data[i + 3]
+      r += data[i] * alpha
+      g += data[i + 1] * alpha
+      b += data[i + 2] * alpha
+      weight += alpha
+    }
+    // Pad transparent texels with the spray's mean RGB. Bilinear filtering
+    // and mipmaps can then soften the alpha edge without darkening its colour.
+    const palette = Uint8Array.from({ length: 256 }, (_, i) => {
+      const channel = i / 255
+      swatch.setRGB(channel, channel, channel, THREE.SRGBColorSpace).multiplyScalar(albedo[tile])
+      return Math.round(swatch.getRGB(rgb, THREE.SRGBColorSpace).r * 255)
+    })
+    const pad = [r, g, b].map((sum) => palette[Math.round(sum / weight)])
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0) data.set(pad, i)
+      else {
+        data[i] = palette[data[i]]
+        data[i + 1] = palette[data[i + 1]]
+        data[i + 2] = palette[data[i + 2]]
+      }
+    }
+    for (let dy = 0; dy < tileSize; dy++) {
+      const offset = ((canvas.height - 1 - y - dy) * canvas.width + x) * 4
+      pixels.set(data.subarray(dy * tileSize * 4, (dy + 1) * tileSize * 4), offset)
+    }
+  }
+  clusterTexture = new THREE.DataTexture(pixels, canvas.width, canvas.height)
+  clusterTexture.colorSpace = THREE.SRGBColorSpace
+  clusterTexture.magFilter = THREE.LinearFilter
+  clusterTexture.minFilter = THREE.LinearMipmapLinearFilter
+  clusterTexture.generateMipmaps = true
+  clusterTexture.anisotropy = 4
+  clusterTexture.needsUpdate = true
+  return clusterTexture
 }
 
 let barkTexture = null

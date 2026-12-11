@@ -4,15 +4,17 @@ import { buildTree, SPECIES } from './treeGen.js'
 
 test('every species builds at every level of detail, the same each time, within budget', () => {
   for (const species of Object.keys(SPECIES)) {
-    const budgets = [4400, 1200, 400]
-    let last = Infinity
-    for (let lod = 0; lod < 3; lod++) {
-      const t = buildTree(species, 3, lod)
-      assert.ok(t.wood, `${species} has wood`)
-      assert.ok(t.cards, `${species} LOD ${lod} has cutout foliage`)
-      assert.ok(t.triangles < budgets[lod], `${species} LOD ${lod}: ${t.triangles} triangles`)
-      assert.ok(t.triangles <= last, 'each level is lighter than the last')
-      last = t.triangles
+    const budgets = [4400, 1400, 450]
+    for (const seed of [1, 2, 3]) {
+      let last = Infinity
+      for (let lod = 0; lod < 3; lod++) {
+        const t = buildTree(species, seed, lod)
+        assert.ok(t.wood, `${species} has wood`)
+        assert.ok(t.cards, `${species} LOD ${lod} has cutout foliage`)
+        assert.ok(t.triangles < budgets[lod], `${species} LOD ${lod}: ${t.triangles} triangles`)
+        assert.ok(t.triangles <= last, 'each level is lighter than the last')
+        last = t.triangles
+      }
     }
     const a = buildTree(species, 7, 0), b = buildTree(species, 7, 0)
     for (const part of ['wood', 'cards']) {
@@ -23,11 +25,14 @@ test('every species builds at every level of detail, the same each time, within 
   }
 })
 
-test('broadleaf LODs share a crown layout and only the close LOD uses fine leaf sprays', () => {
+test('broadleaf LODs share a crown layout and use progressively fewer, larger cutout cards', () => {
   for (const species of Object.keys(SPECIES).filter((name) => name !== 'palm')) {
     const levels = [0, 1, 2].map((lod) => buildTree(species, 1, lod))
     const [near, mid, far] = levels
-    assert.ok(near.cards.attributes.position.count / 6 >= 1000)
+    const [nearCount, midCount, farCount] = levels.map((t) => t.cards.attributes.position.count / 6)
+    assert.ok(nearCount >= 1000)
+    assert.ok(midCount >= 200 && midCount <= 350)
+    assert.ok(farCount >= 50 && farCount <= 120 && farCount < midCount)
     assert.notEqual(near.height, buildTree(species, 2, 0).height)
     assert.equal(mid.height, near.height)
     assert.equal(far.height, near.height)
@@ -40,6 +45,17 @@ test('broadleaf LODs share a crown layout and only the close LOD uses fine leaf 
         assert.ok(Math.abs(bounds.max[axis] - nearBounds.max[axis]) < 1, `${species} keeps its upper ${axis} extent`)
       }
     }
-    assert.notEqual(mid.cards.attributes.uv.getX(0), near.cards.attributes.uv.getX(0))
+    let lastSize = 0
+    for (const { cards } of levels) {
+      const { position, uv } = cards.attributes
+      let totalWidth = 0
+      for (let i = 0; i < position.count; i += 6) {
+        totalWidth += Math.hypot(position.getX(i + 1) - position.getX(i), position.getY(i + 1) - position.getY(i), position.getZ(i + 1) - position.getZ(i))
+        assert.ok(uv.getX(i) < uv.getX(i + 1) && uv.getY(i) < uv.getY(i + 2), `${species} card maps to an atlas tile`)
+      }
+      const size = totalWidth / (position.count / 6)
+      assert.ok(size > lastSize, `${species} has coarser cards at each level`)
+      lastSize = size
+    }
   }
 })

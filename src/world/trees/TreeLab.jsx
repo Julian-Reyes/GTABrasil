@@ -29,19 +29,20 @@ function treeObjects(species, seed, lod, x, z) {
     new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry),
     new THREE.Vector3(s, s * (0.92 + rnd() * 0.16), s),
   )
-  const add = (geometry, material) => {
+  const cluster = lod !== 0 && species !== 'palm'
+  const add = (geometry, material, depth) => {
     if (!geometry) return
     const mesh = new THREE.InstancedMesh(geometry, material, 1)
     mesh.setMatrixAt(0, matrix)
     mesh.setColorAt(0, new THREE.Color().multiplyScalar(0.95 + rnd() * 0.05))
     mesh.castShadow = true
     mesh.receiveShadow = true
-    if (material === m.cards) mesh.customDepthMaterial = m.cardDepth
+    mesh.customDepthMaterial = depth
     group.add(mesh)
   }
-  add(t.wood, m.wood)
-  add(t.canopy, m.canopy)
-  add(t.cards, m.cards)
+  add(t.wood, m.wood, m.woodDepth)
+  add(t.canopy, m.canopy, m.woodDepth)
+  add(t.cards, cluster ? m.clusterCards : m.cards, cluster ? m.clusterDepth : m.cardDepth)
   return { group, triangles: t.triangles, height: t.height * s }
 }
 
