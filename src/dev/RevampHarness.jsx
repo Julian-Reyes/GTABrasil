@@ -29,6 +29,8 @@ export const REVAMP_VIEWS = {
   'copa-street': view('Copacabana street and facades', 310, 305, 95, 2.2, 360, 111, 4),
   'copa-traffic': view('Waterfront traffic', 310, 290, 87, 5, 365, 76, 1.6),
   'copa-bike': view('Player bike closeup', 180, 174, 81, 2.3, 180, 74.5, 1.2, { fov: 48 }),
+  'beach-water': view('Waterline close up', 180, 170, 26, 0.2, 195, 6, -2.2, { fov: 55, foot: true }),
+  'beach-sand': view('Beach sand among the umbrellas', 180, 172, 44, 0.6, 186, 28, -1.6, { fov: 55, foot: true }),
   'copa-person': view('Courier closeup', 180, 176, 79, 2.2, 180, 74.5, 1.4, { fov: 48, foot: true }),
   arpoador: {
     label: 'Pedra do Arpoador', spot: { x: -270, z: -22, heading: 0.9 },

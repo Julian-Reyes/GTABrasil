@@ -26,6 +26,81 @@ export const SPANS = [
   { name: 'Copacabana', t0: 24, t1: 1034, postos: [6, 5, 4, 3, 2, 1] },
 ]
 
+// The sand and ocean materials use the same clock and elevation for the wash
+// on either side of the water mesh. This is independent of the beach plan.
+export const SEA_LEVEL = -0.3
+export const SWASH_TIME = { value: 0 }
+const WASH_PERIOD = 7.4, WASH_PEAK = 0.26, WASH_LOW = -0.11
+
+// Highest water reached since a print was made. The front is monotonic on either
+// side of its peak, so even a skipped frame can't miss an entire wash.
+export function swashHighWater(x, z, from, now) {
+  const offset = 0.24 * Math.sin(x * 0.037) + 0.11 * Math.sin(x * 0.093)
+  const start = from / WASH_PERIOD + offset
+  const end = now / WASH_PERIOD + offset
+  const crest = 0.13 + 0.026 * Math.sin(x * 0.21)
+  const runup = (phase) => {
+    const cycle = phase - Math.floor(phase)
+    return smooth(0, WASH_PEAK, cycle) * (1 - smooth(WASH_PEAK, 1, cycle))
+  }
+  const peakPassed = Math.ceil(start - WASH_PEAK) <= Math.floor(end - WASH_PEAK)
+  const k = peakPassed ? 1 : Math.max(runup(start), runup(end))
+  return SEA_LEVEL + WASH_LOW + (crest - WASH_LOW) * k
+    + 0.015 * Math.sin(x * 0.82 + z * 0.53) + 0.006 * Math.sin(-x * 1.7 + z * 2.2)
+}
+
+export const BEACH_SWASH = /* glsl */ `
+  float beachSpan(float along) {
+    return ${SPANS.map(({ t0, t1 }) => `smoothstep(${t0}.0, ${t0 + 18}.0, along) * (1.0 - smoothstep(${t1 - 18}.0, ${t1}.0, along))`).join('\n         + ')};
+  }
+
+  // Successive breakers arrive at different times along the beach.
+  float swashPhase(float along, float time) {
+    return time / ${WASH_PERIOD} + 0.24 * sin(along * 0.037) + 0.11 * sin(along * 0.093);
+  }
+
+  // Use the same reflected sky and sand colour where the two surfaces meet.
+  vec3 wetBeachColor(float film, float viewY, float night, vec3 horizon, vec3 zenith) {
+    float up = clamp(viewY, 0.0, 1.0);
+    vec3 sky = mix(horizon, zenith, pow(up, 0.55));
+    vec3 sand = vec3(0.24, 0.168, 0.098) * mix(1.0, 0.05, night);
+    return mix(sand, sky, (0.07 + 0.20 * film) * (1.0 - up) * (1.0 - up));
+  }
+
+  // Returns the flowing film, the foam coverage, and the maximum recent reach.
+  vec3 beachWash(vec2 p, float elevation, float phase, float px, float py) {
+    float cycle = fract(phase);
+    float runup = smoothstep(0.0, ${WASH_PEAK}, cycle) * (1.0 - smoothstep(${WASH_PEAK}, 1.0, cycle));
+    float retreat = smoothstep(0.34, 0.9, cycle);
+    float reach = 0.13 + 0.026 * sin(p.x * 0.21);
+    float front = mix(${WASH_LOW}, reach, runup);
+    front += (0.015 * sin(dot(p, vec2(0.82, 0.53))) + 0.006 * sin(dot(p, vec2(-1.7, 2.2))))
+           * (1.0 - smoothstep(0.23, 0.85, px));
+
+    float edge = front - elevation;
+    float film = smoothstep(-0.008 - py, 0.018 + py, edge);
+    float sheen = 1.0 - smoothstep(reach - 0.025, reach + 0.07, elevation);
+    float gaps = 0.57 + 0.26 * sin(dot(p, vec2(1.4, 0.76))) * sin(p.x * 0.51 + 1.4);
+    float aa = max(0.004, py * 0.65);
+    float lace = (1.0 - smoothstep(aa, 0.015 + aa, abs(edge - 0.009))) * gaps;
+    float threads = (1.0 - smoothstep(aa, 0.012 + aa, abs(edge - 0.046 - 0.012 * sin(p.x * 1.3)))) * (1.0 - gaps);
+    float foam = (lace + threads * 0.44) * (1.0 - 0.56 * retreat) * (1.0 - smoothstep(0.02, 0.10, py));
+
+    // The smallest bubbles disappear as soon as a pixel spans their spacing.
+    float detail = 1.0 - smoothstep(0.025, 0.10, px);
+    if (detail > 0.0) {
+      vec2 cell = floor(p * 12.0);
+      vec3 seed = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+      seed += dot(seed, seed.yzx + 33.33);
+      vec2 jitter = fract((seed.xx + seed.yz) * seed.zy);
+      float bubble = abs(length(fract(p * 12.0) - 0.28 - jitter * 0.44) - 0.16);
+      foam += (1.0 - smoothstep(0.025, 0.115, bubble)) * step(0.44, jitter.x) * detail
+            * smoothstep(0.013, 0.035, edge) * (1.0 - smoothstep(0.069, 0.12, edge)) * 0.21;
+    }
+    return vec3(film, foam, sheen * (1.0 - 0.32 * retreat));
+  }
+`
+
 /** Where each band starts, in metres inland of the shoreline curve. */
 export const N = {
   sea: 8, // the beach surface starts under the water

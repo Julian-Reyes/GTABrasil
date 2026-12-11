@@ -6,9 +6,13 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { makeInstanced } from './instancing.js'
-import { SPANS, N, LEVEL, KERB, SEA_EDGE, GRASS, LANE, GUTTER, DECAL, KIOSK, KIOSK_NAMES, STAIRS, STAIRS_FOOT, treadHeight, coastPoint, coastAxes, roadLevel, deckHeight, beachHeight } from './coast.js'
+import { SPANS, N, LEVEL, KERB, SEA_EDGE, GRASS, LANE, GUTTER, DECAL, KIOSK, KIOSK_NAMES, STAIRS, STAIRS_FOOT, BEACH_SWASH, SEA_LEVEL, SWASH_TIME, treadHeight, coastPoint, coastAxes, toCoast, roadLevel, deckHeight, beachHeight } from './coast.js'
+import { HORIZON, ZENITH, NIGHT } from './env.js'
 import { part, box, cyl, WHITE, GLOW, tableGeo, chairGeo, propMaterial } from './propParts.js'
 import { patchGroundShader } from './ground/groundShader.js'
+import { SAND_DETAIL_GLSL } from './ground/sandShader.js'
+import { beachFootprints, BEACH_FOOTPRINTS_GLSL } from './ground/beachFootprints.js'
+import { BEACH_SHADOW_GLSL, BEACH_SHADOW_LAYER, beachShadowTexel } from './nearShadow.js'
 
 // surface kinds, read by the deck shader
 const S = { calcadao: 0, bike: 1, road: 2, plain: 3, walk: 4, grass: 5, sidewalk: 6, kerb: 7, face: 8 }
@@ -385,15 +389,78 @@ function deckMaterial() {
 
 // ---- the beach --------------------------------------------------------------------------
 
-const SAND_DRY = new THREE.Color('#ead39f'), SAND_PALE = new THREE.Color('#f1e0b4'), SAND_WET = new THREE.Color('#b59d70'), SAND_TROD = new THREE.Color('#d8c08c')
+const SAND_DRY = new THREE.Color('#ead7a9'), SAND_PALE = new THREE.Color('#f1e1b8'), SAND_WET = new THREE.Color('#af9470')
+
+const SAND_FRAG = /* glsl */ `
+  uniform float uSwashTime;
+  uniform float uSandNight;
+  uniform vec3 uSandHorizon;
+  uniform vec3 uSandZenith;
+  varying vec4 vSand;
+  varying vec2 vSandXZ;
+  ${BEACH_SWASH}
+
+  ${BEACH_FOOTPRINTS_GLSL}
+  ${SAND_DETAIL_GLSL}
+`
+
+function beachMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ name: 'Beach sand', vertexColors: true, roughness: 0.98, metalness: 0, side: THREE.DoubleSide })
+  mat.defines.BEACH_SHADOW_RECEIVER = 1
+  mat.onBeforeCompile = (shader, renderer) => {
+    Object.assign(shader.uniforms, beachFootprints.uniforms, {
+      uSwashTime: SWASH_TIME, uSandNight: NIGHT, uSandHorizon: { value: HORIZON }, uSandZenith: { value: ZENITH },
+      uBeachShadowTexel: beachShadowTexel,
+    })
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aSand;\nvarying vec4 vSand;\nvarying vec2 vSandXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = vec4(aSand, position.y);\nvSandXZ = position.xz;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + DECK_FRAG_FUNCS + SAND_FRAG)
+      .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + BEACH_SHADOW_GLSL)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        vec2 p = vSandXZ;
+        float pixel = groundFootprint;
+        float heightPixel = fwidth(vSand.w);
+        float macro = vn(p * 0.16);
+        float scuff = vSand.z * (0.36 + 0.64 * vn(p * 0.74));
+        float elevation = vSand.w - (${SEA_LEVEL});
+        float highTide = 0.41 + 0.075 * sin(vSand.x * 0.064) + 0.12 * (macro - 0.5);
+        float damp = 1.0 - smoothstep(highTide - 0.17, highTide + 0.17, elevation);
+        vec3 swash = vec3(0.0);
+        if (elevation < 0.24 && elevation > -0.16) {
+          swash = beachWash(p, elevation, swashPhase(p.x, uSwashTime), pixel, heightPixel) * beachSpan(vSand.x);
+        }
+        groundDetail = beachGrain(groundUV, pixel, macro, damp, scuff, vSand.x);
+        float printMask = beachPrint(p, pixel) * (1.0 - swash.x);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SAND_WET.r}, ${SAND_WET.g}, ${SAND_WET.b}), damp * 0.94);
+        float tone = 0.94 + 0.12 * macro - 0.085 * scuff - 0.09 * swash.z;
+        diffuseColor.rgb *= tone * groundDetail.x * (1.0 + printMask * mix(0.23, 0.30, damp));
+        groundDetail.w -= 0.43 * damp + 0.13 * swash.z;
+      `)
+      .replace('#include <opaque_fragment>', /* glsl */ `
+        if (swash.z > 0.0 || swash.y > 0.0) {
+          float viewY = (cameraPosition.y - vSand.w) / max(length(vViewPosition), 0.01);
+          float edgeBlend = 1.0 - smoothstep(0.035, 0.17, abs(elevation));
+          float gloss = max(edgeBlend, swash.x * swash.z * 0.72) * beachSpan(vSand.x);
+          vec3 wet = wetBeachColor(swash.x, viewY, uSandNight, uSandHorizon, uSandZenith);
+          outgoingLight = mix(outgoingLight, wet, gloss);
+          vec3 foam = vec3(1.0, 0.98, 0.94) * mix(1.0, 0.16, uSandNight);
+          outgoingLight = mix(outgoingLight, foam, swash.y * 0.83);
+        }
+        #include <opaque_fragment>`)
+    patchGroundShader(shader, renderer, ['sand'])
+  }
+  mat.customProgramCacheKey = () => 'coast-sand'
+  return mat
+}
 
 function buildBeach(plan) {
-  const pos = [], col = [], idx = []
+  const pos = [], col = [], sand = [], idx = []
   const c = new THREE.Color()
-  const hash = (a, b) => {
-    const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453
-    return s - Math.floor(s)
-  }
+  const ease = THREE.MathUtils.smoothstep
+  const gatheringSpots = [...plan.props.umbrellas, ...plan.props.tents, ...plan.props.nets]
+    .map(({ x, z }) => toCoast(x, z)).filter((q) => q.ok)
   SPANS.forEach((span, si) => {
     const ts = stations(span.t0, span.t1)
     const ns = []
@@ -401,18 +468,23 @@ function buildBeach(plan) {
     ns.push(N.calcadao - 0.5, N.calcadao)
     const base = pos.length / 3
     for (const t of ts) {
-      // where the waves last reached, wandering a little along the beach
-      const wet = 22 + 2.5 * Math.sin(t / 37) + 1.5 * Math.sin(t / 11.3)
+      const clusters = gatheringSpots.filter((q) => Math.abs(q.t - t) < 7)
+      const paths = plan.spans[si].ramps.filter((r) => Math.abs(r.t - t) < 16)
       for (const n of ns) {
         coastPoint(t, n, P)
         const y = beachHeight(si, t, n, P.x, P.z, plan)
         pos.push(P.x, y, P.z)
-        const k = 0.5 + 0.5 * Math.sin(t * 0.13 + n * 0.21) * Math.sin(t * 0.041 - n * 0.09)
+        const k = 0.5 + 0.5 * Math.sin(t * 0.098 + n * 0.14) * Math.sin(t * 0.041 - n * 0.09)
         c.copy(SAND_DRY).lerp(SAND_PALE, k * 0.7)
-        c.lerp(SAND_TROD, Math.max(0, Math.min(1, (n - 46) / 12)) * 0.6) // walked over near the calçadão
-        c.lerp(SAND_WET, Math.max(0, Math.min(1, (wet + 3 - n) / 6)))
-        c.multiplyScalar(0.95 + 0.1 * hash(t, n))
         col.push(c.r, c.g, c.b)
+        // Existing gathering spots, beach access ramps and the strand people walk along.
+        let worn = 0.40 * (1 - ease(Math.abs(n - 17 - 1.2 * Math.sin(t * 0.08)), 0.9, 4.0))
+        for (const q of clusters) worn = Math.max(worn, 0.87 * (1 - ease(Math.hypot(q.t - t, q.n - n), 1.1, 6.5)))
+        for (const r of paths) {
+          const path = r.t + (N.calcadao - n) * 0.21 * Math.sin(r.t * 0.37) + 1.1 * Math.sin((N.calcadao - n) * 0.13)
+          worn = Math.max(worn, 0.73 * (1 - ease(Math.abs(t - path), 0.65, 3.9)) * ease(n, 15, 23))
+        }
+        sand.push(t, n, worn)
       }
     }
     const W = ns.length
@@ -430,6 +502,7 @@ function buildBeach(plan) {
       for (let j = 0; j < W; j++) {
         pos.push(pos[(top + j) * 3], pos[(top + j) * 3 + 1] - 1.2, pos[(top + j) * 3 + 2])
         col.push(SAND_WET.r, SAND_WET.g, SAND_WET.b)
+        sand.push(ts[ti], ns[j], 0)
       }
       for (let j = 0; j < W - 1; j++) {
         if (side > 0) idx.push(top + j, b2 + j, top + j + 1, top + j + 1, b2 + j, b2 + j + 1)
@@ -440,29 +513,17 @@ function buildBeach(plan) {
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.setAttribute('aSand', new THREE.Float32BufferAttribute(sand, 3))
   g.setIndex(idx)
   g.computeVertexNormals()
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0, side: THREE.DoubleSide })
-  // fine wind ripples and grain up close, so the sand isn't flat colour
-  mat.onBeforeCompile = (shader, renderer) => {
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + DECK_FRAG_FUNCS)
-      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-        {
-          vec2 vSandXZ = vGroundXZ * vec2(1.0, -1.0);
-          float px = max(fwidth(vSandXZ.x), fwidth(vSandXZ.y));
-          float near = 1.0 - smoothstep(0.03, 0.2, px);
-          float ripple = sin(dot(vSandXZ, vec2(0.83, 0.56)) * 9.0 + vn(vSandXZ * 0.6) * 6.0);
-          diffuseColor.rgb *= 1.0 + 0.05 * ripple * near + 0.08 * (h12(floor(vSandXZ * 22.0)) - 0.5) * near;
-          diffuseColor.rgb *= 0.94 + 0.12 * vn(vSandXZ * 0.08);
-          groundDetail = ground_sand(groundUV, vn(vSandXZ * 0.28 + 1.5));
-          diffuseColor.rgb *= groundDetail.x;
-        }`)
-    patchGroundShader(shader, renderer, ['sand'])
-  }
-  mat.customProgramCacheKey = () => 'coast-sand'
-  const mesh = new THREE.Mesh(g, mat)
+  const mesh = new THREE.Mesh(g, beachMaterial())
   mesh.receiveShadow = true
+  mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    const at = camera.position
+    const back = camera.matrixWorld.elements
+    // A low camera sees more sand ahead of it than under its feet.
+    beachFootprints.update(at.x - back[8] * 10, at.z - back[10] * 10, SWASH_TIME.value)
+  }
   return mesh
 }
 
@@ -843,24 +904,65 @@ function kioskSignMaterial() {
   return mat
 }
 
+// Static depth geometry in small batches lets the shadow camera cull the rest
+// of the coastline while the colour meshes retain their existing streaming.
+function beachPropShadows(p, umbrellas, tents) {
+  const cells = new Map()
+  const transform = new THREE.Object3D(), corner = new THREE.Vector3()
+  for (const [geometry, items] of [
+    [umbrellas, p.umbrellas], [tents, p.tents], [beachChairGeo(), p.beachChairs],
+    [towelGeo(), p.towels], [coolerGeo(), p.coolers],
+  ]) {
+    const position = geometry.getAttribute('position'), index = geometry.index
+    const count = index ? index.count : position.count
+    for (const item of items) {
+      const key = `${Math.floor(item.x / 32)},${Math.floor(item.z / 32)}`
+      if (!cells.has(key)) cells.set(key, { positions: [], indices: [] })
+      const { positions, indices } = cells.get(key)
+      const offset = positions.length / 3
+      transform.position.set(item.x, item.y, item.z)
+      transform.rotation.set(item.rx || 0, item.ry || 0, item.rz || 0)
+      transform.scale.set(item.sx, item.sy, item.sz)
+      transform.updateMatrix()
+      for (let i = 0; i < position.count; i++) {
+        corner.fromBufferAttribute(position, i).applyMatrix4(transform.matrix)
+        positions.push(corner.x, corner.y, corner.z)
+      }
+      for (let i = 0; i < count; i++) indices.push(offset + (index ? index.getX(i) : i))
+    }
+  }
+  const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide })
+  return Array.from(cells.values(), ({ positions, indices }) => {
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setIndex(indices)
+    const mesh = new THREE.Mesh(geometry, mat)
+    mesh.name = 'Beach prop shadows'
+    mesh.layers.set(BEACH_SHADOW_LAYER)
+    mesh.castShadow = true
+    return mesh
+  })
+}
+
 function buildProps(plan) {
   const p = plan.props
   const mat = propMaterial()
+  const umbrellas = umbrellaGeo(), tents = tentGeo()
   const meshes = [
     makeInstanced(kioskGeo(), mat, p.kiosks),
     makeInstanced(postoGeo(), mat, p.postos),
     makeInstanced(new THREE.PlaneGeometry(1, 1), postoSignMaterial(), p.signs, { cast: false, attributes: { aSlot: [1, (s) => s.slot] } }),
     makeInstanced(new THREE.PlaneGeometry(1, 1), kioskSignMaterial(), p.kioskSigns, { cast: false, attributes: { aSlot: [1, (s) => s.slot] } }),
-    makeInstanced(umbrellaGeo(), mat, p.umbrellas),
+    makeInstanced(umbrellas, mat, p.umbrellas, { cast: false }),
     makeInstanced(squareParasolGeo(), mat, p.parasols),
-    makeInstanced(tentGeo(), mat, p.tents),
+    makeInstanced(tents, mat, p.tents, { cast: false }),
     makeInstanced(netGeo(), mat, p.nets),
     makeInstanced(mastGeo(), mat, p.masts),
     makeInstanced(lampGeo(), mat, p.lamps),
     makeInstanced(orlaLampGeo(true), mat, p.seaLamps || []),
     makeInstanced(orlaLampGeo(false), mat, p.cityLamps || []),
   ]
-  return meshes.filter((m) => m.count > 0)
+  return [...meshes.filter((m) => m.count > 0), ...beachPropShadows(p, umbrellas, tents)]
 }
 
 /** Every static mesh of the seafront. */

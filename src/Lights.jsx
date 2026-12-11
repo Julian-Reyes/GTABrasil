@@ -4,7 +4,8 @@ import * as THREE from 'three'
 import { SUN_DIR, SUN_COLOR, FOG_COLOR, FOG, onTimeChange } from './world/env.js'
 import { game } from './game.js'
 import { skyEnvironment } from './world/skyEnvironment.js'
-import { NEAR_LAYER } from './world/nearShadow.js'
+import { BEACH_SHADOW_LAYER, NEAR_LAYER, NEAR_SHADOW_DEPTH, beachShadowTexel } from './world/nearShadow.js'
+import { coastKindAt } from './world/coast.js'
 
 // The sun never moves and every shadow caster is static, so the shadow map is
 // only re-rendered when the area it covers has to shift: once on the title
@@ -27,6 +28,7 @@ const nearCenter = new THREE.Vector3()
 const farView = new THREE.Camera()
 const nearView = new THREE.Camera()
 nearView.layers.set(NEAR_LAYER)
+nearView.layers.enable(BEACH_SHADOW_LAYER)
 
 // Shadow camera axes (same basis lookAt() builds), used to snap the map centre
 // to whole texels so shadow edges don't crawl each time it is re-centred.
@@ -139,11 +141,26 @@ export default function Lights({ shadowMapSize = 2048 }) {
   useFrame(() => {
     const n = near.current
     if (!n.castShadow) return
-    const focus = game.phase === 'title' ? TITLE_FOCUS : game.pos
-    const texel = (2 * NEAR_SIZE) / n.shadow.mapSize.x
+    const viewOnSand = camera.position.y < 7 && coastKindAt(camera.position.x, camera.position.z) === 'sand'
+    const focus = game.phase === 'title' ? TITLE_FOCUS
+      : viewOnSand && camera.position.distanceToSquared(game.pos) > 24 ** 2 ? camera.position : game.pos
+    const onSand = viewOnSand || coastKindAt(focus.x, focus.z) === 'sand'
+    // At low sun the beach projects to a shallow strip in light space. Spend
+    // more of the existing map on it, while keeping the city's taller frustum.
+    const width = onSand ? 30 : NEAR_SIZE
+    const height = onSand ? 8 + 26 * SUN_DIR.y : NEAR_SIZE
+    const cam = n.shadow.camera
+    if (cam.right !== width || cam.top !== height) {
+      cam.left = -width
+      cam.right = width
+      cam.top = height
+      cam.bottom = -height
+      cam.updateProjectionMatrix()
+    }
+    const texel = beachShadowTexel.value.set(2 * width / n.shadow.mapSize.x, 2 * height / n.shadow.mapSize.y)
     nearCenter.copy(focus)
-      .addScaledVector(lightRight, snapOffset(focus.dot(lightRight), texel))
-      .addScaledVector(lightUp, snapOffset(focus.dot(lightUp), texel))
+      .addScaledVector(lightRight, snapOffset(focus.dot(lightRight), texel.x))
+      .addScaledVector(lightUp, snapOffset(focus.dot(lightUp), texel.y))
     n.target.position.copy(nearCenter)
     n.position.copy(nearCenter).addScaledVector(SUN_DIR, NEAR_DISTANCE)
     n.shadow.needsUpdate = true
@@ -169,7 +186,7 @@ export default function Lights({ shadowMapSize = 2048 }) {
         intensity={0}
         castShadow
         shadow-camera-near={1}
-        shadow-camera-far={NEAR_DISTANCE + 200}
+        shadow-camera-far={1 + NEAR_SHADOW_DEPTH}
         shadow-bias={-0.0004}
         shadow-normalBias={0.04}
         shadow-radius={2}

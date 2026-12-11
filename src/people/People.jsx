@@ -13,6 +13,8 @@ import { addTargets, rayCylinder } from '../combat/ballistics.js'
 import { fx } from '../combat/fx.js'
 import { makeGun } from '../combat/gunModels.js'
 import { setCrowd } from './crowdWorld.js'
+import { SWASH_TIME } from '../world/coast.js'
+import { beachFootprints } from '../world/ground/beachFootprints.js'
 
 // Draws the people: the ones who stay put (planStaticPeople: at the tables,
 // on the benches, the towels, in the beach chairs, at the nets), streamed
@@ -183,6 +185,7 @@ export default function People({ statics, tableware = [], world }) {
   }, [built])
 
   useEffect(() => () => {
+    beachFootprints.reset()
     for (const o of [built.people, built.dogs, built.blobs, built.leads, built.ware.bottle, built.ware.glass]) { o.geometry.dispose(); o.material.dispose() }
   }, [built])
 
@@ -284,6 +287,7 @@ export default function People({ statics, tableware = [], world }) {
     const lead = leads.geometry.attributes.position.array
     for (const w of crowd.walkers) {
       if (n >= MAX_PEOPLE) break
+      beachFootprints.record(w, SWASH_TIME.value)
       let kind = w.aiming ? POSE.aim : w.moving ? w.kind : POSE.stand, tip = 0, pace = w.moving ? 0 : 0.8
       if (w.dead != null) {
         // shot: toppling over, then lying where they fell
