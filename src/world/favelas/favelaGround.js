@@ -12,6 +12,7 @@
 import { HALF } from '../terrain.js'
 import { TERRAIN_SEG, TERRAIN_CELL, terrainAt } from '../terrainGrid.js'
 import { naturalGround } from './favelaPlan.js'
+import { stairSurfaces } from './favelaStairs.js'
 
 /** Patch vertices per terrain cell, each way. */
 export const SUB = 6
@@ -202,6 +203,13 @@ export function buildFavelaGround(plan, blocked) {
     return NaN
   }
 
+  let stairs = null
+  let walking = () => false
+  function setStairs(flights, onFoot = () => false) {
+    stairs = stairSurfaces(flights)
+    walking = onFoot
+  }
+
   /** What the rider stands on at (x, z): a favela road, else the patch; NaN outside them. */
   function groundAt(x, z, out) {
     if (x < box.x0 - 20 || x > box.x1 + 20 || z < box.z0 - 20 || z > box.z1 + 20) return NaN
@@ -216,10 +224,11 @@ export function buildFavelaGround(plan, blocked) {
       return hit.y
     }
     if (out) out.road = null
-    return patchAt(x, z, out)
+    const y = patchAt(x, z, out)
+    return stairs && Number.isFinite(y) ? stairs(x, z, y, walking, out) : y
   }
 
-  return { patches, cut, groundAt, patchAt, roadAt, clearance, hit, box }
+  return { patches, cut, groundAt, patchAt, roadAt, clearance, hit, box, setStairs }
 }
 
 /** Carve every road's bed and every pad into a patch. */

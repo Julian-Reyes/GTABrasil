@@ -55,6 +55,8 @@ export const REVAMP_VIEWS = {
   },
   shops: { label: 'Copacabana shopfronts at street level', spot: { x: 388, z: -350, heading: 0 }, eye: [386, 4.5, -344], look: [401, 4.9, -362], fov: 58 },
   'night-shops': { label: 'Copacabana shopfronts at night', spot: { x: 388, z: -350, heading: 0 }, eye: [386, 4.5, -344], look: [401, 4.9, -362], fov: 58, time: 'night' },
+  cantagalo: { label: 'Cantagalo, up a main street', spot: { x: -309.1, z: -318.3, heading: -2.67 }, eye: [-307.6, 41.4, -315.2], look: [-316, 42.2, -333], fov: 62 },
+  vidigal: { label: 'Vidigal, up a main street', spot: { x: -1722.8, z: 76.4, heading: 2.21 }, eye: [-1725.6, 52.6, 78.6], look: [-1711, 53.4, 68], fov: 62 },
   cinelandia: {
     label: 'Cinelândia and the Theatro Municipal', spot: { x: 2700, z: -1866, heading: 3.4 },
     eye: [2688, 6, -1858], look: [2722, 12, -1905], fov: 58,

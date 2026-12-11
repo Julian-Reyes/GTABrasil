@@ -7,6 +7,9 @@ import { terrainAt, TERRAIN_CELL } from '../terrainGrid.js'
 import { buildFavelaWorld } from './favelaWorld.js'
 import { KINDS } from './favelaPlan.js'
 import { SUB } from './favelaGround.js'
+import { FAVELA_DETAIL_MARGIN, favelaFootprintSamples, favelaOffset } from './favelaDetail.js'
+import { slideRider } from '../collide.js'
+import { Walker } from '../../foot/walker.js'
 import { routeDistance } from '../../delivery/route.js'
 
 const city = planCity()
@@ -15,8 +18,9 @@ for (const { i, top } of city.blocks) built[i] = top
 const cells = new Uint8Array(cityCols * cityRows)
 for (const i of city.plazas) cells[i] = CELL.square
 for (const i of city.forecourts) cells[i] = CELL.forecourt
-const world = buildFavelaWorld(built, planStreets(built, cells))
-const { plan, ground, houses, spots } = world
+let walking = false
+const world = buildFavelaWorld(built, planStreets(built, cells), null, () => walking)
+const { plan, ground, houses, spots, detail } = world
 
 test('Vidigal and Cantagalo get a network of every kind of street, and Vidigal Avenida Niemeyer', () => {
   for (const area of ['Vidigal', 'Cantagalo']) {
@@ -124,4 +128,72 @@ test('poles, cables and parked bikes line the favela streets, off the road itsel
   // bikes at the edge of the road, on it
   for (const m of life.motos) assert.ok(ground.clearance(m.x, m.z) < 0 && ground.clearance(m.x, m.z) > -0.8)
   for (let i = 0; i < life.wires.length; i++) assert.ok(Number.isFinite(life.wires[i]))
+})
+
+const inside = (rect, x, z) => {
+  const c = Math.cos(rect.ry), s = Math.sin(rect.ry)
+  return Math.abs((x - rect.x) * c - (z - rect.z) * s) < rect.sx / 2 &&
+    Math.abs((x - rect.x) * s + (z - rect.z) * c) < rect.sz / 2
+}
+
+test('the escadarias climb from street shoulders through gaps, clear of roads and houses', () => {
+  for (const area of ['Vidigal', 'Cantagalo']) {
+    const stairs = detail.stairs.filter((s) => plan.roads[s.road].area === area)
+    assert.ok(stairs.length >= 10, `${area} has ${stairs.length} escadarias`)
+    assert.ok(new Set(stairs.map((s) => s.road)).size >= 4, 'spread across several streets')
+    for (const stair of stairs) {
+      assert.ok(stair.sz > 1 && stair.sz < 1.4)
+      assert.ok(stair.top > stair.y + 0.4)
+      assert.ok((stair.top - stair.y) / stair.steps <= 0.21, 'walkable risers')
+      const toe = favelaOffset(stair, -stair.run / 2 - 0.4, 0)
+      assert.ok(ground.clearance(toe.x, toe.z) < 1.5, 'its lower landing reaches the shoulder')
+      const neighbours = houses.solids.filter((s) => Math.hypot(s.x - stair.x, s.z - stair.z) <
+        (Math.hypot(s.sx, s.sz) + Math.hypot(stair.sx, stair.sz)) / 2)
+      for (const { x, z } of favelaFootprintSamples(stair, 0.25)) {
+        assert.ok(ground.clearance(x, z) >= FAVELA_DETAIL_MARGIN - 0.025, 'clear of all roads and pads')
+        assert.ok(!neighbours.some((box) => inside(box, x, z)), 'fits between the houses')
+      }
+    }
+  }
+})
+
+test('the courier can climb an escadaria while the bike stops at the bottom', () => {
+  for (const area of ['Vidigal', 'Cantagalo']) {
+    const stair = detail.stairs.find((s) => plan.roads[s.road].area === area)
+    const from = favelaOffset(stair, -stair.run / 2 - 0.46, 0)
+    const landing = favelaOffset(stair, stair.run / 2 + 0.12, 0)
+    const dir = { x: Math.cos(stair.ry), z: -Math.sin(stair.ry) }
+    const moved = {}
+    assert.ok(slideRider(from.x, ground.groundAt(from.x, from.z), from.z, 0.18 * dir.x, 0.18 * dir.z, moved))
+    assert.ok(Math.hypot(moved.x, moved.z) < 0.06, 'rejected at the foot of the flight')
+    walking = true
+    try {
+      const walker = new Walker()
+      walker.place(from.x, from.z, Math.atan2(dir.x, dir.z))
+      for (let i = 0; i < 420; i++) {
+        walker.step(1 / 60, { forward: 1, turn: 0, run: false })
+        if ((walker.x - landing.x) * dir.x + (walker.z - landing.z) * dir.z >= 0) break
+      }
+      assert.ok(Math.hypot(walker.x - landing.x, walker.z - landing.z) < 0.06, 'reached the upper landing')
+      assert.ok(walker.y >= stair.top - 0.04, 'standing on the upper landing')
+    } finally {
+      walking = false
+    }
+  }
+})
+
+test('retaining walls follow exposed banks without closing streets or flights', () => {
+  for (const area of ['Vidigal', 'Cantagalo']) {
+    const walls = detail.walls.filter((w) => plan.roads[w.road].area === area)
+    assert.ok(walls.length >= 50, `${area} has ${walls.length} retaining sections`)
+    assert.ok(walls.some((w) => w.brick) && walls.some((w) => !w.brick))
+    for (const wall of walls) {
+      assert.ok(wall.relief > 0.88 && wall.top > ground.patchAt(wall.x, wall.z))
+      assert.ok(wall.bottom < ground.patchAt(wall.x, wall.z), 'its footing is sunk into the bank')
+      for (const { x, z } of favelaFootprintSamples(wall, 0.35)) {
+        assert.ok(ground.clearance(x, z) >= FAVELA_DETAIL_MARGIN - 0.025)
+        assert.ok(!detail.stairs.some((stair) => inside(stair, x, z)), 'leaves the stairs open')
+      }
+    }
+  }
 })

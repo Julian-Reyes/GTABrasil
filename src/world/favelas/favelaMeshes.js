@@ -12,10 +12,11 @@ import * as THREE from 'three'
 import { terrainColor } from '../terrainColor.js'
 import { SUB } from './favelaGround.js'
 import { KINDS } from './favelaPlan.js'
-import { TERRAIN_CELL, terrainAt } from '../terrainGrid.js'
+import { TERRAIN_CELL } from '../terrainGrid.js'
 import { patchGroundShader } from '../ground/groundShader.js'
 import { patchHillShader } from '../hills/hillShader.js'
 import { matchTerrainEdge } from '../hills/terrainAppearance.js'
+import { wearTexture } from '../weathering.js'
 
 const FINE = TERRAIN_CELL / SUB
 const APRON = new THREE.Color('#8f8a80')
@@ -166,11 +167,12 @@ function roadGeometry(roads, pads, ground) {
 }
 
 /** One patch of the finer ground, vertex-coloured, only its own cells. */
-function patchGeometry(p, ground) {
+function patchGeometry(p, ground, dressBanks) {
   const { fw, fh, x0, z0, heights } = p
   const pos = new Float32Array(fw * fh * 3)
   const col = new Float32Array(fw * fh * 3)
   const hills = new Float32Array(fw * fh * 3)
+  const banks = dressBanks ? new Float32Array(fw * fh) : null
   const c = new THREE.Color()
   const surface = {}
   for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++) {
@@ -184,8 +186,10 @@ function patchGeometry(p, ground) {
     const slope = Math.hypot((hr === hr ? hr : h) - (hl === hl ? hl : h), (hd === hd ? hd : h) - (hu === hu ? hu : h)) / (2 * FINE)
     terrainColor(x, z, h, slope, c, surface)
     // a concrete apron along the streets, out to the house fronts
-    const apron = 1 - THREE.MathUtils.clamp(ground.clearance(x, z) / 2, 0, 1)
+    const clear = ground.clearance(x, z)
+    const apron = 1 - THREE.MathUtils.clamp(clear / 2, 0, 1)
     c.lerp(APRON, 0.85 * apron)
+    if (banks) banks[at] = 1 - THREE.MathUtils.smoothstep(clear, 4.5, 15)
     c.toArray(col, at * 3)
     hills[at * 3] = surface.hill * (1 - apron)
     hills[at * 3 + 1] = surface.canopy * (1 - apron)
@@ -205,6 +209,7 @@ function patchGeometry(p, ground) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   g.setAttribute('color', new THREE.BufferAttribute(col, 3))
   g.setAttribute('aHill', new THREE.BufferAttribute(hills, 3))
+  if (banks) g.setAttribute('aFavelaBank', new THREE.BufferAttribute(banks, 1))
   g.setIndex(idx)
   g.computeVertexNormals()
   const normals = g.attributes.normal.array
@@ -215,42 +220,49 @@ function patchGeometry(p, ground) {
   return g
 }
 
-/**
- * Guard walls along Niemeyer where the ground drops away from it: boxes for
- * the mesh and solids for the rider, one every few metres.
- */
-export function planGuardWalls(roads, ground) {
-  const walls = []
-  for (const r of roads) {
-    if (r.kind !== 'avenue' && r.kind !== 'edge') continue
-    for (let k = 2; k < r.pts.length - 2; k += 2) {
-      const a = r.pts[k - 1], b = r.pts[k + 1], p = r.pts[k]
-      const tx = b.x - a.x, tz = b.z - a.z, tl = Math.hypot(tx, tz)
-      const nx = -tz / tl, nz = tx / tl
-      for (const side of [-1, 1]) {
-        const off = r.half + 0.25
-        const gx = p.x + nx * (r.half + 4) * side, gz = p.z + nz * (r.half + 4) * side
-        const fine = ground.patchAt(gx, gz)
-        const g = fine === fine ? fine : terrainAt(gx, gz)
-        if (!(g < p.y - 1.5)) continue
-        walls.push({ x: p.x + nx * off * side, y: p.y - 0.3, z: p.z + nz * off * side, ry: Math.atan2(tx, tz), sx: 0.3, sy: 1.2, sz: tl + 0.1, c: '#b8b2a6' })
-      }
-    }
+function patchBankShader(shader) {
+  shader.uniforms.uFavelaBankTex = { value: wearTexture() }
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float aFavelaBank;\nvarying float vFavelaBank;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFavelaBank = aFavelaBank;')
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform sampler2D uFavelaBankTex;\nvarying float vFavelaBank;')
+    .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+      vec2 bankP = vGroundXZ;
+      vec2 bankDx = dFdx(bankP), bankDy = dFdy(bankP);
+      float bankPx = max(length(bankDx), length(bankDy));
+      float bankBlend = vFavelaBank * (1.0 - smoothstep(0.18, 0.60, bankPx));
+      if (bankBlend > 0.01) {
+        vec2 grit = textureGrad(uFavelaBankTex, bankP * 1.63, bankDx * 1.63, bankDy * 1.63).rg;
+        float broad = textureGrad(uFavelaBankTex, bankP * 0.18, bankDx * 0.18, bankDy * 0.18).r;
+        vec3 fill = diffuseColor.rgb * (0.62 + 0.87 * broad + 0.46 * (grit.r - 0.5));
+        float planted = smoothstep(0.49, 0.72, broad + grit.r * 0.18);
+        fill = mix(fill, vec3(0.17, 0.18, 0.085) * (0.76 + 0.44 * grit.r), planted * 0.65);
+        // Scattered pale concrete repairs bordered by crumbly aggregate.
+        float repair = smoothstep(0.53, 0.61, broad + (grit.g - 0.5) * 0.12);
+        fill = mix(fill, vec3(0.28, 0.24, 0.19) * (0.76 + 0.50 * grit.r), repair * 0.62);
+        diffuseColor.rgb = mix(diffuseColor.rgb, fill, bankBlend);
+      }`)
+}
+
+function patchMaterial(dressBanks) {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 })
+  material.onBeforeCompile = (shader, renderer) => {
+    patchGroundShader(shader, renderer, ['granite'])
+    if (dressBanks) patchBankShader(shader)
+    patchHillShader(shader)
   }
-  return walls
+  material.customProgramCacheKey = () => dressBanks ? 'favela-ground-banks' : 'favela-ground'
+  return material
 }
 
 export function favelaMeshes(world) {
   const { plan, ground } = world
   const out = []
-  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 })
-  groundMat.onBeforeCompile = (shader, renderer) => {
-    patchGroundShader(shader, renderer, ['granite'])
-    patchHillShader(shader)
-  }
-  groundMat.customProgramCacheKey = () => 'favela-ground'
+  const groundMat = patchMaterial(false), banksMat = patchMaterial(true)
   for (const p of ground.patches) {
-    const m = new THREE.Mesh(patchGeometry(p, ground), groundMat)
+    const dressBanks = p.name === 'Vidigal' || p.name === 'Cantagalo'
+    const m = new THREE.Mesh(patchGeometry(p, ground, dressBanks), dressBanks ? banksMat : groundMat)
     m.receiveShadow = true
     m.renderOrder = 1 // like the terrain: after the houses, so hidden ground is skipped
     out.push(m)

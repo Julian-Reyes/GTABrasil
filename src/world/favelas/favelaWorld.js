@@ -7,6 +7,7 @@ import { buildFavelaGround } from './favelaGround.js'
 import { planFavelaHouses } from './favelaHouses.js'
 import { planFavelaSpots } from './favelaSpots.js'
 import { planFavelaLife } from './favelaLife.js'
+import { planFavelaDetail, planGuardWalls } from './favelaDetail.js'
 import { planEdgeRoads, EDGE_AREA } from './edgeRoads.js'
 import { planSantaTeresaRoads, planSantaTeresa, setSantaTeresa, stArea, ST_AREA, GUIMARAES } from '../landmarks/santaTeresa.js'
 
@@ -17,7 +18,7 @@ export const favelaWorld = () => world
  * Plan the favelas' streets and ground (`built`: one entry per city block, `streets`: planStreets()), and the
  * roads round the city's edge (edgeRoads.js: `edge` = { why, buildings }), which share their ground and drawing.
  */
-export function buildFavelaWorld(built, streets, edge = null) {
+export function buildFavelaWorld(built, streets, edge = null, onFoot) {
   const favelas = planFavelas(built, streets)
   const city = cityMask(built, streets)
   const plan = { ...favelas, roads: [...favelas.roads], pads: [...favelas.pads], areas: [...favelas.areas] }
@@ -45,6 +46,11 @@ export function buildFavelaWorld(built, streets, edge = null) {
   const houses = planFavelaHouses(favelas, ground)
   // Santa Teresa's houses, walls, trees and lamps along its streets, now the ground is there to stand them on
   if (st) setSantaTeresa({ roads: st.roads, pads: st.pads, ...planSantaTeresa(st.roads, st.pads, ground, city) })
-  world = { plan, edgeArms, edgeRoads: plan.roads.slice(favelas.roads.length + (st ? st.roads.length : 0)), ground, houses, spots: planFavelaSpots(favelas, houses.doors), life: planFavelaLife(favelas, houses, ground) }
+  const spots = planFavelaSpots(favelas, houses.doors)
+  const life = planFavelaLife(favelas, houses, ground)
+  const guardWalls = planGuardWalls(plan.roads, ground)
+  const detail = planFavelaDetail(favelas, ground, houses, life, guardWalls)
+  ground.setStairs([...detail.stairs, ...detail.homes.flatMap(({ stair }) => stair ? [stair] : [])], onFoot)
+  world = { plan, edgeArms, edgeRoads: plan.roads.slice(favelas.roads.length + (st ? st.roads.length : 0)), ground, houses, spots, life, guardWalls, detail }
   return world
 }

@@ -3,6 +3,7 @@ import { propMaterial } from './propParts.js'
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { game } from '../game.js'
 import { SUN_DIR, SUN_COLOR, NIGHT } from './env.js'
 import { addSolid, addHall, resetSolids, groundAt, solidTopAt } from './collide.js'
 import { makeInstanced } from './instancing.js'
@@ -38,7 +39,9 @@ import { flamengo } from './landmarks/flamengo.js'
 import { santaTeresa } from './landmarks/santaTeresa.js'
 import { airport } from './landmarks/airport.js'
 import Landmarks from './landmarks/Landmarks.jsx'
-import { favelaMeshes, planGuardWalls } from './favelas/favelaMeshes.js'
+import { favelaMeshes } from './favelas/favelaMeshes.js'
+import { favelaBaySeed } from './favelas/favelaDetail.js'
+import { favelaCloseMeshes } from './favelas/favelaDetailMeshes.js'
 import { favelaLifeMeshes, favelaStreamed } from './favelas/favelaLifeMeshes.js'
 import { coastMeshes, coastStreamed } from './coastMeshes.js'
 import { planParks } from './parks.js'
@@ -79,6 +82,13 @@ const FAVELA_MAX_SLOPE = 1.05
 // foot. The front (local +z: the street, or downhill) has the door at street
 // level, or a roller shutter (a shop, vHouse.x 1) or an open bar with its
 // counter and shelves (2). Roofs are bare slabs or corrugated sheet (vHouse.y).
+// aHouse.z is the integer bay seed for the houses with close-up geometry.
+const FAVELA_BAY_GLSL = /* glsl */ `
+  float favelaBayRoll(float seed, float bay, float storeyId, float axis) {
+    float key = seed + bay * 17.0 + storeyId * 53.0 + axis * 31.0;
+    return mod(key * (key + 61.0), 253.0) / 253.0;
+  }
+`
 const FAVELA_FACADE = /* glsl */ `
         float winMask = 0.0;
         float winGlint = 0.0;
@@ -118,16 +128,19 @@ const FAVELA_FACADE = /* glsl */ `
           else if (s7 < 0.36) finish = 2.0; // rendered, never painted
           vec3 wall = diffuseColor.rgb;
           if (finish > 1.5) wall = vec3(0.60, 0.58, 0.54) * (0.92 + 0.12 * fr);
-          if (finish > 0.5 && finish < 1.5) {
-            // ceramic blocks in courses, the mortar oozing between
-            vec2 bp = vec2(along / 0.39, h / 0.2);
+          bool greyBlock = vHouse.z > 0.0 && finish > 1.5 && s31 < 0.52;
+          if ((finish > 0.5 && finish < 1.5) || greyBlock) {
+            // Ceramic or grey concrete blocks in staggered courses.
+            vec2 bp = vec2(along / (greyBlock ? 0.43 : 0.39), h / 0.2);
             bp.x += 0.5 * mod(floor(bp.y), 2.0);
             vec2 bf = fract(bp), bw = fwidth(bp);
             float bx = smoothstep(0.03, 0.03 + bw.x * 1.5, bf.x) * smoothstep(0.03, 0.03 + bw.x * 1.5, 1.0 - bf.x);
             float by = smoothstep(0.06, 0.06 + bw.y * 1.5, bf.y) * smoothstep(0.06, 0.06 + bw.y * 1.5, 1.0 - bf.y);
             float far = smoothstep(0.2, 0.6, max(bw.x, bw.y));
-            vec3 brick = vec3(0.66, 0.36, 0.22) * (0.82 + 0.3 * towerHash(floor(bp) + vSeed * 17.0));
-            wall = mix(mix(vec3(0.62, 0.57, 0.50), brick, bx * by), vec3(0.62, 0.38, 0.26), far);
+            vec3 block = greyBlock ? vec3(0.48, 0.47, 0.44) : vec3(0.66, 0.36, 0.22);
+            vec3 mortar = greyBlock ? vec3(0.37, 0.36, 0.34) : vec3(0.62, 0.57, 0.50);
+            vec3 brick = block * (0.82 + 0.3 * towerHash(floor(bp) + vSeed * 17.0));
+            wall = mix(mix(mortar, brick, bx * by), greyBlock ? mix(mortar, block, 0.82) : vec3(0.62, 0.38, 0.26), far);
             // the reinforced-concrete frame the bricks fill: corner columns, a beam under each slab
             float colW = 0.24;
             float col = step(wallW * 0.5 - colW, abs(along)) + (wallW > 6.0 ? step(abs(along), colW * 0.5) : 0.0);
@@ -189,8 +202,12 @@ const FAVELA_FACADE = /* glsl */ `
           float bayW = wallW / bays;
           // in metres within the bay
           float bx = (f.x - 0.5) * bayW, by = f.y * floorH;
-          float has = step(towerHash(id + vSeed * 71.0 + (xFace ? 3.0 : 0.0)), front ? 0.8 : 0.62) * step(0.0, h) * step(id.y, floors - 1.0);
-          float doorBay = floor(s13 * bays);
+          bool detailedFace = vHouse.z > 0.0;
+          float hasRoll = detailedFace ? favelaBayRoll(vHouse.z, id.x, id.y, xFace ? 1.0 : 0.0) :
+            towerHash(id + vSeed * 71.0 + (xFace ? 3.0 : 0.0));
+          float has = step(hasRoll, front ? 0.8 : 0.62) * step(0.0, h) * step(id.y, floors - 1.0);
+          float doorBay = detailedFace ? mod(vHouse.z, bays) : floor(s13 * bays);
+          float paintedDetail = detailedFace ? smoothstep(104.0, 116.0, length(cameraPosition.xz - vHouseCenter)) : 1.0;
           bool street = front && storey < 0.5 && h >= 0.0;
           vec3 metal = s31 < 0.3 ? vec3(0.12, 0.13, 0.13) : (s31 < 0.55 ? vec3(0.85, 0.85, 0.82) : (s31 < 0.78 ? vec3(0.12, 0.32, 0.2) : vec3(0.36, 0.22, 0.14)));
           vec3 color = wall;
@@ -232,7 +249,7 @@ const FAVELA_FACADE = /* glsl */ `
             color = mix(color, vec3(0.55, 0.53, 0.5), step(dx, 0.7) * step(by, 0.12));
           } else if (has > 0.5) {
             // a window: its frame, a sill, then grille, shutters, curtain or blue glass
-            float k = towerHash(id.yx + vSeed * 23.0);
+            float k = detailedFace ? favelaBayRoll(vHouse.z + 29.0, id.y, id.x, 2.0) : towerHash(id.yx + vSeed * 23.0);
             float ww = street ? 0.55 : 0.6, y0 = 1.05, y1 = 2.25;
             float inWin = step(abs(bx), ww) * step(y0, by) * step(by, y1);
             float frameW = 0.07;
@@ -245,7 +262,7 @@ const FAVELA_FACADE = /* glsl */ `
               // iron bars over the window
               float bar = step(0.78, fract(bx / 0.14 + 0.5)) + step(0.9, fract((by - y0) / 0.6));
               bars = clamp(bar, 0.0, 1.0) * (1.0 - distFade);
-              pane = mix(pane, metal, bars);
+              pane = mix(pane, metal, bars * paintedDetail);
             } else if (k < 0.55) {
               // shutters closed, their slats
               pane = (s7 < 0.5 ? vec3(0.78, 0.76, 0.7) : metal * 1.4) * (0.85 + 0.15 * step(0.5, fract(by / 0.08)));
@@ -297,9 +314,9 @@ function facadeMat(key, facade, house = false) {
         varying vec3 vBoxSize;
         varying vec3 vBoxNormal;
         varying float vSeed;
-        ${house ? 'attribute vec2 aHouse;\n        varying vec2 vHouse;' : ''}`)
+        ${house ? 'attribute vec3 aHouse;\n        varying vec3 vHouse;\n        varying vec2 vHouseCenter;' : ''}`)
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
-        ${house ? 'vHouse = aHouse;' : ''}
+        ${house ? 'vHouse = aHouse; vHouseCenter = instanceMatrix[3].xz;' : ''}
         vBoxSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
         vBoxPos = position * vBoxSize;
         vBoxNormal = normal;
@@ -313,7 +330,7 @@ function facadeMat(key, facade, house = false) {
         varying vec3 vBoxSize;
         varying vec3 vBoxNormal;
         varying float vSeed;
-        ${house ? 'varying vec2 vHouse;' : ''}
+        ${house ? 'varying vec3 vHouse;\n        varying vec2 vHouseCenter;\n' + FAVELA_BAY_GLSL : ''}
         float towerHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         ${WEAR_GLSL}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + facade)
@@ -356,7 +373,7 @@ function buildCity() {
   const coast = planCoast(streets)
   // the favelas with streets (Vidigal, with Avenida Niemeyer, and Cantagalo): their roads, ground and houses; and the
   // roads round the city's edge, which the street signs at the junctions they leave from need to know of
-  const favelas = buildFavelaWorld(cityTop, streets, { why: blockSites().why, buildings: plan.buildings })
+  const favelas = buildFavelaWorld(cityTop, streets, { why: blockSites().why, buildings: plan.buildings }, () => game.onFoot)
   if (import.meta.env.DEV) window.__favelas = favelas
   // Santa Teresa's houses, garden walls, lamps and trees (landmarks/santaTeresa.js, planned with the favelas' world)
   const st = santaTeresa()
@@ -503,20 +520,28 @@ function buildFavelas(favelas) {
   houses.push(...own.houses)
   tanks.push(...own.tanks)
   for (const s of own.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'house')
-  const walls = planGuardWalls(favelas.plan.roads, favelas.ground)
+  const walls = favelas.guardWalls
   for (const w of walls) addSolid(w.x, w.z, w.sx, w.sz, w.ry, w.y + w.sy, 'wall')
   // the street life: poles, parked bikes, bar tables, trees in the gaps (favelaLife.js)
   for (const s of favelas.life.solids) addSolid(s.x, s.z, s.sx, s.sz, s.ry, s.top, 'prop')
+  for (const w of favelas.detail.walls) addSolid(w.x, w.z, w.sx, w.sz, w.ry, w.top, 'wall', { bottom: w.bottom })
+  for (const { balconies } of favelas.detail.homes) for (const b of balconies) {
+    addSolid(b.x, b.z, b.sx, b.sz, b.ry, b.y + b.sy / 2, 'prop', { bottom: b.y - b.sy / 2 })
+  }
   const tankGeo = new THREE.CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0)
   // which front each house has (favelaLife.js marks the shops and bars) and whether its roof is corrugated sheet
   const sheetOf = (it) => (Math.sin(it.x * 12.9898 + it.z * 78.233) * 43758.5453 % 1 + 1) % 1 > 0.62 ? 1 : 0
-  const houseAttr = { aHouse: [2, (it) => [it.front || 0, it.sheet ?? sheetOf(it)]] }
-  return [
+  const detailed = new Set(own.homes.map((home) => home.box))
+  const houseAttr = { aHouse: [3, (it) => [it.front || 0, it.sheet ?? sheetOf(it), detailed.has(it) ? favelaBaySeed(it) : 0]] }
+  const close = favelaCloseMeshes(favelas.detail, own.tanks)
+  const meshes = [
     makeInstanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), facadeMat('favela-facade', FAVELA_FACADE, true), houses, { attributes: houseAttr }),
     ...favelaLifeMeshes(favelas.life),
+    close,
     makeInstanced(tankGeo, flatMat(), tanks, { cast: false }),
     makeInstanced(boxGeo, flatMat(), [...own.foundations, ...walls]),
   ]
+  return { meshes, close }
 }
 
 // The beach, its avenue and everything on them are planned in coast.js and drawn
@@ -562,8 +587,12 @@ function buildBoats() {
 const hash01 = (x, z) => { const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return h - Math.floor(h) }
 
 // the buildings' small parts only near the camera (buildingMeshes.js)
-function BuildingDetail() {
-  useFrame(({ camera }) => updateBuildingDetail(camera.position.x, camera.position.z))
+function BuildingDetail({ favelaDetail }) {
+  useFrame(({ camera }) => {
+    const { x, z } = camera.position
+    updateBuildingDetail(x, z)
+    favelaDetail.userData.update(x, z)
+  })
   return null
 }
 
@@ -636,11 +665,12 @@ function JockeyStands() {
 }
 
 export default function City() {
-  const { objects, props, beach, favelaProps, trees, bikes, statics, tableware, peopleWorld, interiors } = useMemo(() => {
+  const { objects, props, beach, favelaProps, favelaDetail, trees, bikes, statics, tableware, peopleWorld, interiors } = useMemo(() => {
     resetSolids() // the builders below register what the rider collides with
     addStandSolids()
     const city = buildCity()
-    const objects = [...city.meshes, ...buildFavelas(city.favelas), ...(burnLegacyBeachRand(), []), ...(burnLegacyCloudRand(), []), ...buildBoats()]
+    const favelas = buildFavelas(city.favelas)
+    const objects = [...city.meshes, ...favelas.meshes, ...(burnLegacyBeachRand(), []), ...(burnLegacyCloudRand(), []), ...buildBoats()]
     const greenery = buildTrees(city.coast, city.props)
     objects.push(...greenery.meshes)
     // night mode: the lamps' pools of light, on the ground the rider rides on
@@ -673,7 +703,7 @@ export default function City() {
     const t0 = performance.now()
     ambience.setMap(planSoundscape({ trees: [...greenery.trees, ...city.favelas.life.trees] }))
     if (import.meta.env.DEV) console.info(`Soundscape planned in ${(performance.now() - t0).toFixed(0)} ms`)
-    return { objects, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos], statics, tableware, peopleWorld, interiors: city.interiors }
+    return { objects, favelaDetail: favelas.close, props: city.props, beach: city.beach, favelaProps: favelaStreamed(city.favelas.life), trees: [...greenery.trees, ...city.favelas.life.trees], bikes: [...city.props.motos, ...city.favelas.life.motos], statics, tableware, peopleWorld, interiors: city.interiors }
   }, [])
   return (
     <group>
@@ -690,7 +720,7 @@ export default function City() {
       <Interiors rooms={interiors} />
       <Landmarks />
       <HangGliders />
-      <BuildingDetail />
+      <BuildingDetail favelaDetail={favelaDetail} />
       <JockeyStands />
     </group>
   )
