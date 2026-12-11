@@ -14,6 +14,8 @@ import { roadHalfNS, roadHalfEW, SIDEWALK } from '../streetGrid.js'
 import { makeInstanced } from '../instancing.js'
 import { propMaterial, part, box, cyl, WHITE } from '../propParts.js'
 import { benchGeo, parkLampGeo } from '../parkMeshes.js'
+import { TYRE_WEAR_GLSL } from '../ground/groundShader.js'
+import { patchWetGround } from '../ground/wetGround.js'
 import { builder, nightMaterial, figure, GLASS, WARM, IRON } from './build.js'
 import { PATHS, BRIDGES, BRIDGE, bridgeBand, CROSSINGS, CROSSING, PITCHES, PLAZAS, PROMENADE, MAM, PRACINHAS, MARINA, TOWER } from './flamengo.js'
 
@@ -91,6 +93,7 @@ const AREA_FRAG = /* glsl */ `
     float fine = 1.0 - smoothstep(4.0, 9.0, pxS);
     vec3 PAINT = vec3(0.74, 0.74, 0.70), YELLOW = vec3(0.78, 0.6, 0.12), STONE = vec3(0.64, 0.62, 0.57), BLACK = vec3(0.06, 0.06, 0.07);
     vec3 c;
+    float paving = 0.0, fromKerb = 10.0, dryTracks = 0.0;
     // the crossings: how far along from the nearest, and which side of it the traffic comes from
     float xc = 1e5;
     for (int i = 0; i < ${CROSSINGS.length}; i++) { float d = t - uCrossings[i]; if (abs(d) < abs(xc)) xc = d; }
@@ -101,10 +104,16 @@ const AREA_FRAG = /* glsl */ `
         c = mix(c, vec3(0.55, 0.54, 0.51), 1.0 - smoothstep(0.25, 0.3 + px, 2.0 - as));
       } else {
         c = asphalt(vXZ, px);
+        paving = 1.0;
+        fromKerb = hw - as;
         float m;
         if (hw > 9.0) {
           // a carriageway each way: solid lines at its edges, lanes dashed between
           float lv = as - 2.0, w = hw - 2.0, lane = (w - 0.8) / 3.0;
+          if (uWet > 0.0) {
+            if (lv > 0.0) fromKerb = min(fromKerb, lv);
+            dryTracks = tyreWear(lv - 0.4, lane, pxS) * step(0.4, lv) * step(lv, w - 0.4);
+          }
           m = max(line(lv, 0.35, 0.14, pxS), line(lv, w - 0.35, 0.14, pxS));
           m = max(m, max(line(lv, 0.4 + lane, 0.12, pxS), line(lv, 0.4 + lane * 2.0, 0.12, pxS)) * dashes(t, 8.0, 0.38, pxT));
           // at a crossing: no lane lines over it, the zebra across the whole road, the stop line before it
@@ -115,12 +124,15 @@ const AREA_FRAG = /* glsl */ `
           m = max(m, max(zebra, stopL));
           c = mix(c, PAINT, m * fine);
         } else {
+          if (uWet > 0.0) dryTracks = tyreWear(as, hw, pxS);
           // narrowing to a street at its ends: a lane each way, a double yellow line between
           m = max(line(as, 0.18, 0.1, pxS), line(as, hw - 0.35, 0.12, pxS) * 0.9);
           c = mix(c, as < 0.4 ? YELLOW : PAINT, m * fine);
         }
+        paving *= 1.0 - 0.65 * m * fine;
       }
     } else if (as < hw + 0.4) {
+      paving = 0.75;
       c = vec3(0.55, 0.54, 0.51) * (0.92 + 0.12 * h12(floor(vec2(t / 0.9, s))));
     } else {
       if (as > park + 6.0 || gap < 0.0 || (vC.y < 150.0 && s > 0.0)) discard;
@@ -129,11 +141,13 @@ const AREA_FRAG = /* glsl */ `
       float b1 = vC.x > 0.5 ? ${f(PROMENADE.quay.b1)} : ${f(PROMENADE.beach.b1)};
       if (n < c0) discard;
       if (n < c1) {
+        paving = 0.95;
         // the calçadão: white stone, a black band of Burle Marx's curves along it
         float w = n - c0 - (c1 - c0) * 0.5 + 1.2 * sin(t * 0.55);
         float ink = 1.0 - smoothstep(0.5, 0.5 + px * 2.0, abs(w));
         c = mix(STONE, BLACK, ink * (1.0 - smoothstep(0.2, 0.8, px))) * stones(ts, px);
       } else if (n < b1) {
+        paving = 0.8;
         c = vec3(0.40, 0.11, 0.08) * (0.9 + 0.2 * vn(vXZ * 0.3));
         c = mix(c, PAINT, line(n, (c1 + b1) * 0.5, 0.1, pxS) * dashes(t, 2.0, 0.5, pxT) * fine);
       } else {
@@ -148,7 +162,9 @@ const AREA_FRAG = /* glsl */ `
               // the MAM's garden: Burle Marx's waves of lawn and stone
               float wv = sin(t * 0.32 + 1.6 * sin(s * 0.18));
               c = wv > 0.15 ? STONE * stones(ts, px) : wv > -0.25 ? vec3(0.12, 0.12, 0.13) * stones(ts, px) : c;
+              paving = 0.8 * step(-0.25, wv);
             } else {
+              paving = 0.8;
               vec2 g = fract(ts / 1.5);
               c = vec3(0.6, 0.58, 0.54) * (0.9 + 0.1 * h12(floor(ts / 1.5))) * (1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.05, min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y)))) * (1.0 - smoothstep(0.03, 0.1, px)));
             }
@@ -183,11 +199,18 @@ const AREA_FRAG = /* glsl */ `
           if (path > 0.0) {
             vec3 pv = STONE * stones(vXZ, px);
             c = mix(c, pv, path);
+            paving = 0.8 * path;
           }
         }
       }
     }
     diffuseColor.rgb = c;
+    if (uWet > 0.0 && paving > 0.0) {
+      float dampPatch = wetPatch(vXZ, px);
+      vec2 gutter = wetGutter(t + step(0.0, s) * 23.0, fromKerb, px, dampPatch);
+      groundWetness = paving * min(1.0, dampPatch * (1.0 - 0.65 * dryTracks) + gutter.x);
+      groundPuddle = paving * gutter.y;
+    }
   }
 `
 
@@ -199,14 +222,15 @@ function areaMaterial() {
     uBridges: { value: BRIDGES.slice() },
     uCrossings: { value: CROSSINGS.slice() },
   }
-  mat.onBeforeCompile = (shader) => {
+  mat.onBeforeCompile = (shader, renderer) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + AREA_VERT)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvA = aA; vB = aB; vC = aC; vXZ = position.xz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + AREA_FUNCS)
+      .replace('#include <common>', '#include <common>\n' + AREA_FUNCS + TYRE_WEAR_GLSL)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + AREA_FRAG)
+    patchWetGround(shader, renderer)
   }
   mat.customProgramCacheKey = () => 'aterro-ground'
   return mat

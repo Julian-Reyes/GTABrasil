@@ -9,6 +9,7 @@ import { makeInstanced } from './instancing.js'
 import { SPANS, N, LEVEL, KERB, SEA_EDGE, GRASS, LANE, GUTTER, DECAL, KIOSK, KIOSK_NAMES, STAIRS, STAIRS_FOOT, treadHeight, coastPoint, coastAxes, roadLevel, deckHeight, beachHeight } from './coast.js'
 import { part, box, cyl, WHITE, GLOW, tableGeo, chairGeo, propMaterial } from './propParts.js'
 import { patchGroundShader } from './ground/groundShader.js'
+import { patchWetGround } from './ground/wetGround.js'
 
 // surface kinds, read by the deck shader
 const S = { calcadao: 0, bike: 1, road: 2, plain: 3, walk: 4, grass: 5, sidewalk: 6, kerb: 7, face: 8 }
@@ -290,6 +291,11 @@ const DECK_FRAG = /* glsl */ `
     vec3 WHITE = vec3(0.62, 0.60, 0.55), BLACK = vec3(0.06, 0.06, 0.07), RUST = vec3(0.42, 0.17, 0.10);
     vec3 PAINT = vec3(0.74, 0.74, 0.70);
     vec3 c = vec3(0.5);
+    float dampPatch = 0.0;
+    if (uWet > 0.0 && kind != 5.0 && vKerbFace < 0.5) {
+      dampPatch = wetPatch(vec2(vGroundXZ.x, -vGroundXZ.y), px);
+      groundWetness = dampPatch * (kind < 4.5 || kind == 6.0 ? 1.0 : 0.7);
+    }
     if (kind < 0.5) {
       // calçadão: Copacabana's black and white waves, running along the beach
       float w = p.y - ${f(N.calcadao)} + 0.85 * sin(p.x * 6.2832 / 6.0);
@@ -321,10 +327,10 @@ const DECK_FRAG = /* glsl */ `
         // two lanes: solid edge lines, a dashed line between
         float r0 = p.y < ${f((N.median + N.cityRoad) / 2)} ? ${f(N.oceanRoad)} : ${f(N.cityRoad)};
         float lv = p.y - r0;
-        float worn = tyreWear(lv - ${f(GUTTER)}, ${f(LANE)}, pxN)
+        float dryTracks = tyreWear(lv - ${f(GUTTER)}, ${f(LANE)}, pxN)
           * smoothstep(${f(GUTTER)}, ${f(GUTTER + 0.30)}, lv)
-          * (1.0 - smoothstep(${f(GUTTER + 2 * LANE - 0.30)}, ${f(GUTTER + 2 * LANE)}, lv))
-          * (0.35 + 0.65 * macro) * uGroundReady_asphalt;
+          * (1.0 - smoothstep(${f(GUTTER + 2 * LANE - 0.30)}, ${f(GUTTER + 2 * LANE)}, lv));
+        float worn = dryTracks * (0.35 + 0.65 * macro) * uGroundReady_asphalt;
         c *= 1.0 - 0.19 * worn;
         groundDetail.w -= 0.10 * worn;
         float m = max(line(lv, 0.35, 0.12, pxN), line(lv, ${f(LANE * 2 + GUTTER * 2 - 0.35)}, 0.12, pxN));
@@ -332,7 +338,14 @@ const DECK_FRAG = /* glsl */ `
         c = mix(c, PAINT * (0.8 + 0.2 * h12(floor(p * 4.0))), m * fine);
         groundDetail.yzw *= 1.0 - 0.72 * m * fine;
         // the gutters, in the kerbs' shadow
-        c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.25, min(lv, ${f(LANE * 2 + GUTTER * 2)} - lv)));
+        float fromKerb = min(lv, ${f(LANE * 2 + GUTTER * 2)} - lv);
+        c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.25, fromKerb));
+        if (uWet > 0.0 && vKerbFace < 0.5) {
+          vec2 gutter = wetGutter(p.x + step(lv, fromKerb) * 23.0, fromKerb, px, dampPatch);
+          float bare = 1.0 - 0.65 * m * fine;
+          groundWetness = min(1.0, (0.10 + 0.90 * dampPatch) * (1.0 - 0.42 * dryTracks) + gutter.x) * bare;
+          groundPuddle = gutter.y * bare;
+        }
       }
     } else if (kind < 4.5) {
       // the central promenade's walkways: a Burle Marx-style mosaic of big free shapes
@@ -378,6 +391,7 @@ function deckMaterial() {
       .replace('#include <common>', '#include <common>\nvarying vec3 vSurf;\nvarying float vKerbFace;\n' + DECK_FRAG_FUNCS + DECK_MOSAIC)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + DECK_FRAG)
     patchGroundShader(shader, renderer, ['asphalt', 'asphalt_patch', 'pavers', 'granite', 'concrete'], 'mix(vGroundXZ, vSurf.yz, vKerbFace)')
+    patchWetGround(shader, renderer, true)
   }
   mat.customProgramCacheKey = () => 'coast-deck'
   return mat
