@@ -33,10 +33,14 @@ export function leafUV(tile) {
 }
 
 const leafGreen = [105, 145, 71]
+const sibipirunaGreen = [137, 173, 67]
 const freshGreen = [111, 151, 68]
 const darkGreen = [77, 116, 60]
-const almondGreen = [91, 136, 66]
-const almondRed = [154, 90, 44]
+const almondGreen = [83, 133, 65]
+const almondOrange = [225, 96, 31]
+const almondRed = [195, 54, 31]
+const scarlet = [[246, 51, 25], [241, 74, 27], [228, 36, 27], [252, 91, 30]]
+const gold = [[255, 220, 26], [255, 230, 59], [249, 198, 21]]
 const TAU = Math.PI * 2
 
 function color(rgb, light) {
@@ -108,12 +112,12 @@ function sprays(ctx, rnd, rows, cols, paint) {
   }
 }
 
-function simpleLeaves(ctx, rnd, length, width, shoulder, base, alternate = base) {
+function simpleLeaves(ctx, rnd, length, width, shoulder, base, alternate = base, alternateShare = 0.25) {
   stem(ctx, 0, 43)
   for (let i = 0; i < 6; i++) {
     const size = length * (0.70 + rnd() * 0.41)
     const angle = (i % 2 ? 1 : -1) * (0.57 + rnd() * 0.82)
-    blade(ctx, rnd, 0, 3 + i * 7, angle, size, size * width, shoulder, rnd() < 0.25 ? alternate : base)
+    blade(ctx, rnd, 0, 3 + i * 7, angle, size, size * width, shoulder, rnd() < alternateShare ? alternate : base)
   }
   blade(ctx, rnd, 0, 40, -0.18 + rnd() * 0.36, length * 0.85, length * width, shoulder, base)
 }
@@ -131,7 +135,7 @@ function blossom(ctx, rnd, x, y, size, base) {
   ctx.rotate(rnd() * TAU)
   for (let p = 0; p < 5; p++) {
     ctx.rotate(TAU / 5)
-    ctx.fillStyle = color(base, 0.82 + rnd() * 0.20)
+    ctx.fillStyle = color(base, 0.89 + rnd() * 0.15)
     ctx.beginPath()
     ctx.ellipse(0, size * 0.51, size * (0.34 + rnd() * 0.14), size * 0.59, 0, 0, TAU)
     ctx.fill()
@@ -160,7 +164,7 @@ export function leafAtlas() {
     paint(rnd)
     ctx.restore()
   }
-  const sibipiruna = (rnd) => sprays(ctx, rnd, 5, 5, () => pinnate(ctx, rnd, 46 + rnd() * 17, 10, 21, 0.56, leafGreen))
+  const sibipiruna = (rnd) => sprays(ctx, rnd, 5, 5, () => pinnate(ctx, rnd, 46 + rnd() * 17, 10, 20, 0.55, sibipirunaGreen))
   const flamboyant = (rnd) => sprays(ctx, rnd, 4, 4, () => {
     const rachis = 49 + rnd() * 13
     stem(ctx, 0, rachis)
@@ -174,10 +178,11 @@ export function leafAtlas() {
       }
     }
   })
-  const flowers = (rnd, rows, cols, count, size, base) => {
+  const flowers = (rnd, rows, cols, count, size, palette) => {
     sprays(ctx, rnd, rows, cols, () => {
       for (let i = 0; i < count; i++) {
-        blossom(ctx, rnd, (rnd() - 0.5) * 43, (rnd() - 0.5) * 45, size * (0.66 + rnd() * 0.47), base)
+        const base = palette[Math.floor(rnd() * palette.length)]
+        blossom(ctx, rnd, (rnd() - 0.5) * 45, (rnd() - 0.5) * 46, size * (0.73 + rnd() * 0.45), base)
       }
     })
   }
@@ -185,22 +190,15 @@ export function leafAtlas() {
   tile(LEAF_TILE.pinnate, sibipiruna)
   tile(LEAF_TILE.sibipirunaFlowers, (rnd) => {
     sibipiruna(rnd)
-    flowers(rnd, 4, 4, 5, 4.5, [246, 202, 58])
+    flowers(rnd, 4, 4, 8, 7, gold)
   })
   tile(LEAF_TILE.fern, flamboyant)
-  tile(LEAF_TILE.flamboyantFlowers, (rnd) => {
-    flamboyant(rnd)
-    flowers(rnd, 4, 4, 7, 9, [232, 84, 35])
-  })
+  // Separate petals and fronds so green coverage cannot bury a bloom in the mips.
+  tile(LEAF_TILE.flamboyantFlowers, (rnd) => flowers(rnd, 4, 4, 12, 12.5, scarlet))
   tile(LEAF_TILE.ipeLeaves, (rnd) => sprays(ctx, rnd, 5, 5, () => ipêLeaves(ctx, rnd)))
-  tile(LEAF_TILE.ipeFlowers, (rnd) => {
-    sprays(ctx, rnd, 4, 4, () => {
-      if (rnd() < 0.36) ipêLeaves(ctx, rnd)
-    })
-    flowers(rnd, 4, 4, 13, 9.5, [247, 200, 37])
-  })
-  tile(LEAF_TILE.broad, (rnd) => sprays(ctx, rnd, 5, 5, () => simpleLeaves(ctx, rnd, 43, 0.61, 0.67, almondGreen)))
-  tile(LEAF_TILE.broadRed, (rnd) => sprays(ctx, rnd, 5, 5, () => simpleLeaves(ctx, rnd, 43, 0.61, 0.67, almondGreen, almondRed)))
+  tile(LEAF_TILE.ipeFlowers, (rnd) => flowers(rnd, 4, 4, 12, 11.5, gold))
+  tile(LEAF_TILE.broad, (rnd) => sprays(ctx, rnd, 4, 4, () => simpleLeaves(ctx, rnd, 50, 0.68, 0.67, almondGreen)))
+  tile(LEAF_TILE.broadRed, (rnd) => sprays(ctx, rnd, 4, 4, () => simpleLeaves(ctx, rnd, 50, 0.68, 0.67, rnd() < 0.52 ? almondOrange : almondRed, almondGreen, 0.22)))
   tile(LEAF_TILE.oiti, (rnd) => sprays(ctx, rnd, 5, 5, () => simpleLeaves(ctx, rnd, 29, 0.50, 0.48, darkGreen, leafGreen)))
   tile(LEAF_TILE.frond, (rnd) => {
     // a frond along the tile's height: a midrib and long narrow leaflets
@@ -248,10 +246,10 @@ export function clusterAtlas() {
   // RGB padding keeps the cluster mips brighter. Calibrate their albedo
   // against the rendered colour of the close cards at the 55 m switch.
   const albedo = {
-    [LEAF_TILE.pinnate]: 0.54, [LEAF_TILE.sibipirunaFlowers]: 0.54,
-    [LEAF_TILE.fern]: 0.59, [LEAF_TILE.flamboyantFlowers]: 0.59,
-    [LEAF_TILE.ipeLeaves]: 0.55, [LEAF_TILE.ipeFlowers]: 0.55,
-    [LEAF_TILE.broad]: 0.62, [LEAF_TILE.broadRed]: 0.62,
+    [LEAF_TILE.pinnate]: 0.58, [LEAF_TILE.sibipirunaFlowers]: 0.67,
+    [LEAF_TILE.fern]: 0.59, [LEAF_TILE.flamboyantFlowers]: 0.82,
+    [LEAF_TILE.ipeLeaves]: 0.55, [LEAF_TILE.ipeFlowers]: 0.78,
+    [LEAF_TILE.broad]: 0.64, [LEAF_TILE.broadRed]: 0.74,
     [LEAF_TILE.oiti]: 0.51,
   }
   const swatch = new THREE.Color()

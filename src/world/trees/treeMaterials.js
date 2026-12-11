@@ -88,7 +88,8 @@ const LEAF_LIGHT = /* glsl */ `
     float leafScatter = leafThickness * (0.25 + 0.75 * pow3( leafBacklight ));
     leafScatter += 0.11 * leafRim * leafRim * leafBacklight;
     reflectedLight.directDiffuse += directLight.color * material.diffuseColor
-      * vec3( 1.12, 1.02, 0.62 ) * leafScatter * leafExposure;
+      * mix( vec3( 1.12, 1.02, 0.62 ), vec3( 1.0 ), warmFoliage )
+      * leafScatter * mix( leafExposure, 0.66, warmFoliage );
   #endif
 `
 
@@ -102,12 +103,16 @@ function lightLeaves(source) {
     .replace('#include <color_fragment>', /* glsl */ `
       #include <color_fragment>
       float leafExposure = smoothstep( 0.36, 0.98, vColor.r );
-      diffuseColor.rgb *= mix( vec3( 0.73, 0.89, 1.13 ), vec3( 1.0 ), leafExposure );
+      // The atlas already carries the colour of petals and turning leaves.
+      float warmFoliage = smoothstep( 0.07, 0.19, sampledDiffuseColor.r - sampledDiffuseColor.g );
+      diffuseColor.rgb *= mix(
+        mix( vec3( 0.73, 0.89, 1.13 ), vec3( 1.0 ), leafExposure ),
+        vec3( mix( 1.29, 1.0, leafExposure ) ), warmFoliage );
     `)
     .replace('#include <roughnessmap_fragment>', /* glsl */ `
       #include <roughnessmap_fragment>
       float leafSheen = smoothstep( 0.14, 0.40, max( sampledDiffuseColor.g, sampledDiffuseColor.r ) );
-      roughnessFactor -= 0.30 * leafSheen * leafExposure;
+      roughnessFactor -= 0.30 * leafSheen * leafExposure * (1.0 - warmFoliage);
     `)
     // Both sides use the crown-oriented normal, softening the lighting
     // discontinuities where neighbouring cards face opposite directions.

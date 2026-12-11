@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildTree, SPECIES } from './treeGen.js'
+import { LEAF_TILE, leafUV } from './treeTextures.js'
 
 test('every species builds at every level of detail, the same each time, within budget', () => {
   for (const species of Object.keys(SPECIES)) {
@@ -56,6 +57,46 @@ test('broadleaf LODs share a crown layout and use progressively fewer, larger cu
       const size = totalWidth / (position.count / 6)
       assert.ok(size > lastSize, `${species} has coarser cards at each level`)
       lastSize = size
+    }
+  }
+})
+
+test('the flamboyant keeps its broad, low umbrella through all three LODs', () => {
+  for (const seed of [1, 2, 3]) {
+    for (let lod = 0; lod < 3; lod++) {
+      const { cards } = buildTree('flamboyant', seed, lod)
+      cards.computeBoundingBox()
+      const { min, max } = cards.boundingBox
+      const width = Math.min(max.x - min.x, max.z - min.z)
+      assert.ok(width / (max.y - min.y) > 1.4, `seed ${seed}, LOD ${lod}: flat crown`)
+      assert.ok(width / max.y > 1.4, `seed ${seed}, LOD ${lod}: low, spreading habit`)
+    }
+  }
+})
+
+function tileFraction(cards, tile) {
+  const [u, v] = leafUV(tile)
+  const { uv } = cards.attributes
+  let matches = 0
+  for (let i = 0; i < uv.count; i += 6) {
+    if (Math.abs(uv.getX(i) - u) < 1e-6 && Math.abs(uv.getY(i) - v) < 1e-6) matches++
+  }
+  return matches / (uv.count / 6)
+}
+
+test('flamboyant and ipê keep their seasonal flower coverage during LOD changes', () => {
+  for (const [species, tile, peakMinimum] of [
+    ['flamboyant', LEAF_TILE.flamboyantFlowers, 0.75],
+    ['ipe', LEAF_TILE.ipeFlowers, 0.80],
+  ]) {
+    for (const seed of [1, 2, 3]) {
+      const flowerShares = [0, 1, 2].map((lod) => tileFraction(buildTree(species, seed, lod).cards, tile))
+      for (const [lod, share] of flowerShares.entries()) {
+        const label = `${species} seed ${seed}, LOD ${lod}`
+        assert.ok(Math.abs(share - flowerShares[0]) < 0.10, `${label}: consistent bloom`)
+        if (seed < 3) assert.ok(share >= peakMinimum, `${label}: peak bloom`)
+        else assert.ok(share > 0.10 && share < 0.50, `${label}: partial bloom`)
+      }
     }
   }
 })

@@ -14,30 +14,36 @@ const UP = new Vector3(0, 1, 0)
 export const SPECIES = {
   sibipiruna: {
     name: 'Sibipiruna',
-    height: [6.5, 8.5], trunk: 0.22, fork: [0.42, 0.52], limbs: [4, 5], spread: [0.5, 0.85], limbLength: [2.4, 3.2],
-    subs: [2, 3], spray: 0.59, squash: 0.79, bend: 0.25,
-    bark: BARK_TILE.smoothGrey, tile: LEAF_TILE.pinnate, accent: LEAF_TILE.sibipirunaFlowers, accentShare: 0.16,
-    cards: [1400, 250, 70],
+    height: [6.7, 8.7], trunk: 0.22, fork: [0.41, 0.50], limbs: [5, 6], spread: [0.78, 1.02], limbLength: [2.7, 3.2],
+    subs: [2, 3], spray: 0.53, squash: 0.76, bend: 0.14, leader: true,
+    bark: BARK_TILE.smoothGrey, tile: LEAF_TILE.pinnate, accent: LEAF_TILE.sibipirunaFlowers,
+    accentShare: [0, 0.58], accentChance: 0.45, accentHeight: 0.56,
+    cards: [1400, 250, 78], cardHeight: 0.88, cardSize: 0.94,
   },
   flamboyant: {
     name: 'Flamboyant',
-    height: [5.2, 6.5], trunk: 0.26, fork: [0.34, 0.42], limbs: [5, 6], spread: [1.0, 1.25], limbLength: [2.8, 3.8],
-    subs: [2, 3], spray: 0.61, squash: 0.63, bend: 0.12,
-    bark: BARK_TILE.greyBrown, tile: LEAF_TILE.fern, accent: LEAF_TILE.flamboyantFlowers, accentShare: 0.65,
-    cards: [1600, 292, 84],
+    height: [5.0, 6.1], trunk: 0.28, fork: [0.33, 0.39], limbs: [5, 6], spread: [1.19, 1.38], limbLength: [3.45, 4.25],
+    subs: [2, 3], spray: 0.59, squash: 0.55, bend: 0.03, arch: 0.20, shootSpread: [1.40, 1.64],
+    foliageStart: [0.34, 0.28], visibleShoots: true,
+    bark: BARK_TILE.greyBrown, tile: LEAF_TILE.fern, accent: LEAF_TILE.flamboyantFlowers,
+    accentShare: [0.31, 0.88], accentChance: 0.74,
+    cards: [1550, 292, 96], cardHeight: 0.73,
   },
   ipe: {
     name: 'Ipê-amarelo',
-    height: [5.5, 7.2], trunk: 0.2, fork: [0.48, 0.58], limbs: [3, 4], spread: [0.35, 0.7], limbLength: [1.9, 2.7],
-    subs: [2, 3], spray: 0.50, squash: 0.88, bend: 0.3,
-    bark: BARK_TILE.darkRough, tile: LEAF_TILE.ipeLeaves, accent: LEAF_TILE.ipeFlowers, accentShare: 0.86,
-    cards: [1020, 210, 64],
+    height: [5.8, 7.7], trunk: 0.21, fork: [0.43, 0.54], limbs: [3, 4], spread: [0.30, 0.92], limbLength: [1.9, 2.8],
+    subs: [2, 3], spray: 0.50, squash: 0.83, bend: 0.15,
+    foliageStart: [0.73, 0.66], visibleShoots: true,
+    bark: BARK_TILE.darkRough, tile: LEAF_TILE.ipeLeaves, accent: LEAF_TILE.ipeFlowers,
+    accentShare: [0.33, 0.92], accentChance: 0.74,
+    cards: [1020, 210, 64], cardSize: 0.84,
   },
   amendoeira: {
     name: 'Amendoeira',
-    height: [6, 8], trunk: 0.24, tiers: [3, 4], whorl: [3, 5], tierSpread: [2.6, 1.4], spray: 0.61, squash: 0.83,
-    bark: BARK_TILE.greyBrown, tile: LEAF_TILE.broad, accent: LEAF_TILE.broadRed, accentShare: 0.13,
-    cards: [1270, 300, 68],
+    height: [6.4, 8.5], trunk: 0.24, tiers: [3, 4], whorl: [3, 5], tierSpread: [3.15, 1.25], spray: 0.56, squash: 0.46,
+    bark: BARK_TILE.greyBrown, tile: LEAF_TILE.broad, accent: LEAF_TILE.broadRed,
+    accentShare: [0.12, 0.34], accentChance: 0.64,
+    cards: [1270, 300, 90], cardHeight: 0.59,
   },
   oiti: {
     name: 'Oiti',
@@ -141,11 +147,12 @@ function limb(mesh, rnd, points, r0, r1, sides, segments, bark, s0, s1, tint) {
 }
 
 /** A gently curving path from `start` in direction `dir`, rising or drooping by `bend` at its end. */
-function curvePath(rnd, start, dir, length, bend) {
+function curvePath(rnd, start, dir, length, bend, arch = 0) {
   const side = new Vector3().crossVectors(dir, UP)
   if (side.lengthSq() < 1e-4) side.set(1, 0, 0)
   side.normalize()
   const mid = start.clone().addScaledVector(dir, length * 0.5).addScaledVector(side, (rnd() - 0.5) * length * 0.18)
+  mid.y += arch * length
   const end = start.clone().addScaledVector(dir, length).addScaledVector(UP, bend * length).addScaledVector(side, (rnd() - 0.5) * length * 0.15)
   return [start.clone(), mid, end]
 }
@@ -154,35 +161,36 @@ function curvePath(rnd, start, dir, length, bend) {
 const outward = (spread, a) => new Vector3(Math.sin(spread) * Math.cos(a), Math.cos(spread), Math.sin(spread) * Math.sin(a))
 
 /** Return the same foliage-bearing branches at every LOD, even where wood is omitted. */
-function skeleton(mesh, rnd, barkRnd, sp, lod) {
+function skeleton(mesh, rnd, barkRnd, sp, lod, form) {
   const H = between(rnd, sp.height)
   const sides = [7, 5, 4][lod]
   const tint = 0.85 + rnd() * 0.2
   const branches = []
   const lean = new Vector3((rnd() - 0.5) * 0.5, 0, (rnd() - 0.5) * 0.5)
+  if (form) lean.multiplyScalar(2.6)
   const tube = (points, r0, r1, sides, segments, s0, s1) =>
     limb(mesh, barkRnd, points, r0, r1, sides, segments, sp.bark, s0, s1, tint)
   if (sp.tiers) {
-    // Stagger the almond's whorls and let the ends of some boughs grow up into the next layer.
-    const top = new Vector3(lean.x * 0.4, H, lean.z * 0.4)
+    // Stagger the whorls while holding each layer close to horizontal.
+    const top = new Vector3(lean.x, H, lean.z)
     const trunk = [new Vector3(), top.clone().multiplyScalar(0.5), top]
     tube(trunk, sp.trunk, sp.trunk * 0.12, sides, lod === 2 ? 6 : 8, 0, 0.34)
     const tiers = intBetween(rnd, sp.tiers)
     for (let t = 0; t < tiers; t++) {
       const level = t / (tiers - 1)
-      const f = 0.44 + level * 0.48
-      const reach = THREE.MathUtils.lerp(sp.tierSpread[0], sp.tierSpread[1], level)
+      const f = 0.37 + level * 0.57
+      const reach = THREE.MathUtils.lerp(sp.tierSpread[0], sp.tierSpread[1], level) * form.reach
       const n = intBetween(rnd, sp.whorl)
       const a0 = rnd() * Math.PI * 2
       for (let k = 0; k < n; k++) {
         const a = a0 + (k / n) * Math.PI * 2 + (rnd() - 0.5) * 0.5
-        const at = top.clone().multiplyScalar(f + (rnd() - 0.5) * 0.05)
-        const dir = outward(1.32 + (rnd() - 0.5) * 0.32, a)
-        const path = curvePath(rnd, at, dir, reach * (0.83 + rnd() * 0.34), 0.09)
-        if (lod < 2) tube(path, sp.trunk * 0.38 * (1 - f * 0.5), 0.016, sides, lod === 0 ? 3 : 2, 0.2, 0.6)
-        branches.push({ path, start: 0.27 })
+        const at = top.clone().multiplyScalar(f + (rnd() - 0.5) * 0.025)
+        const dir = outward(1.51 + (rnd() - 0.5) * 0.20, a)
+        const path = curvePath(rnd, at, dir, reach * (0.83 + rnd() * 0.34), 0.02)
+        tube(path, sp.trunk * 0.43 * (1 - f * 0.5), 0.016, sides, [3, 2, 1][lod], 0.2, 0.6)
+        branches.push({ path, start: 0.33 })
         const from = path[1].clone().lerp(path[2], 0.32 + rnd() * 0.30)
-        const offshoot = curvePath(rnd, from, outward(0.68 + rnd() * 0.46, a + (rnd() - 0.5) * 1.7), 0.55 + rnd() * 0.55, 0.20)
+        const offshoot = curvePath(rnd, from, outward(1.38 + rnd() * 0.25, a + (rnd() - 0.5) * 1.7), 0.50 + rnd() * 0.51, 0.03)
         if (lod === 0) tube(offshoot, sp.trunk * 0.09, 0.008, 3, 2, 0.4, 0.72)
         branches.push({ path: offshoot, start: 0.25 })
       }
@@ -197,21 +205,27 @@ function skeleton(mesh, rnd, barkRnd, sp, lod) {
   tube(trunk, sp.trunk, sp.trunk * 0.72, sides, lod === 2 ? 6 : 8, 0, 0.1)
   const limbs = intBetween(rnd, sp.limbs)
   const a0 = rnd() * Math.PI * 2
+  const [limbStart, shootStart] = sp.foliageStart ?? [0.61, 0.30]
   for (let k = 0; k < limbs; k++) {
     const a = a0 + (k / limbs) * Math.PI * 2 + (rnd() - 0.5) * 0.7
-    const spread = between(rnd, sp.spread)
-    const len = between(rnd, sp.limbLength) * ((H - forkY) / 3.2) * 0.9
-    const path = curvePath(rnd, fork, outward(spread, a), len, sp.bend)
+    const leader = sp.leader && k === 0
+    const spread = between(rnd, leader ? [0.19, 0.32] : sp.spread)
+    const len = between(rnd, sp.limbLength) * ((H - forkY) / 3.2) * (leader ? 0.82 : 0.9) * (form?.reach ?? 1)
+    const path = curvePath(rnd, fork, outward(spread, a), len, sp.bend, sp.arch)
     const r0 = sp.trunk * 0.55
     tube(path, r0, r0 * 0.32, sides, [4, 3, 2][lod], 0.1, 0.47)
-    branches.push({ path, start: 0.61 })
+    branches.push({ path, start: leader ? 0.44 : limbStart })
     const subs = intBetween(rnd, sp.subs)
     for (let s = 0; s < subs; s++) {
       const from = path[1].clone().lerp(path[2], 0.16 + (s + rnd()) / subs * 0.72)
-      const sdir = outward(Math.min(1.45, spread + (rnd() - 0.3) * 0.84), a + (s % 2 ? 1 : -1) * (0.28 + rnd() * 0.65))
+      const shootSpread = leader ? [0.70, 1.10] : sp.shootSpread
+      const angle = shootSpread ? between(rnd, shootSpread) : Math.min(1.45, spread + (rnd() - 0.3) * 0.84)
+      const turn = (s % 2 ? 1 : -1) * (0.28 + rnd() * 0.65)
+      const sdir = outward(angle, a + turn + (leader ? s * Math.PI * 2 / subs : 0))
       const offshoot = curvePath(rnd, from, sdir, len * (0.43 + rnd() * 0.31), sp.bend + 0.04)
       if (lod === 0) tube(offshoot, r0 * 0.34, 0.011, 4, 3, 0.38, 0.73)
-      branches.push({ path: offshoot, start: 0.30 })
+      else if (sp.visibleShoots) tube(offshoot, r0 * 0.34, 0.011, 3, lod === 1 ? 2 : 1, 0.38, 0.73)
+      branches.push({ path: offshoot, start: shootStart })
     }
   }
   return { branches, height: H }
@@ -223,7 +237,7 @@ function skeleton(mesh, rnd, barkRnd, sp, lod) {
  * Cluster centres follow the terminal branches in overlapping groups.
  * Side shoots alternate along the branch and tuck some foliage into the crown.
  */
-function crown(rnd, sp, branches) {
+function crown(rnd, sp, branches, form) {
   const clusters = []
   const centre = new Vector3()
   let low = Infinity, high = -Infinity, width = 0
@@ -234,14 +248,18 @@ function crown(rnd, sp, branches) {
       const t = THREE.MathUtils.lerp(start, 1, (i + rnd() * 0.6) / (count - 0.4))
       const dir = curve.getTangent(t)
       const side = new Vector3().crossVectors(UP, dir).normalize()
-      const r = sp.spray * (0.76 + rnd() * 0.43)
+      const r = sp.spray * (0.76 + rnd() * 0.43) * (form?.density ?? 1)
       const c = curve.getPoint(t).addScaledVector(side, (i % 2 ? 1 : -1) * r * (0.12 + rnd() * 0.51))
       c.y += r * (0.15 + rnd() * 0.64)
-      clusters.push({ c, dir, r, shade: 0.9 + rnd() * 0.19, accent: rnd() < (sp.accentShare ?? 0), inner: i === 0 })
+      clusters.push({ c, dir, r, shade: 0.9 + rnd() * 0.19, accentRoll: rnd(), inner: i === 0 })
       centre.add(c)
       low = Math.min(low, c.y - r * sp.squash)
       high = Math.max(high, c.y + r * sp.squash)
     }
+  }
+  for (const k of clusters) {
+    k.accent = k.accentRoll < (form?.accentShare ?? 0) &&
+      (k.c.y - low) / (high - low) >= (sp.accentHeight ?? 0)
   }
   centre.divideScalar(clusters.length)
   for (const { c, r } of clusters) width = Math.max(width, Math.hypot(c.x - centre.x, c.z - centre.z) + r)
@@ -283,9 +301,14 @@ function sprayCard(mesh, rnd, sp, k, cr, width, { tile, spread, core, tint }) {
     [-1, -1, u0, v0], [1, -1, u1, v0], [1, 1, u1, v1], [-1, 1, u0, v1],
   ].map(([x, y, u, v]) => {
     const p = pos.clone().addScaledVector(across, x * half).addScaledVector(along, y * half)
+    if (sp.cardHeight) p.y = pos.y + (p.y - pos.y) * sp.cardHeight
     const light = crownLight(p, k, cr)
     return { p, u, v, light, sway: 0.58 + 0.37 * (y + 1) / 2 }
   })
+  if (sp.cardHeight) {
+    n.y /= sp.cardHeight
+    n.normalize()
+  }
   const normal = n.lerp(out, 0.62).normalize()
   for (const i of [0, 1, 2, 0, 2, 3]) {
     const { p, u, v, light, sway } = corners[i]
@@ -293,20 +316,20 @@ function sprayCard(mesh, rnd, sp, k, cr, width, { tile, spread, core, tint }) {
   }
 }
 
-function crownCards(mesh, rnd, sp, cr, lod) {
+function crownCards(mesh, rnd, sp, cr, lod, form) {
   const { clusters } = cr
   const add = (k, width, core = false) => {
     let tint = null
-    if (lod !== 0) {
+    if (lod !== 0 && !k.accent) {
       const { x, y, z } = k.c
       const growth = THREE.MathUtils.smoothstep(noise3(x * 2.4, y * 2.4 + 61, z * 2.4), 0.48, 0.82)
-      // Warmer new growth on a few shoots, with a slightly redder flush on almonds.
+      // A little warmer new growth among the green sprays.
       const warm = sp.tile === LEAF_TILE.broad ? 0.21 : 0.13
       // The coarse cards average fewer small shadows at their switch distance.
       const shade = lod === 2 ? 0.95 : 1
       tint = [(1 + warm * growth) * shade, (1 + 0.045 * growth) * shade, (1 - 0.16 * growth) * shade]
     }
-    sprayCard(mesh, rnd, sp, k, cr, width * (0.83 + k.r * 0.29), {
+    sprayCard(mesh, rnd, sp, k, cr, width * (0.83 + k.r * 0.29) * (sp.cardSize ?? 1) * (form?.density ?? 1), {
       tile: k.accent ? sp.accent : sp.tile,
       spread: lod === 0 ? 1.8 : 1.58,
       core, tint,
@@ -318,9 +341,8 @@ function crownCards(mesh, rnd, sp, cr, lod) {
     const k = clusters[Math.floor(((i + 0.5) / count) * clusters.length)]
     add(k, [0.70, 1.18, 1.66][lod])
   }
-  if (lod === 2) {
-    // A small core of overlapping cutouts fills the gaps near the forks.
-    // It stays inside the crown and reuses the same material and draw call.
+  if (lod === 2 && !form) {
+    // Keep the oiti's dense interior at distance.
     const inner = clusters.filter((k) => k.inner)
     const count = Math.min(inner.length, 18)
     for (let i = 0; i < count; i++) {
@@ -416,10 +438,17 @@ export function buildTree(species, seed = 1, lod = 0) {
     height = palm(rnd, sp, lod, wood, canopy, cards)
   } else {
     const barkRnd = mulberry32(seed * 13007 + 571)
-    const sk = skeleton(wood, rnd, barkRnd, sp, lod)
+    const formRnd = mulberry32(seed * 11777 + 16)
+    const form = sp.accentShare ? {
+      // The flowering season puts two of the city's three flamboyant and ipê variants at peak.
+      accentShare: sp.accentShare[Number(formRnd() < sp.accentChance)] * (0.93 + formRnd() * 0.07),
+      reach: 0.91 + formRnd() * 0.18,
+      density: 0.91 + formRnd() * 0.18,
+    } : null
+    const sk = skeleton(wood, rnd, barkRnd, sp, lod, form)
     height = sk.height
-    const cr = crown(rnd, sp, sk.branches)
-    crownCards(cards, rnd, sp, cr, lod)
+    const cr = crown(rnd, sp, sk.branches, form)
+    crownCards(cards, rnd, sp, cr, lod, form)
   }
   const out = { wood: wood.geometry(), canopy: canopy.geometry(), cards: cards.geometry(), height }
   out.triangles = wood.count + canopy.count + cards.count

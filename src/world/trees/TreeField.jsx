@@ -50,14 +50,17 @@ class Field {
       const s = t.s ?? 1
       dummy.position.set(t.x, t.y, t.z)
       dummy.rotation.set(0, t.ry ?? h * Math.PI * 2, 0)
-      dummy.scale.set(s, s * (0.9 + hash(t.z, t.x) * 0.2), s)
+      const variedCrown = t.species !== 'oiti' && t.species !== 'palm'
+      const width = variedCrown ? 0.92 + hash(t.z + 4, t.x + 9) * 0.16 : 1
+      const height = hash(t.z, t.x) - 0.5
+      dummy.scale.set(s * width, s * (1 + height * (variedCrown ? 0.24 : 0.20)), s * width)
       dummy.updateMatrix()
       dummy.matrix.toArray(this.matrices, i * 16)
       const j = hash(t.x + 1, t.z - 1) - 0.5
       const warmth = hash(t.x - 13, t.z + 7) - 0.5
       col.setScalar(0.9 + j * 0.2).toArray(this.colors, i * 6)
       col.setRGB(1 + warmth * 0.12, 1 + warmth * 0.035, 1 - warmth * 0.14)
-        .multiplyScalar(0.99 + j * 0.08).toArray(this.colors, i * 6 + 3)
+        .multiplyScalar(0.99 + j * (variedCrown ? 0.16 : 0.08)).toArray(this.colors, i * 6 + 3)
       const k = `${Math.floor(t.x / CELL)},${Math.floor(t.z / CELL)}`
       if (!this.cells.has(k)) this.cells.set(k, [])
       this.cells.get(k).push(i)
