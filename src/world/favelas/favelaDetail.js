@@ -44,7 +44,7 @@ function overlap(a, b, margin = 0) {
   return true
 }
 
-function footprints(items) {
+function footprints(items, intersects = overlap) {
   const cells = new Map()
   const cell = 12
   function visit(rect, fn, grow = 0) {
@@ -64,8 +64,23 @@ function footprints(items) {
     })
   }
   items.forEach(add)
-  const hits = (rect, margin = 0) => visit(rect, (items) => items?.some((other) => overlap(rect, other, margin)), margin)
+  const hits = (rect, margin = 0) => visit(rect, (items) => items?.some((other) => intersects(rect, other, margin)), margin)
   return { add, hits }
+}
+
+function storefrontClearance(life) {
+  // Keep the lettering visible through the depth of the largest overhang.
+  const lettering = (item, back) => {
+    const reach = 1.5
+    return instance(item, 0, item.y, (reach - back) / 2, item.sx + 0.04, item.sy + 0.04, reach + back)
+  }
+  const volumes = [
+    ...life.signs.map((item) => lettering(item, item.sz / 2)),
+    ...life.wallAds.map((item) => lettering(item, 0.01)),
+    // The sloped sheet and hanging flap extend from -0.32 to +0.134 in local y.
+    ...life.awnings.map((item) => instance(item, 0, item.y - 0.092 * item.sy, 0, item.sx, 0.456 * item.sy, 1.004 * item.sz)),
+  ]
+  return footprints(volumes, (a, b, margin) => Math.abs(a.y - b.y) < (a.sy + b.sy) / 2 && overlap(a, b, margin))
 }
 
 export function favelaFootprintSamples(rect, spacing = 0.7) {
@@ -164,7 +179,7 @@ function planEscadarias(roads, ground, occupied, housesByRoad) {
   return stairs
 }
 
-function planBanks(roads, ground, occupied, guardWalls) {
+function planBanks(roads, ground, occupied, guardWalls, fronts) {
   const walls = [], rubble = [], scrub = []
   const oldWalls = footprints(guardWalls)
   const rubbleColors = ['#887b6c', '#aa9d87', '#925740', '#686356', '#c2afa0']
@@ -181,9 +196,10 @@ function planBanks(roads, ground, occupied, guardWalls) {
         if (!(relief > 0.88 && relief < 4.1 && back[1] - front[1] > 0.68)) continue
         const y = Math.min(...front) - 0.38
         const top = Math.max(...front, ...back) + 0.11
+        const section = { ...wall, y: (y + top) / 2, sy: top - y, top, bottom: y, relief }
+        if (fronts.hits(section)) continue
         const brick = hash(wall.x, wall.z, 7341) < 0.28
-        walls.push({ ...wall, y: (y + top) / 2, sy: top - y, top, bottom: y, brick,
-          c: brick ? '#a06951' : CONCRETE, relief })
+        walls.push({ ...section, brick, c: brick ? '#a06951' : CONCRETE })
         occupied.add(wall)
         break
       }
@@ -213,7 +229,7 @@ function planBanks(roads, ground, occupied, guardWalls) {
   return { walls, rubble, scrub }
 }
 
-function planHouseDetails(homes, ground, occupied) {
+function planHouseDetails(homes, ground, occupied, fronts) {
   const details = []
   for (const h of homes) {
     const d = { h, slabs: [], frames: [], grilles: [], balconies: [], stair: null, meter: null, roof: null, prop: null }
@@ -221,7 +237,15 @@ function planHouseDetails(homes, ground, occupied) {
     for (let f = 1; f <= h.floors; f++) {
       const roof = f === h.floors
       const y = roof ? h.top - 0.08 : h.floor + f * 3 + 0.015
-      d.slabs.push(instance(h, 0, y, 0, h.w + 0.34, roof ? 0.24 : 0.22, h.d + 0.34, CONCRETE))
+      const overhang = 0.17
+      let slab = instance(h, 0, y, 0, h.w + 2 * overhang, roof ? 0.24 : 0.22, h.d + 2 * overhang, CONCRETE)
+      if (fronts.hits(slab)) {
+        // End just inside the front wall and keep the slab visible at the sides and back.
+        const cut = overhang + 0.02
+        slab = { ...slab, ...favelaOffset(h, 0, -cut / 2), sz: slab.sz - cut }
+        if (fronts.hits(slab)) continue
+      }
+      d.slabs.push(slab)
     }
     for (const face of [0, -1, 1, 2]) {
       const front = face === 0
@@ -254,7 +278,9 @@ function planHouseDetails(homes, ground, occupied) {
     if (h.road !== null && roll < 0.74) {
       const bays = Math.max(1, Math.floor(h.w / 2.6)), b = doorBay(favelaBaySeed(h), bays)
       const x = h.box.front ? h.w / 2 - 0.16 : ((b + 0.5) / bays - 0.5) * h.w + (b >= bays / 2 ? -0.86 : 0.86)
-      d.meter = instance(h, x, h.floor + 1.45, h.d / 2 + 0.045, 1, 1, 1, '#8b8c81')
+      const meter = instance(h, x, h.floor + 1.45, h.d / 2 + 0.045, 1, 1, 1, '#8b8c81')
+      // Include the conduit rising above the meter.
+      if (!fronts.hits(instance(meter, 0, meter.y + 0.4475, 0.014, 0.32, 1.325, 0.178))) d.meter = meter
     }
     if (h.floors < 2 || h.road === null) continue
     const up = h.floor + 3.13
@@ -265,10 +291,12 @@ function planHouseDetails(homes, ground, occupied) {
         const slab = instance(h, x, up - 0.11, z + (depth - 0.1) / 2, w, 0.22, depth + 0.1, CONCRETE)
         const clear = instance(h, x, up, z + depth / 2 + 0.045, w, 0.22, depth - 0.09, CONCRETE)
         if (!roadClear(slab, ground, 0.07) || occupied.hits(clear, 0.025)) continue
-        d.balconies.push(slab,
+        const balcony = [slab,
           instance(h, x, up + 0.42, z + depth - 0.075, w, 0.84, 0.15, '#ad9b88'),
           instance(h, x - w / 2 + 0.075, up + 0.42, z + (depth - 0.15) / 2, 0.15, 0.84, depth - 0.15, '#ad9b88'),
-          instance(h, x + w / 2 - 0.075, up + 0.42, z + (depth - 0.15) / 2, 0.15, 0.84, depth - 0.15, '#ad9b88'))
+          instance(h, x + w / 2 - 0.075, up + 0.42, z + (depth - 0.15) / 2, 0.15, 0.84, depth - 0.15, '#ad9b88')]
+        if (balcony.some((part) => fronts.hits(part))) continue
+        d.balconies.push(...balcony)
         occupied.add(clear)
         break
       }
@@ -293,11 +321,13 @@ function planHouseDetails(homes, ground, occupied) {
   return details
 }
 
-function planPoleKnots(life) {
+function planPoleKnots(life, fronts) {
   const knots = []
   for (const p of [...life.poles, ...life.lampPoles]) {
     const r = hash(p.x, p.z, 7355)
-    if (r < 0.69) knots.push({ ...p, y: p.y + POLE.tel - 0.16 + r * 0.42, sx: 1, sy: 1, sz: 1, c: '#393635' })
+    if (r >= 0.69) continue
+    const knot = { ...p, y: p.y + POLE.tel - 0.16 + r * 0.42, sx: 1, sy: 1, sz: 1, c: '#393635' }
+    if (!fronts.hits(instance(knot, 0, knot.y, 0.16, 1.45, 0.90, 0.42))) knots.push(knot)
   }
   return knots
 }
@@ -305,6 +335,7 @@ function planPoleKnots(life) {
 export function planFavelaDetail(plan, ground, houses, life, guardWalls = []) {
   const roads = plan.roads.filter((r) => FAVELA_DETAIL_AREAS.has(r.area))
   const occupied = footprints([...houses.solids, ...life.solids])
+  const fronts = storefrontClearance(life)
   const byRoad = new Map()
   for (const h of houses.homes) {
     if (h.road === null) continue
@@ -312,8 +343,8 @@ export function planFavelaDetail(plan, ground, houses, life, guardWalls = []) {
     byRoad.get(h.road).push({ ...h.box, sx: h.w, sz: h.d })
   }
   const stairs = planEscadarias(roads, ground, occupied, byRoad)
-  const homes = planHouseDetails(houses.homes, ground, occupied)
-  return { homes, stairs, ...planBanks(roads, ground, occupied, guardWalls), knots: planPoleKnots(life) }
+  const homes = planHouseDetails(houses.homes, ground, occupied, fronts)
+  return { homes, stairs, ...planBanks(roads, ground, occupied, guardWalls, fronts), knots: planPoleKnots(life, fronts) }
 }
 
 /**

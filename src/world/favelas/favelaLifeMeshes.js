@@ -62,7 +62,7 @@ function dishGeo() {
   ])
 }
 /** An awning over a door: a sloping sheet and its front flap, in the instance colour, a white stripe along the flap. */
-function awningGeo() {
+export function awningGeo() {
   return mergeGeometries([
     part(box(1, 0.05, 1), WHITE, 1, { rx: 0.22 }),
     part(box(1, 0.24, 0.02), WHITE, 1, { y: -0.2, z: 0.49 }),

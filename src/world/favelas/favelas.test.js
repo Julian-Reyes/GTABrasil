@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { BoxGeometry, Matrix4, Object3D, PlaneGeometry } from 'three'
+import { OBB } from 'three/addons/math/OBB.js'
 import { cityCols, cityRows } from '../terrain.js'
 import { planCity } from '../buildings.js'
 import { planStreets, CELL } from '../streets.js'
@@ -8,6 +10,9 @@ import { buildFavelaWorld } from './favelaWorld.js'
 import { KINDS } from './favelaPlan.js'
 import { SUB } from './favelaGround.js'
 import { FAVELA_DETAIL_MARGIN, favelaFootprintSamples, favelaOffset } from './favelaDetail.js'
+import { favelaCloseMeshes } from './favelaDetailMeshes.js'
+import { FAVELA_SIGNS, WALL_ADS } from './favelaLife.js'
+import { awningGeo } from './favelaLifeMeshes.js'
 import { slideRider } from '../collide.js'
 import { Walker } from '../../foot/walker.js'
 import { routeDistance } from '../../delivery/route.js'
@@ -128,6 +133,49 @@ test('poles, cables and parked bikes line the favela streets, off the road itsel
   // bikes at the edge of the road, on it
   for (const m of life.motos) assert.ok(ground.clearance(m.x, m.z) < 0 && ground.clearance(m.x, m.z) > -0.8)
   for (let i = 0; i < life.wires.length; i++) assert.ok(Number.isFinite(life.wires[i]))
+})
+
+test('near detail leaves every bar and shop sign, awning and wall ad clear in both favelas', () => {
+  const { life } = world
+  assert.equal(life.signs.length, houses.homes.filter(({ box }) => box.front === 1 || box.front === 2).length)
+
+  const bounds = (geometry, matrix) => {
+    const box = geometry.boundingBox
+    const oriented = new OBB().fromBox3(box)
+    const center = oriented.center.clone().applyMatrix4(matrix)
+    oriented.center.set(0, 0, 0)
+    oriented.applyMatrix4(matrix).center.copy(center)
+    return { oriented, worldBox: box.clone().applyMatrix4(matrix) }
+  }
+  const prop = new Object3D()
+  const fronts = []
+  for (const [items, geometry, name] of [
+    [life.signs, new BoxGeometry(1, 1, 1), (item) => FAVELA_SIGNS[item.slot][0]],
+    [life.awnings, awningGeo(), () => 'awning'],
+    [life.wallAds, new PlaneGeometry(1, 1), (item) => WALL_ADS[item.slot][0]],
+  ]) {
+    geometry.computeBoundingBox()
+    for (const item of items) {
+      prop.position.set(item.x, item.y, item.z)
+      prop.rotation.y = item.ry
+      prop.scale.set(item.sx, item.sy, item.sz)
+      prop.updateMatrix()
+      fronts.push({ ...bounds(geometry, prop.matrix), name: name(item) })
+    }
+  }
+
+  const near = favelaCloseMeshes(detail, houses.tanks)
+  const matrix = new Matrix4()
+  for (const mesh of near.children) {
+    mesh.geometry.computeBoundingBox()
+    // Before the first streaming update, the matrix buffer holds every planned instance.
+    for (let i = 0; i < mesh.instanceMatrix.count; i++) {
+      mesh.getMatrixAt(i, matrix)
+      const { oriented, worldBox } = bounds(mesh.geometry, matrix)
+      const blocked = fronts.find((front) => worldBox.intersectsBox(front.worldBox) && oriented.intersectsOBB(front.oriented))
+      assert.ok(!blocked, blocked && `${blocked.name} intersects detail at ${blocked.oriented.center.toArray()}`)
+    }
+  }
 })
 
 const inside = (rect, x, z) => {
