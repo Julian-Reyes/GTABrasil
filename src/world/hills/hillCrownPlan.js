@@ -6,7 +6,7 @@ import { terrainAt } from '../terrainGrid.js'
 import { matchTerrainEdge } from './terrainAppearance.js'
 
 export const CROWN_RANGE = 2500
-const SPACING = 7.5
+const SPACING = 6.65
 const ANGLES = 1440
 const TURN = 2 * Math.PI
 const MARCH = 12
@@ -20,7 +20,7 @@ function cityView(t, n, lift) {
 // Waterfront, lagoon and street approaches to the hills, in world coordinates.
 export const CROWN_VIEWS = [
   [-266, -16, 7], cityView(-700, 8, 2.4), [-1220, 16], [-1550, 30], [-2280, 25],
-  cityView(180, 64, 2.4), cityView(305, 95, 2.2),
+  cityView(60, 90, 3.4), cityView(180, 64, 2.4), cityView(305, 95, 2.2), cityView(425, 90, 3.4),
   [810, 92], [1050, -294], [1530, -820, 9], [1730, -420], [1985, -1150],
   [-460, -480, 6], [-858, -765], [-650, -1170], [-125, -885], [880, -880],
   [2030, -1640], [2530, -1880], [2890, -2410],
@@ -71,7 +71,6 @@ function reachesSkyline(horizons, x, y, z, rise) {
 export function planHillCrowns(favelaGround) {
   const cells = new Set()
   const horizons = CROWN_VIEWS.map((view) => terrainHorizon(view, cells))
-  const random = mulberry32(88271)
   const crowns = []
   const normal = new Float32Array(3), hill = new Float32Array(3), color = new Float32Array(3)
   const face = {}
@@ -87,14 +86,16 @@ export function planHillCrowns(favelaGround) {
 
   for (const cell of cells) {
     const [i, j] = cell.split(',').map(Number)
+    // A new viewpoint or a ground exclusion must not reshuffle other cells.
+    const random = mulberry32(88271 ^ Math.imul(i, 0x9e3779b1) ^ Math.imul(j, 0x85ebca77))
     const x = (i + 0.1 + random() * 0.8) * SPACING
     const z = (j + 0.1 + random() * 0.8) * SPACING
     if (Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40) continue
     const y = terrainAt(x, z)
     if (y < 18 || cityReach(x, z) < 24) continue
     const size = random()
-    const diameter = 6 + 12 * (size < 0.86 ? size ** 2.8 : size)
-    const rise = diameter * (0.34 + 0.16 * random())
+    const diameter = 5 + 13 * (size < 0.86 ? size ** 3.2 : size)
+    const rise = diameter * (0.36 + 0.20 * random())
     const pad = diameter * 0.5
     if (!reachesSkyline(horizons, x, y, z, rise)) continue
     if (FAVELAS.some((f) => y > f.hMin - rise && y < f.hMax + rise &&

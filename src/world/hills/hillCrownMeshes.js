@@ -10,7 +10,7 @@ const STREAM_RADIUS = CROWN_RANGE + STEP + 12
 
 function crownGeometry() {
   // Three uneven rings make offset lobes, with a tapered base below ground.
-  const sides = 10
+  const sides = 8
   const vertices = [0, -1.12, 0]
   const indices = []
   for (const [height, radius, swell, phase] of [
@@ -53,7 +53,7 @@ function crownMaterial() {
         attribute vec4 aCrown;
         varying vec3 vCrownBase;
         varying vec3 vCrownUp;
-        varying vec2 vCrownStyle;
+        varying vec3 vCrownStyle;
       `)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 root = (modelMatrix * instanceMatrix[3]).xyz;
@@ -61,25 +61,31 @@ function crownMaterial() {
         float fade = smoothstep(76.0, 150.0, range) * (1.0 - smoothstep(1990.0, ${CROWN_RANGE.toFixed(1)}, range));
         transformed *= fade;
         float grove = hillNoise(root.xz * 0.037 + 14.6).x;
-        vCrownBase = canopyGreens(root.xz, grove, range);
-        vCrownUp = mat3(viewMatrix) * normalize(aCrown.xyz);
-        vCrownStyle = vec2(aCrown.w, (1.0 - smoothstep(850.0, 2500.0, range)) * 0.78);
+        vCrownBase = canopyGreens(root.xz, grove);
+        vec3 slopeNormal = normalize(aCrown.xyz);
+        vCrownUp = mat3(viewMatrix) * slopeNormal;
+        vCrownStyle = vec3(aCrown.w, (1.0 - smoothstep(1000.0, 2550.0, range)) * 0.85,
+                           hillHaze(range, slopeNormal));
       `)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         ${CANOPY_GLSL}
         varying vec3 vCrownBase;
         varying vec3 vCrownUp;
-        varying vec2 vCrownStyle;
+        varying vec3 vCrownStyle;
       `)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 crownNormal = inverseTransformDirection(normalize(vNormal), viewMatrix);
-        vec3 foliage = canopyTint(vCrownBase, vCrownStyle.x, vCrownStyle.y, 0.84);
+        vec3 foliage = canopyTint(vCrownBase, vCrownStyle.x, vCrownStyle.y, 0.85 * (1.0 - uNight));
         foliage *= canopyLight(crownNormal.xz * 0.66);
         diffuseColor.rgb *= canopyNight(foliage);
       `)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = normalize(mix(vCrownUp, normal, 0.34));
+        normal = normalize(mix(vCrownUp, normal, mix(0.47, 0.34, uNight)));
+      `)
+      .replace('#include <opaque_fragment>', `
+        outgoingLight = hillAirlight(outgoingLight, vCrownStyle.z);
+        #include <opaque_fragment>
       `)
   }
   material.customProgramCacheKey = () => 'hill-crowns'
