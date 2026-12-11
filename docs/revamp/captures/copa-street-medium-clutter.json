@@ -1,0 +1,68 @@
+{
+  "view": "copa-street",
+  "quality": "medium",
+  "timeOfDay": "day",
+  "viewport": [
+    1280,
+    633
+  ],
+  "pixelRatio": 1.25,
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+  "frames": 380,
+  "frameIntervalMs": {
+    "median": 30.8,
+    "p95": 39.3,
+    "p99": 42.3,
+    "averageFps": 31.7,
+    "onePercentLowFps": 23.6
+  },
+  "render": {
+    "calls": 445,
+    "triangles": 5568353
+  },
+  "memory": {
+    "geometries": 544,
+    "textures": 76
+  },
+  "jsHeapMb": 589.8,
+  "gpu": {
+    "available": true,
+    "frames": 375,
+    "totalMs": {
+      "median": 26.44,
+      "p95": 26.76,
+      "p99": 26.88
+    },
+    "passes": {
+      "0 RenderPass": {
+        "median": 23.09,
+        "p95": 23.34,
+        "p99": 23.42
+      },
+      "1 Bloom+Vignette+ToneMapping+Grade": {
+        "median": 1.71,
+        "p95": 1.81,
+        "p99": 1.84
+      },
+      "2 SMAA": {
+        "median": 1.63,
+        "p95": 1.68,
+        "p99": 1.69
+      }
+    },
+    "shadowRedraws": 375,
+    "scenePassOnShadowRedraw": {
+      "median": 23.09,
+      "p95": 23.34,
+      "p99": 23.42
+    },
+    "cpuMs": {
+      "median": 9.2,
+      "p95": 10.7,
+      "p99": 11.6
+    }
+  },
+  "calibrationMs": 198.7,
+  "build": "profile",
+  "capturedAt": "2026-12-11T15:30:34.965Z"
+}

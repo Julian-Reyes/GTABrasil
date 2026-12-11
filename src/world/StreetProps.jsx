@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -6,6 +6,8 @@ import { game } from '../game.js'
 import { part, box, cyl, WHITE, GLOW, tableGeo, chairGeo, propMaterial } from './propParts.js'
 import CarField from './cars/CarField.jsx'
 import { signKinds } from './streetSignMeshes.js'
+import { clutterKinds } from './streetClutterMeshes.js'
+import { onTimeChange } from './env.js'
 
 // Draws the sidewalk props planned in streetProps.js, streamed: the whole
 // city's worth (tens of thousands of chairs, crates and bikes) would be
@@ -171,6 +173,7 @@ export default function StreetProps({ props }) {
       [kioskGeo(), mat, props.kiosks],
       [streetLightGeo(), mat, props.lights || []],
       ...signKinds(props, props.streets),
+      ...clutterKinds(props.clutter),
     ]
   }, [props])
   return (
@@ -183,8 +186,20 @@ export default function StreetProps({ props }) {
 
 /** Any props, as [geometry, material, items] per kind, drawn only near the rider. */
 export function StreamedProps({ kinds }) {
-  const streams = useMemo(() => kinds.map(([geometry, material, items, attrs]) => new Streamed(geometry, material, items, attrs)), [kinds])
+  const streams = useMemo(() => kinds.map(([geometry, material, items, attrs, nightOnly]) => {
+    const stream = new Streamed(geometry, material, items, attrs)
+    if (nightOnly) stream.mesh.visible = false
+    return stream
+  }), [kinds])
   const last = useRef({ x: Infinity, z: Infinity })
+
+  useEffect(() => {
+    last.current = { x: Infinity, z: Infinity }
+    const nightMeshes = streams.filter((_, i) => kinds[i][4])
+    if (nightMeshes.length) return onTimeChange((time) => {
+      for (const stream of nightMeshes) stream.mesh.visible = time === 'night'
+    })
+  }, [kinds, streams])
 
   useFrame(() => {
     const x = game.pos.x + Math.sin(game.heading) * AHEAD

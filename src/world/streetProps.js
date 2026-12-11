@@ -14,6 +14,8 @@ import { SIDEWALK, blockEdges } from './streetGrid.js'
 import { BIKE_SCALE } from '../bike/tuning.js'
 import { CAR_MODELS, MODEL } from './cars/carModels.js'
 import { planStreetSigns } from './streetSigns.js'
+import { coastPlan } from './coast.js'
+import { planStreetClutter } from './streetClutter.js'
 
 const TABLE = [0xc8141c, 0xc8141c, 0xbd1219, 0xd21c22, 0xc8141c] // the classic red plastic of a brewery's bar set, a little faded on some
 const FRUIT = [0xa11208, 0xe06a0a, 0xe2c21a, 0x3f8a1a, 0x5a1440, 0x8fbf3a]
@@ -62,7 +64,7 @@ class Occupancy {
   }
 }
 
-export function planStreetProps(plan, details, streets = null, edgeArms = null) {
+export function planStreetProps(plan, details, streets = null, edgeArms = null, coast = coastPlan()) {
   const rnd = mulberry32(9001)
   const out = { tables: [], chairs: [], crates: [], fruit: [], boards: [], motos: [], bins: [], kiosks: [], cars: [], lights: [], trees: [], solids: [] }
   const taken = new Occupancy()
@@ -186,7 +188,11 @@ export function planStreetProps(plan, details, streets = null, edgeArms = null) 
       }
     }
   }
-  if (streets) streetFurniture(out, plan, details, streets, taken)
+  if (streets) {
+    streetFurniture(out, plan, details, streets, taken)
+    out.clutter = planStreetClutter(plan, details, streets, out, coast)
+    out.solids.push(...out.clutter.solids)
+  }
   return out
 }
 
