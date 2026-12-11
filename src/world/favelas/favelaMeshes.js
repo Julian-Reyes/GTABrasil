@@ -14,7 +14,6 @@ import { SUB } from './favelaGround.js'
 import { KINDS } from './favelaPlan.js'
 import { TERRAIN_CELL, terrainAt } from '../terrainGrid.js'
 import { patchGroundShader } from '../ground/groundShader.js'
-import { patchWetGround } from '../ground/wetGround.js'
 import { patchHillShader } from '../hills/hillShader.js'
 import { matchTerrainEdge } from '../hills/terrainAppearance.js'
 
@@ -82,23 +81,13 @@ const PAVINGS = {
 function roadMaterial(paving, rank, lines = false) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 - rank * 2 })
   if (lines) m.defines = { LINES: '' }
-  m.onBeforeCompile = (shader, renderer) => {
+  m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aRoad;\nvarying vec3 vRoad;\nvarying vec2 vRoadXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;\nvRoadXZ = position.xz;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aRoad;\nvarying vec3 vRoad;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRoad;\nvarying vec2 vRoadXZ;\n' + ROAD_FRAG)
-      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-        ${PAVINGS[paving]}
-        float wetFootprint = max(fwidth(vRoad.x), fwidth(vRoad.y));
-        if (uWet > 0.0) {
-          float dampPatch = wetPatch(vRoadXZ, wetFootprint);
-          float dryTracks = ${paving === 'asphalt' ? 'band(abs(vRoad.x) - vRoad.z * 0.45, 0.35)' : '0.0'};
-          vec2 gutter = wetGutter(vRoad.y + step(0.0, vRoad.x) * 23.0, vRoad.z - abs(vRoad.x), wetFootprint, dampPatch);
-          groundWetness = min(1.0, dampPatch * (1.0 - 0.65 * dryTracks) + gutter.x);
-          groundPuddle = 0.65 * gutter.y;
-        }`)
-    patchWetGround(shader, renderer)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRoad;\n' + ROAD_FRAG)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + PAVINGS[paving])
   }
   m.customProgramCacheKey = () => `favela-road-${paving}-${lines}`
   return m

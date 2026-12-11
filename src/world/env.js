@@ -13,7 +13,6 @@ export const FOG_COLOR = new THREE.Color()
 export const HORIZON = new THREE.Color()
 export const ZENITH = new THREE.Color()
 export const NIGHT = { value: 0 }
-export const WET = { value: 0 } // uWet, the strength of the damp ground at night
 
 export const TIMES = {
   day: {
@@ -63,7 +62,6 @@ export function setTimeOfDay(time) {
   FOG.near = p.fogNear
   FOG.far = p.fogFar
   NIGHT.value = t === 'night' ? 1 : 0
-  WET.value = NIGHT.value
   for (const fn of listeners) fn(t, p)
 }
 

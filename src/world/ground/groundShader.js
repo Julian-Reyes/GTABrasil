@@ -12,15 +12,6 @@ const materials = {
   concrete:      [2.1, 0.120, 0.62, 0.38, 0.72, 0.96],
 }
 
-export const TYRE_WEAR_GLSL = /* glsl */ `
-  // Two soft wear bands across each traffic lane, set in road coordinates.
-  float tyreWear(float across, float laneWidth, float px) {
-    float offset = abs(fract(across / laneWidth) - 0.5) * laneWidth;
-    float track = abs(offset - laneWidth * 0.24);
-    return (1.0 - smoothstep(0.13, 0.46 + px, track)) * (1.0 - smoothstep(0.15, 0.7, px));
-  }
-`
-
 const SHARED = /* glsl */ `
   varying vec2 vGroundXZ;
   const vec4 NO_GROUND_DETAIL = vec4(1.0, 0.0, 0.0, 0.0);
@@ -52,7 +43,12 @@ const SHARED = /* glsl */ `
     return mix(NO_GROUND_DETAIL, vec4(tone, slope, rough), coverage);
   }
 
-  ${TYRE_WEAR_GLSL}
+  // Two soft wear bands across each traffic lane, set in road coordinates.
+  float tyreWear(float across, float laneWidth, float px) {
+    float offset = abs(fract(across / laneWidth) - 0.5) * laneWidth;
+    float track = abs(offset - laneWidth * 0.24);
+    return (1.0 - smoothstep(0.13, 0.46 + px, track)) * (1.0 - smoothstep(0.15, 0.7, px));
+  }
 `
 
 function materialGLSL(set) {

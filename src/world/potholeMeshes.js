@@ -4,7 +4,6 @@
 // shape comes from the fragment shader (a per-instance seed bends the
 // outline), so no two are alike. A couple of thousand quads in one draw call.
 import * as THREE from 'three'
-import { patchWetGround } from './ground/wetGround.js'
 
 const UP = new THREE.Vector3(0, 1, 0)
 
@@ -14,7 +13,7 @@ export function potholeMesh(potholes) {
   const seeds = new Float32Array(n)
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, transparent: true, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })
-  material.onBeforeCompile = (shader, renderer) => {
+  material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aSeed;\nvarying float vSeed;\nvarying vec2 vP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeed = aSeed;\nvP = position.xz * 2.0;')
@@ -39,15 +38,7 @@ export function potholeMesh(potholes) {
         rim = mix(rim, vec3(0.36, 0.35, 0.33), (1.0 - smoothstep(1.0, 1.09, d)) * (0.6 + 0.4 * grit));
         diffuseColor.rgb = d < 1.0 ? hole : rim;
         diffuseColor.a = d < 1.0 ? 1.0 : (1.0 - smoothstep(1.05, 1.55, d + 0.25 * grit)) * 0.9;
-        if (diffuseColor.a < 0.01) discard;
-        if (uWet > 0.0) {
-          // A subset of holes holds water, leaving the jagged lip above it.
-          float aa = clamp(fwidth(d), 0.025, 0.15);
-          float fill = step(0.55, vSeed) * (1.0 - smoothstep(0.79 - aa, 0.79 + aa, d));
-          groundWetness = fill;
-          groundPuddle = fill;
-        }`)
-    patchWetGround(shader, renderer)
+        if (diffuseColor.a < 0.01) discard;`)
   }
   material.customProgramCacheKey = () => 'pothole'
   const mesh = new THREE.InstancedMesh(geometry, material, n)

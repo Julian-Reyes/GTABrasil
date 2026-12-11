@@ -12,7 +12,6 @@ import { favelaWorld } from './favelas/favelaWorld.js'
 import { HOLE } from '../interiors/hole.js'
 import { JARDIM_GROUND_GLSL } from './jardim.js'
 import { patchGroundShader } from './ground/groundShader.js'
-import { patchWetGround } from './ground/wetGround.js'
 import { patchHillShader } from './hills/hillShader.js'
 import { terrainAppearance } from './hills/terrainAppearance.js'
 
@@ -273,18 +272,12 @@ const GROUND_FRAG = /* glsl */ `
       ground *= cityDetail.x;
     }
 
-    float dampPatch = 0.0;
-    if (uWet > 0.0 && (road > 0.001 || dot(weights, vec3(1.0)) > 0.0)) {
-      dampPatch = wetPatch(vXZ, px);
-      groundWetness = dampPatch * dot(weights, vec3(1.0, 0.84, 0.95)) * (1.0 - road) * cityMask;
-    }
     if (road > 0.001) {
       // worn and patched in broad strokes, with the aggregate's grain up close (which also breaks up banding in the dark)
       vec3 asphalt = ASPHALT * (0.86 + 0.28 * vnoise(vXZ * 0.15));
       asphalt *= 1.0 + 0.22 * (hash12(floor(vXZ * 30.0)) - 0.5) * (1.0 - smoothstep(0.01, 0.04, px));
       float paint = 0.0, yellow = 0.0;
       float repair = 0.0, worn = 0.0, cover = 0.0;
-      float dryTracks = 0.0;
       bool inV = armV > 0.5 && ao.x < hw.x;
       bool inH = armH > 0.5 && ao.y < hw.y;
       if (inV != inH) {
@@ -316,8 +309,8 @@ const GROUND_FRAG = /* glsl */ `
         repair = step(0.45, h2) * band(ak, patchA, patchA + 2.0 + h3 * 4.0, px) * band(lat * sign(h3 - 0.5), 0.2, 1.4 + h1 * 2.4, px);
         asphalt *= 1.0 - 0.28 * repair;
         float laneWidth = (hi - lo) / (nLanes * mix(2.0, 1.0, oneWay));
-        dryTracks = tyreWear(lat - lo, laneWidth, pxL) * step(lo, lat) * step(lat, hi) * smoothstep(0.0, 4.0, ak);
-        worn = dryTracks * (0.35 + 0.65 * macro) * uGroundReady_asphalt;
+        worn = tyreWear(lat - lo, laneWidth, pxL) * step(lo, lat) * step(lat, hi)
+          * smoothstep(0.0, 4.0, ak) * (0.35 + 0.65 * macro) * uGroundReady_asphalt;
         float crack = abs(lat - (h2 - 0.5) * 5.0 - 0.6 * sin(aa * 0.7 + h1 * 6.3) - 0.2 * sin(aa * 2.3));
         asphalt *= 1.0 - 0.25 * (1.0 - smoothstep(0.02, 0.02 + px, crack)) * step(0.7, h3) * fine;
         // a manhole cover in the middle of each stretch, out in the traffic lanes
@@ -374,15 +367,6 @@ const GROUND_FRAG = /* glsl */ `
       ground = mix(ground, asphalt, road);
       roadDetail.yzw *= (1.0 - 0.72 * max(paint, yellow)) * (1.0 - cover);
       cityDetail = mix(cityDetail, roadDetail, road);
-      if (uWet > 0.0) {
-        bool vertical = q.x < q.y;
-        float gutterAlong = (vertical ? vXZ.y : vXZ.x) + 13.7 * (vertical ? J.x : J.y)
-          + 23.0 * step(0.0, vertical ? o.x : o.y);
-        vec2 gutter = wetGutter(gutterAlong, -inner, px, dampPatch);
-        float bare = (1.0 - 0.65 * max(paint, yellow)) * (1.0 - cover) * road * cityMask;
-        groundWetness += min(1.0, (0.10 + 0.90 * dampPatch) * (1.0 - 0.42 * dryTracks) + gutter.x) * bare;
-        groundPuddle = gutter.y * bare;
-      }
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, ground, cityMask);
     groundDetail = mix(groundDetail, cityDetail, cityMask);
@@ -408,7 +392,6 @@ const GROUND_FRAG = /* glsl */ `
     float jockeyMask = cityMask * smoothstep(-12.0, -9.0, jd);
     diffuseColor.rgb = mix(diffuseColor.rgb, jc, jockeyMask);
     groundDetail = mix(groundDetail, mix(NO_GROUND_DETAIL, sand, track * (1.0 - railPaint)), jockeyMask);
-    if (uWet > 0.0) { groundWetness *= 1.0 - jockeyMask; groundPuddle *= 1.0 - jockeyMask; }
     hillCover *= 1.0 - jockeyMask;
   }
 
@@ -431,10 +414,6 @@ const GROUND_FRAG = /* glsl */ `
     vec4 detail = pavingDetail(groundUV, macro, vec3(0.0, sidewalk, granite * (1.0 - sidewalk)));
     diffuseColor.rgb = mix(diffuseColor.rgb, jc * detail.x, garden);
     groundDetail = mix(groundDetail, detail, garden);
-    if (uWet > 0.0) {
-      groundWetness = mix(groundWetness, 0.7 * wetPatch(vXZ, px) * max(sidewalk, granite), garden);
-      groundPuddle *= 1.0 - garden;
-    }
     hillCover *= 1.0 - garden;
   }
 
@@ -462,14 +441,6 @@ const GROUND_FRAG = /* glsl */ `
     roadDetail.yzw *= 1.0 - 0.72 * ldash;
     vec4 detail = mix(mix(NO_GROUND_DETAIL, stone, edge), roadDetail, max(avenue, cycle));
     groundDetail = mix(groundDetail, mix(detail, slabs, sidewalk), lakeMask);
-    if (uWet > 0.0) {
-      float dampPatch = wetPatch(vXZ, px);
-      vec2 gutter = wetGutter(lap + step(33.0, ld) * 23.0, min(ld - 28.0, 38.0 - ld), px, dampPatch);
-      float roadWet = avenue * (1.0 - 0.65 * ldash);
-      groundWetness = mix(groundWetness, dampPatch * max(max(edge, cycle), sidewalk * 0.86)
-        + roadWet * min(1.0, 0.10 + 0.90 * dampPatch + gutter.x), lakeMask);
-      groundPuddle = mix(groundPuddle, gutter.y * roadWet, lakeMask);
-    }
     hillCover *= 1.0 - lakeMask;
   }
 
@@ -554,7 +525,6 @@ export default function Terrain() {
           .replace('#include <color_fragment>', '#include <color_fragment>\n' + GROUND_FRAG)
         patchGroundShader(shader, renderer, ['asphalt', 'asphalt_patch', 'pavers', 'granite', 'concrete', 'sand'])
         patchHillShader(shader)
-        patchWetGround(shader, renderer, true)
       }
       material.customProgramCacheKey = () => (cut ? `terrain-${cut}` : 'terrain')
       return material
