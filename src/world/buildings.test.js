@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { planCity, planDetails, facadeAt, PASTILHA_FINISH, GROUND_FLOOR, UPPER_FLOOR, PARAPET, FACES, districtAt, SHOPS, SHOP_KIND, GROUND_INSET, BUILDING_NAMES, GARAGE_SLOT } from './buildings.js'
+import { planCity, planDetails, facadeAt, shopfrontAt, walkInKind, SHOP_SURROUND, PASTILHA_FINISH, GROUND_FLOOR, UPPER_FLOOR, PARAPET, FACES, districtAt, SHOPS, SHOP_KIND, GROUND_INSET, BUILDING_NAMES, GARAGE_SLOT } from './buildings.js'
 import { CITY, cityCols } from './terrain.js'
 import { blockEdges } from './streetGrid.js'
 import { onSeafront } from './coast.js'
@@ -19,6 +19,28 @@ test('the plan is the same on every load', () => {
   const again = planCity()
   assert.equal(again.buildings.length, plan.buildings.length)
   assert.deepEqual(again.buildings[123], plan.buildings[123])
+})
+
+test('street finishes vary by bay position independently of the room seed', () => {
+  const { storefronts } = planDetails(plan.buildings)
+  const surrounds = new Set(), shutters = new Set(), grilles = new Set()
+  for (const shop of storefronts.filter((s) => s.slot >= 0)) {
+    const look = shopfrontAt(shop)
+    assert.deepEqual(shopfrontAt({ ...shop, seed: shop.seed + 0.25 }), look)
+    assert.ok(look.seed >= 0 && look.seed < 1)
+    surrounds.add(look.surround)
+    if (shop.closed) {
+      assert.equal(look.grille, 0)
+      shutters.add(look.perforated)
+    } else {
+      assert.equal(look.perforated, false)
+      if (walkInKind(shop.slot)) assert.equal(look.grille, 0)
+      grilles.add(look.grille)
+    }
+  }
+  assert.deepEqual(surrounds, new Set(Object.values(SHOP_SURROUND)))
+  assert.deepEqual(shutters, new Set([false, true]))
+  assert.deepEqual(grilles, new Set([-1, 0, 1]))
 })
 
 test('buildings stay off the street and sidewalk, and never overlap', () => {

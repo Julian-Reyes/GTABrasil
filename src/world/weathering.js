@@ -124,6 +124,23 @@ export const WEAR_GLSL = /* glsl */ `
     }
     return c;
   }
+  // At street level the same baked channels give the splash band, tide line and runs below the shop head.
+  // dpdx/dpdy come from continuous wall coordinates before the callers branch on material or distance.
+  vec3 wStreetGrime(vec3 c, vec2 p, vec2 dpdx, vec2 dpdy, float below, float wear, float detail) {
+    vec4 g = vec4(0.50, 0.43, 0.40, 0.50);
+    if (detail > 0.0) {
+      g = mix(g, textureGrad(uWearTex, p / ${WEAR_TILE.toFixed(1)}, dpdx / ${WEAR_TILE.toFixed(1)}, dpdy / ${WEAR_TILE.toFixed(1)}), detail);
+    }
+    float h = max(0.0, p.y);
+    float splashTop = clamp(0.17 + 0.16 * wear + 0.24 * (g.a - 0.5) + 0.10 * (g.g - 0.43), 0.06, 0.40);
+    float splash = 1.0 - smoothstep(splashTop - 0.13, splashTop + 0.03, h);
+    float damp = 1.0 - smoothstep(0.07, 0.18 + wear * (0.40 + 0.65 * g.a), h);
+    float runs = smoothstep(0.43, 0.69, g.g) * exp2(-max(below, 0.0) / (0.26 + 0.80 * g.b));
+    runs += 0.22 * exp2(-max(below, 0.0) * 4.0);
+    float amount = (0.16 + 0.42 * wear) * splash * (0.72 + 0.48 * g.r)
+      + wear * (0.25 * damp + 0.75 * runs + 0.25 * smoothstep(0.40, 0.75, g.r));
+    return mix(c, c * vec3(0.29, 0.34, 0.25), clamp(amount, 0.0, 0.87));
+  }
   // Where the paint and render have come away: 0 sound, 1 the render shows, 2 the brick behind it.
   // edge: metres to the wall's nearest corner.
   float wPeel(vec2 p, float wear, float edge, float h, float seed) {

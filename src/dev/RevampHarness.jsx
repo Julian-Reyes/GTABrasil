@@ -53,6 +53,8 @@ export const REVAMP_VIEWS = {
     label: 'Corcovado over the Lagoa', spot: { x: -460, z: -470, heading: 3.1 },
     eye: [-460, 6, -480], look: [340, 260, -1480], fov: 55,
   },
+  shops: { label: 'Copacabana shopfronts at street level', spot: { x: 388, z: -350, heading: 0 }, eye: [386, 4.5, -344], look: [401, 4.9, -362], fov: 58 },
+  'night-shops': { label: 'Copacabana shopfronts at night', spot: { x: 388, z: -350, heading: 0 }, eye: [386, 4.5, -344], look: [401, 4.9, -362], fov: 58, time: 'night' },
   cinelandia: {
     label: 'Cinelândia and the Theatro Municipal', spot: { x: 2700, z: -1866, heading: 3.4 },
     eye: [2688, 6, -1858], look: [2722, 12, -1905], fov: 58,

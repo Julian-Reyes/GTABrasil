@@ -1,12 +1,14 @@
 import * as THREE from 'three'
 import { SUN_DIR, SUN_COLOR, FOG_COLOR, NIGHT } from './env.js'
 import { makeInstanced } from './instancing.js'
+import { groundAt } from './collide.js'
 import { HOLE } from '../interiors/hole.js'
 import { OVEN_WIDTH, ROOM } from '../interiors/interiorPlan.js'
-import { planDetails, facadeAt, PASTILHA_FINISH, SIGN_COUNT, SHOPS, SHUTTER as SHUTTER_HEX, BUILDING_NAMES, NAME_COUNT, GARAGE_SLOT, GROUND_FLOOR, UPPER_FLOOR, STYLE, PIZZA_SLOT, districtAt } from './buildings.js'
+import { planDetails, facadeAt, shopfrontAt, PASTILHA_FINISH, SIGN_COUNT, SHOPS, SHUTTER as SHUTTER_HEX, BUILDING_NAMES, NAME_COUNT, GARAGE_SLOT, GROUND_FLOOR, UPPER_FLOOR, STYLE, PIZZA_SLOT, districtAt } from './buildings.js'
 import { WEAR_GLSL, wearTexture } from './weathering.js'
 
 const ROOM_COUNTER_BACK = ROOM.counterBack
+const SHOP_SPILL_FAR = 110
 
 // Draws the planned buildings (buildings.js). Each building is one instanced
 // box whose facade is drawn in the fragment shader from a few numbers per
@@ -96,6 +98,121 @@ export function wearAt(x, z, { seafront = false, raw = false } = {}) {
   return Math.min(1, w)
 }
 
+const POSTERS = [
+  ['SAMBA', 'RODA DA LADEIRA', 'SEXTA · BOA NOITE', '#c99043', '#482719'],
+  ['BAILE', 'BATIDA DA RUA', 'SÁBADO · PISTA LIVRE', '#ae526a', '#3d2346'],
+  ['SARAU', 'VERSOS NA CALÇADA', 'TRAGA SEU POEMA', '#79a3a3', '#223944'],
+  ['SUMIU', 'GATA PITANGA', 'DEIXE RECADO NO BAR', '#ddd6c4', '#50453c', true],
+  ['SHOW', 'TRIO DA MARÉ MANSA', 'DOMINGO · AO VIVO', '#c9b565', '#28453a'],
+  ['FORRÓ', 'PÉ DE CIMENTO', 'SÁBADO · NA PRAÇA', '#bf7460', '#4c302d'],
+  ['FEIRA', 'TROCA DE VINIL', 'DOMINGO · NA ESQUINA', '#9d9cb0', '#3e3640'],
+  ['SUMIU', 'GATO PINGADO', 'AVISE NA PADARIA', '#d8d1bc', '#3d3c40', true],
+]
+
+// One sample gives the whole cluster: scraps of the old bill, a torn new sheet and a small sticker.
+function posterAtlas() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 256
+  const ctx = canvas.getContext('2d')
+  for (const [i, [title, name, note, paper, ink, cat]] of POSTERS.entries()) {
+    const grain = (n) => wearHash(i + 1, n + 1)
+    const t = i * 27
+    ctx.save()
+    ctx.translate((i % 4) * 128 + 64, Math.floor(i / 4) * 128 + 64)
+    const sheet = (x, y, w, h, angle, color, paint) => {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(angle)
+      ctx.beginPath()
+      ctx.moveTo(0, 1)
+      for (let k = 1; k <= 8; k++) ctx.lineTo(w * k / 8, grain(t + k) * 4)
+      ctx.lineTo(w - 2, h * 0.52)
+      ctx.lineTo(w - 7, h * 0.57)
+      ctx.lineTo(w - 1, h * 0.62)
+      for (let k = 8; k >= 0; k--) ctx.lineTo(w * k / 8, h - grain(t + 15 + k) * (k === 2 ? 16 : 7))
+      ctx.lineTo(3, h * 0.40)
+      ctx.closePath()
+      ctx.clip()
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, w, h)
+      paint?.()
+      for (let k = 0; k < 80; k++) {
+        ctx.fillStyle = k % 3 === 0 ? '#64534530' : '#fff8d730'
+        ctx.fillRect(w * grain(k * 3 + 1), h * grain(k * 3 + 2), 1 + 5 * grain(k * 3 + 3), 1 + grain(k * 3))
+      }
+      ctx.restore()
+    }
+    sheet(-48, -40, 84, 97, -0.13, i % 2 === 0 ? '#aea394' : '#a18d73', () => {
+      ctx.fillStyle = '#725948'
+      ctx.fillRect(7, 10, 70, 5)
+      ctx.fillRect(10, 83, 63, 3)
+    })
+    sheet(-37 + 10 * grain(90), -56, 81, 98, (grain(94) - 0.5) * 0.21, paper, () => {
+      ctx.fillStyle = ink
+      ctx.textAlign = 'center'
+      ctx.font = cat ? 'bold 18px sans-serif' : '900 italic 19px sans-serif'
+      ctx.fillText(title, 40, 24, 72)
+      if (cat) {
+        // The charcoal silhouette printed on the lost-cat sheet.
+        ctx.fillRect(17, 29, 46, 34)
+        ctx.fillStyle = '#c5b7a0'
+        ctx.beginPath()
+        ctx.moveTo(29, 39)
+        ctx.lineTo(31, 32)
+        ctx.lineTo(38, 38)
+        ctx.lineTo(46, 38)
+        ctx.lineTo(51, 33)
+        ctx.lineTo(53, 46)
+        ctx.quadraticCurveTo(54, 58, 41, 59)
+        ctx.quadraticCurveTo(27, 57, 29, 39)
+        ctx.fill()
+        ctx.fillStyle = ink
+        ctx.fillRect(34, 46, 4, 2)
+        ctx.fillRect(44, 46, 4, 2)
+      } else {
+        ctx.strokeStyle = ink
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        for (let k = 0; k < 4; k++) {
+          ctx.moveTo(8, 43 + k * 4)
+          ctx.quadraticCurveTo(28, 22 + k * 4, 45, 45 + k * 2)
+          ctx.quadraticCurveTo(59, 61 + k * 2, 73, 35 + k * 4)
+        }
+        ctx.stroke()
+      }
+      ctx.font = 'bold 10px sans-serif'
+      ctx.fillText(name, 40, 74, 72)
+      ctx.font = '7px sans-serif'
+      ctx.fillText(note, 40, 84, 68)
+    })
+    ctx.translate(20 + grain(98) * 8, 34)
+    ctx.rotate(0.16)
+    ctx.fillStyle = '#ddd0ab'
+    ctx.fillRect(0, 0, 28, 13)
+    ctx.fillStyle = '#654f3f'
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 7px sans-serif'
+    ctx.fillText(i % 2 ? 'SARAU' : 'SOM', 14, 9)
+    ctx.restore()
+  }
+  const atlas = new THREE.CanvasTexture(canvas)
+  atlas.colorSpace = THREE.SRGBColorSpace
+  return atlas
+}
+
+const POSTER_GLSL = /* glsl */ `
+  uniform sampler2D uPosters;
+  vec4 pastedPaper(vec2 q, vec2 dx, vec2 dy, float seed, float wear, float fade) {
+    if (max(abs(q.x), abs(q.y)) >= 0.5) return vec4(0.0);
+    float i = floor(seed * ${POSTERS.length.toFixed(1)});
+    vec2 slot = vec2(mod(i, 4.0), 1.0 - floor(i / 4.0));
+    vec2 scale = vec2(0.25, 0.5);
+    vec4 paper = textureGrad(uPosters, (slot + 0.5 + q * 0.97) * scale, dx * scale * 0.97, dy * scale * 0.97);
+    return vec4(wFade(paper.rgb, 0.35 + 0.55 * wear), paper.a * fade * 0.89);
+  }
+`
+
 const FACADE = /* glsl */ `
   float winMask = 0.0;
   float windowArea = 0.0; // includes shutters and frames that should also skip wall weathering
@@ -135,7 +252,8 @@ const FACADE = /* glsl */ `
     sunFacing = dot(outward, uSunDir.xz);
     float W = xFace ? vBoxSize.z : vBoxSize.x;
     float u = (xFace ? vBoxPos.z : vBoxPos.x) + 0.5 * W; // metres along the wall
-    vec2 footprint = max(fwidth(vec2(u, h)), vec2(1e-4)); // metres per pixel along and up the wall
+    vec2 wallDx = dFdx(vec2(u, h)), wallDy = dFdy(vec2(u, h));
+    vec2 footprint = max(abs(wallDx) + abs(wallDy), vec2(1e-4)); // metres per pixel along and up the wall
     float px = max(footprint.x, footprint.y);
     float aa = px * 0.75;
     float fade = smoothstep(0.1, 0.3, px); // small detail fades to its average tone with distance
@@ -194,9 +312,9 @@ const FACADE = /* glsl */ `
         col = kind > 2.5 && tileMode > 0.5
           ? uPastilha[int(vFacade.x)] * pastilha(vec2(u, h), pitch, footprint, distanceFade)
           : cladding(kind, wall, u, h, px);
-        float plinth = 1.0 - smoothstep(0.27 - aa, 0.27 + aa, h);
-        col *= mix(1.0, 0.38, plinth);
-        cladGloss = abs(kind - 1.0) < 0.5 ? (1.0 - fade) * (1.0 - 0.5 * plinth) : 0.0;
+        float plinth = 1.0 - smoothstep(0.14 - aa, 0.14 + aa, h);
+        col *= mix(1.0, 0.62, plinth);
+        cladGloss = abs(kind - 1.0) < 0.5 ? (1.0 - fade) * mix(0.25, 1.0, smoothstep(0.08, 0.58, h)) : 0.0;
       } else if (groundKind < 2.5) {
         // house: painted base band, a door and a window
         col = mix(col, vAccent, 1.0 - smoothstep(0.95 - aa, 0.95 + aa, h));
@@ -260,7 +378,7 @@ const FACADE = /* glsl */ `
           vec2 sun = vec2(dot(tangent, uSunDir.xz), uSunDir.y) / max(sunFacing, 0.08);
           float r = bHash(vec2(floor(u / panel), f) + fs * 91.0);
           float glazing, transmit, depth;
-          vec3 pane = apartmentPane(q, size, jamb, ribbon || balcony, service, vFacade.w > 0.5,
+          vec3 pane = apartmentPane(q, size, jamb, ribbon || balcony, service, mod(vFacade.w, 2.0) > 0.5,
             sight, sun, sunFacing, r, footprint, wall, glazing, transmit, depth);
           // The detailed pane includes frame and reveal. Keep the outer edge in wall colour.
           col = mix(col, pane, opening * near_);
@@ -405,7 +523,8 @@ const FACADE = /* glsl */ `
       float below = h < ${GROUND_FLOOR.toFixed(1)} ? -upper : min(${UPPER_FLOOR.toFixed(1)} - fy, fy < 0.9 ? 0.9 - fy : 99.0);
       below = min(below, topH - h);
       vec2 wp = vec2(u + fs * 41.0, h);
-      float clean = (h < ${GROUND_FLOOR.toFixed(1)} && groundKind < 1.5) ? 0.5 : 1.0; // granite and stone hold up better than paint
+      bool clad = h < ${GROUND_FLOOR.toFixed(1)} && street > 0.5 && groundKind < 1.5 && vMore.w >= 4.0;
+      float clean = clad ? 0.5 : 1.0; // granite and stone hold up better than paint
       vec3 aged = mix(col, wFade(col, wear * clean), wall_);
       // paint and render coming away: apartment towers less than shops, houses and raw fronts
       float peelWear = wear * clean * (style < 0.5 ? 0.6 : 1.0) * wall_ * (street < 0.5 ? 0.7 : 1.0) * (1.0 - 0.85 * max(tiled, screen));
@@ -414,7 +533,9 @@ const FACADE = /* glsl */ `
         aged = wUnder(aged, peel, wp, px, fs * 5.0);
       }
       aged *= 1.0 - 0.65 * wCrack(wp, wear * wall_, px, fs * 3.0);
-      aged = wGrime(aged, wp, below, h, wear * mix(0.6, 1.0, wall_), px, fs * 7.0);
+      if (h >= ${GROUND_FLOOR.toFixed(1)}) {
+        aged = wGrime(aged, wp, below, h, wear * mix(0.6, 1.0, wall_), px, fs * 7.0);
+      }
       // pichação: along the ground floor (on worn streets), climbing blank party walls, and right along the
       // parapet of a worn tower block
       float tagSeed = floor(fs * 97.0);
@@ -428,12 +549,36 @@ const FACADE = /* glsl */ `
       aged = mix(aged, ink, tags * wall_ * 0.9);
       col = aged;
     }
+    if (style < 3.5 && h < ${GROUND_FLOOR.toFixed(1)} && glazingArea < 0.62) {
+      vec2 p = vec2(u, h);
+      float near = (1.0 - smoothstep(0.035, 0.14, px)) * (1.0 - smoothstep(65.0, 130.0, -vViewPosition.z));
+      float ledge = floor(vFacade.w * 0.5) == bit && h < 3.0 ? 3.0 : ${GROUND_FLOOR.toFixed(1)};
+      float wallMask = 1.0 - clamp(glazingArea * 1.6, 0.0, 1.0);
+      vec3 aged = wStreetGrime(col, p + vec2(fs * 31.0, 0.0), wallDx, wallDy, ledge - h, vWear, near);
+      if (h > 0.58 && h < 2.18 && near > 0.0 && (street < 0.5 || abs(groundKind - 1.0) < 0.5)) {
+        // The spaces between the shop quads, or wider stretches of exposed party wall.
+        float span = street > 0.5 ? W - 0.8 : W;
+        float bays = max(1.0, floor(span / (street > 0.5 ? 3.6 : 2.8)));
+        float bay = span / bays;
+        float cell = (u - 0.5 * W) / bay + 0.5 * bays + (street < 0.5 ? 0.0 : 0.5);
+        vec2 key = vec2(floor(cell), fs * 113.0);
+        float chance = wHash(key);
+        if (chance < 0.30 + vWear * 0.42) {
+          vec2 size = street > 0.5 ? vec2(0.49, 0.71) : vec2(0.75, 1.03);
+          float centre = 1.1 + 0.54 * wHash(key + 2.7);
+          vec2 q = vec2((fract(cell) - 0.5) * bay, h - centre) / size;
+          vec4 paper = pastedPaper(q, wallDx / size, wallDy / size, wHash(key + 6.3), vWear, near);
+          aged = mix(aged, paper.rgb, paper.a);
+        }
+      }
+      col = mix(col, aged, wallMask);
+    }
     col *= mix(0.74, 1.0, smoothstep(-1.0, 6.0, h)); // grime and shade toward the street
   }
   diffuseColor.rgb = col;
 `
 
-function facadeMaterial() {
+function facadeMaterial(posters) {
   const mat = flatMat()
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDir = { value: SUN_DIR }
@@ -443,6 +588,7 @@ function facadeMaterial() {
     shader.uniforms.uWinShutter = { value: WINDOW_SHUTTER }
     shader.uniforms.uPastilha = { value: PASTILHA }
     shader.uniforms.uWearTex = { value: wearTexture() }
+    shader.uniforms.uPosters = { value: posters }
     shader.uniforms.uHoleAt = HOLE.at
     shader.uniforms.uHoleAxes = HOLE.axes
     shader.vertexShader = shader.vertexShader
@@ -494,9 +640,10 @@ function facadeMaterial() {
         varying vec4 vMore;
         varying vec3 vAccent;
         varying float vWear;
-        varying vec4 vFacade; // tile palette, signed cobogo face, signed brise face, wooden frames
+        varying vec4 vFacade; // tile palette, signed cobogo face, signed brise face, marquise face and wooden frames
         varying vec2 vBoxAxis; // the box's local +x in the world xz plane
         ${WEAR_GLSL}
+        ${POSTER_GLSL}
         float bHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vNoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -721,82 +868,142 @@ const SIGN_STYLES = [
   { background: '#f4efe4', text: '#1d4f91', border: '#1d4f91' },
 ]
 
+const signStyle = (slot) => SHOPS[slot][1] === 'pharmacy'
+  ? { background: '#1f9d55', text: '#ffffff' }
+  : SIGN_STYLES[slot % SIGN_STYLES.length]
+
 function signAtlas() {
   const canvas = document.createElement('canvas')
   canvas.width = SIGN_COLUMNS * SIGN_W
-  canvas.height = SIGN_ROWS * SIGN_H
-  const ctx = canvas.getContext('2d')
+  canvas.height = 2 * SIGN_ROWS * SIGN_H
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  for (let slot = 0; slot < SIGN_COUNT; slot++) {
-    const x = (slot % SIGN_COLUMNS) * SIGN_W
-    const y = Math.floor(slot / SIGN_COLUMNS) * SIGN_H
+  for (let i = 0; i < 2 * SIGN_COUNT; i++) {
+    const slot = i % SIGN_COUNT
+    const painted = i >= SIGN_COUNT
+    const x = (i % SIGN_COLUMNS) * SIGN_W
+    const y = Math.floor(i / SIGN_COLUMNS) * SIGN_H
     const [text, kind] = SHOPS[slot]
     const pharmacy = kind === 'pharmacy'
-    const style = pharmacy ? { background: '#1f9d55', text: '#ffffff', border: '#ffffff' } : SIGN_STYLES[slot % SIGN_STYLES.length]
-    ctx.fillStyle = style.background
-    ctx.fillRect(x, y, SIGN_W, SIGN_H)
-    ctx.strokeStyle = style.border
-    ctx.lineWidth = 3
-    ctx.strokeRect(x + 5.5, y + 5.5, SIGN_W - 11, SIGN_H - 11)
+    const style = signStyle(slot)
+    if (!painted) {
+      ctx.strokeStyle = style.border ?? style.text
+      ctx.lineWidth = 3
+      ctx.strokeRect(x + 5.5, y + 5.5, SIGN_W - 11, SIGN_H - 11)
+    }
     ctx.fillStyle = style.text
     const room = pharmacy ? SIGN_W - 80 : SIGN_W - 30
-    let size = 40
-    do {
-      ctx.font = `900 ${size}px "Arial Black", "Helvetica Neue", Arial, sans-serif`
-      size -= 2
-    } while (ctx.measureText(text).width > room && size > 12)
-    ctx.fillText(text, x + SIGN_W / 2 + (pharmacy ? 22 : 0), y + SIGN_H / 2 + 2)
+    const cx = x + SIGN_W / 2 + (pharmacy ? 22 : 0)
+    if (painted) {
+      // A sign painter's baseline and slant vary a little from letter to letter.
+      const letters = Array.from(text)
+      let size = 40, widths, width
+      do {
+        ctx.font = `bold italic ${size}px Georgia, serif`
+        widths = letters.map((letter) => ctx.measureText(letter).width)
+        width = widths.reduce((sum, advance) => sum + advance, 0)
+        size -= 2
+      } while (width > room && size > 12)
+      let cursor = cx - width / 2
+      letters.forEach((letter, k) => {
+        const shift = wearHash(slot + 2, k + 1) - 0.5
+        ctx.save()
+        ctx.translate(cursor + widths[k] / 2, y + SIGN_H / 2 + 4 * shift)
+        ctx.rotate(shift * 0.13)
+        ctx.fillText(letter, 0, 0)
+        ctx.restore()
+        cursor += widths[k]
+      })
+    } else {
+      let size = 40
+      do {
+        ctx.font = `900 ${size}px "Arial Black", "Helvetica Neue", Arial, sans-serif`
+        size -= 2
+      } while (ctx.measureText(text).width > room && size > 12)
+      ctx.fillText(text, cx, y + SIGN_H / 2 + 2)
+    }
     if (pharmacy) {
-      // the green-cross sign: a white plus at the left end
       ctx.fillRect(x + 28, y + 14, 12, 36)
       ctx.fillRect(x + 16, y + 26, 36, 12)
     }
   }
-  const texture = new THREE.CanvasTexture(canvas)
+  // Mipmap the finished boards in RGB. Use the original ink coverage in alpha for night lighting.
+  const ink = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+  ctx.globalCompositeOperation = 'destination-over'
+  for (let i = 0; i < 2 * SIGN_COUNT; i++) {
+    ctx.fillStyle = signStyle(i % SIGN_COUNT).background
+    ctx.fillRect((i % SIGN_COLUMNS) * SIGN_W, Math.floor(i / SIGN_COLUMNS) * SIGN_H, SIGN_W, SIGN_H)
+  }
+  const boards = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+  const pixels = new Uint8Array(boards.length)
+  const stride = canvas.width * 4
+  for (let y = 0; y < canvas.height; y++) {
+    const src = y * stride, dst = (canvas.height - 1 - y) * stride
+    pixels.set(boards.subarray(src, src + stride), dst)
+    for (let x = 3; x < stride; x += 4) pixels[dst + x] = ink[src + x]
+  }
+  const texture = new THREE.DataTexture(pixels, canvas.width, canvas.height, THREE.RGBAFormat)
   texture.colorSpace = THREE.SRGBColorSpace
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.generateMipmaps = true
   texture.anisotropy = 4
+  texture.needsUpdate = true
   return texture
 }
 
 function signMaterial() {
   const mat = flatMat({ map: signAtlas(), roughness: 0.8 })
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWearTex = { value: wearTexture() }
+    shader.uniforms.uNight = NIGHT
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSlot;\nattribute float aWear;\nvarying float vWear;\nvarying vec3 vSign;')
+      .replace('#include <common>', /* glsl */ `#include <common>
+        attribute vec3 aSign;
+        attribute float aWear;
+        varying float vWear;
+        flat varying vec3 vSign;
+        varying vec2 vSignP;`)
       .replace('#include <uv_vertex>', /* glsl */ `#include <uv_vertex>
-        vSign = vec3(uv, aSlot);
+        vSign = aSign;
         vWear = aWear;
-        // pick this sign's slot in the atlas, staying a texel inside it
-        vec2 pad = vec2(1.5 / ${(SIGN_COLUMNS * SIGN_W).toFixed(1)}, 1.5 / ${(SIGN_ROWS * SIGN_H).toFixed(1)});
-        vec2 slot = vec2(mod(aSlot, ${SIGN_COLUMNS.toFixed(1)}), ${(SIGN_ROWS - 1).toFixed(1)} - floor(aSlot / ${SIGN_COLUMNS.toFixed(1)}));
-        vMapUv = (slot + mix(pad * vec2(${SIGN_COLUMNS.toFixed(1)}, ${SIGN_ROWS.toFixed(1)}), 1.0 - pad * vec2(${SIGN_COLUMNS.toFixed(1)}, ${SIGN_ROWS.toFixed(1)}), uv)) / vec2(${SIGN_COLUMNS.toFixed(1)}, ${SIGN_ROWS.toFixed(1)});`)
-    // worn signs (weathering.js): sun-bleached, grimy from the top, rust running from the bolts, the paint
-    // flaked off in patches down to the grey sheet
+        vSignP = uv * vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+        vec2 grid = vec2(${SIGN_COLUMNS.toFixed(1)}, ${(SIGN_ROWS * 2).toFixed(1)});
+        float row = floor(aSign.x / grid.x) + aSign.y * ${SIGN_ROWS.toFixed(1)};
+        vec2 slot = vec2(mod(aSign.x, grid.x), grid.y - 1.0 - row);
+        vec2 pad = 1.5 / vec2(${SIGN_W.toFixed(1)}, ${SIGN_H.toFixed(1)});
+        vMapUv = (slot + mix(pad, 1.0 - pad, uv)) / grid;`)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vWear;\nvarying vec3 vSign;\n' + WEAR_GLSL)
-      .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
-        {
-          float wear = vWear;
-          vec2 su = vSign.xy;
-          vec2 sp = su * vec2(3.4, 0.85); // roughly metres across the board
-          float seed = vSign.z * 7.31 + wear * 53.0;
-          vec3 c = wFade(diffuseColor.rgb, wear * 1.3);
-          // the paint flaking off, finely, mostly round the board's edges
-          float rim = 1.0 - smoothstep(0.0, 0.12, min(min(su.x, 1.0 - su.x) * 4.0, min(su.y, 1.0 - su.y)));
-          float ft = 0.86 - wear * 0.22 - rim * 0.18;
-          float flake = smoothstep(ft, ft + 0.015, wFbm(sp * 9.0 + seed));
-          c = mix(c, vec3(0.3, 0.28, 0.25) * (0.85 + 0.25 * wNoise(sp * 30.0)), flake * smoothstep(0.35, 0.6, wear));
-          float top = smoothstep(0.55, 1.0, su.y);
-          float streak = smoothstep(0.45, 0.9, wNoise(vec2(sp.x * 5.0, seed))) * (1.0 - su.y * 0.5);
-          c *= 1.0 - wear * (0.25 * top + 0.35 * streak + 0.2 * smoothstep(0.4, 0.85, wFbm(sp * 1.5 + seed + 3.0)));
-          // rust running down from the two bolts near the top corners
-          float bolt = min(abs(su.x - 0.05), abs(su.x - 0.95));
-          float run = 0.45 + 0.35 * wNoise(vec2(su.x * 40.0, seed));
-          float rust = (1.0 - smoothstep(0.006, 0.016, bolt)) * smoothstep(run, 0.9, su.y) * step(su.y, 0.92);
-          c = mix(c, vec3(0.38, 0.17, 0.07), rust * smoothstep(0.4, 0.8, wear) * 0.85);
-          diffuseColor.rgb = c;
-        }`)
+      .replace('#include <common>', /* glsl */ `#include <common>
+        uniform float uNight;
+        varying float vWear;
+        flat varying vec3 vSign;
+        varying vec2 vSignP;
+        ${WEAR_GLSL}`)
+      .replace('#include <map_fragment>', '')
+      // Apply the instance's background tint before replacing it with the sign atlas colors.
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        vec2 dx = dFdx(vSignP), dy = dFdy(vSignP);
+        vec2 texDx = dFdx(vMapUv), texDy = dFdy(vMapUv);
+        float px = max(max(abs(dx.x) + abs(dy.x), abs(dx.y) + abs(dy.y)), 1e-4);
+        float near = (1.0 - smoothstep(0.04, 0.10, px)) * (1.0 - smoothstep(70.0, 120.0, vViewPosition.z));
+        vec3 board = diffuseColor.rgb;
+        vec3 signEmit = vec3(0.0);
+        if (vSign.x >= 0.0) {
+          vec4 tile = textureGrad(map, vMapUv, texDx, texDy);
+          float flake = 0.0;
+          if (vSign.y > 0.5 && near > 0.0) {
+            // Brush paint wears through in small dry specks.
+            float grain = wNoise(vSignP * 42.0 + vSign.x);
+            flake = smoothstep(0.58, 0.84, grain) * near * (0.20 + 0.58 * vWear);
+          }
+          board = mix(tile.rgb, board, flake);
+          signEmit = mix(tile.rgb, vec3(1.0, 0.87, 0.67), 0.52) * tile.a * (1.0 - flake) * vSign.z * 0.74;
+        }
+        vec2 p = vec2(vSignP.x + vWear * 31.0, vSignP.y + 1.7);
+        diffuseColor.rgb = wStreetGrime(wFade(board, vWear), p, dx, dy, 0.5 - vSignP.y, vWear, near);`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += signEmit * uNight;')
   }
   mat.customProgramCacheKey = () => 'shop-sign'
   return mat
@@ -1217,23 +1424,44 @@ const STOREFRONT = /* glsl */ `
   float D = vShop.z;
   float seed = vShop.w;
   float W = vSz.x, H = vSz.y;
-  float x = vUvS.x * W, y = vUvS.y * H;
-  float px = max(max(fwidth(x), fwidth(y)), 1e-4);
+  vec2 p = vUvS * vSz;
+  float x = p.x, y = p.y;
+  vec2 dx = dFdx(p), dy = dFdy(p);
+  vec2 footprint = max(abs(dx) + abs(dy), vec2(1e-4));
+  float px = max(footprint.x, footprint.y);
   float aa = px * 0.75;
   float fade = smoothstep(0.08, 0.25, px);
+  float distanceFade = 1.0 - smoothstep(65.0, 130.0, -vViewPosition.z);
+  float near = (1.0 - smoothstep(0.035, 0.14, px)) * distanceFade;
+  float wear = vStreet.z, streetSeed = vStreet.w;
   vec3 frameCol = diffuseColor.rgb;
   vec3 col = frameCol;
   float lit = 0.0;
   vec3 emitCol = vec3(0.0);
   if (closed > 0.5) {
     // roller shutter: slats, the roll housing on top, a padlock at the foot
-    float slat = 0.8 + 0.2 * smoothstep(0.3, 0.5, abs(fract(y / 0.1) - 0.5));
-    col = frameCol * mix(slat, 0.9, fade);
+    bool perforated = abs(vStreet.y) > 1.5;
+    float pitch = perforated ? 0.19 : mix(0.073, 0.135, streetSeed);
+    float slat = 0.70 + 0.30 * smoothstep(0.11, 0.37, fract(y / pitch));
+    col = frameCol * mix(0.87, slat, (1.0 - smoothstep(0.018, pitch, footprint.y)) * distanceFade);
     col = mix(col, frameCol * 0.62, step(H - 0.28, y));
-    col *= mix(0.72, 1.0, smoothstep(0.0, 0.6, y));
     col = mix(col, vec3(0.12), sBox(vec2(abs(x - 0.5 * W), y), vec2(-1.0, 0.03), vec2(0.16, 0.1), aa));
+    if (perforated && y > 0.28 && y < H - 0.28) {
+      // Transvision slats: staggered horizontal slots within each band of rolled steel.
+      float holes = 0.26;
+      float resolve = (1.0 - smoothstep(0.009, 0.033, px)) * distanceFade;
+      if (resolve > 0.0) {
+        float row = floor(y / 0.038);
+        vec2 slot = (fract(vec2(x / 0.065 + mod(row, 2.0) * 0.5, y / 0.038)) - 0.5) * vec2(0.065, 0.038);
+        vec2 edge = smoothstep(vec2(0.021, 0.010) - 0.5 * footprint, vec2(0.021, 0.010) + 0.5 * footprint, abs(slot));
+        holes = mix(holes, (1.0 - edge.x) * (1.0 - edge.y), resolve);
+      }
+      holes *= mix(1.0, smoothstep(0.05, 0.20, abs(fract(y / pitch) - 0.5)), near);
+      col *= 1.0 - 0.58 * holes;
+      lit = holes * uNight;
+    }
     // pichação: a row of tall, spiky letters with an underline
-    if (fract(seed * 7.3) < 0.6) {
+    if (near > 0.0 && y > 0.47 && y < 1.68 && fract(seed * 7.3) < 0.6) {
       float letters = 5.0 + floor(fract(seed * 5.7) * 4.0);
       float lx = x - 0.2 - fract(seed * 3.1) * max(0.0, W - 0.4 - letters * 0.26);
       float li = floor(lx / 0.26);
@@ -1245,13 +1473,17 @@ const STOREFRONT = /* glsl */ `
       float under = (1.0 - smoothstep(0.02, 0.02 + aa, abs(y - 0.52 - 0.03 * sin(lx * 3.0))));
       float tag = max(max(stroke, bar), under) * inTag;
       vec3 spray = fract(seed * 11.0) < 0.6 ? vec3(0.012) : (fract(seed * 13.0) < 0.5 ? vec3(0.45, 0.02, 0.02) : vec3(0.02, 0.08, 0.35));
-      col = mix(col, spray, tag * (1.0 - fade * 0.7));
+      col = mix(col, spray, tag * near);
+    }
+    if (near > 0.0 && streetSeed < 0.35 + 0.43 * wear && y > 0.55 && y < 2.25) {
+      vec2 size = vec2(0.68, 0.93);
+      vec2 centre = vec2(W * mix(0.21, 0.79, fract(streetSeed * 7.13)), 1.12 + 0.62 * fract(streetSeed * 13.7));
+      vec4 paper = pastedPaper((p - centre) / size, dx / size, dy / size, fract(streetSeed * 29.1), wear, near);
+      col = mix(col, paper.rgb, paper.a);
+      lit *= 1.0 - paper.a;
     }
   } else {
-    vec3 V = normalize(vWorldP - cameraPosition);
-    vec3 dir = vec3(dot(V, vT), V.y, max(-dot(V, vN), 0.03));
     bool openFront = kind < 1.5 || (kind > 2.5 && kind < 3.5) || kind > 8.5; // bars, bakeries, grocers and pizzerias open right up
-    vec3 room = shopRoom(vec3(x, y, 0.0), dir, W, D, kind, seed);
     if (kind > 7.5 && kind < 8.5) {
       // garage: a gate of bars over the ramp, yellow and black stripes up the sides
       float bars = (1.0 - smoothstep(0.018, 0.018 + aa, abs(fract(x / 0.14) - 0.5) * 0.14)) * (1.0 - fade * 0.6);
@@ -1260,13 +1492,11 @@ const STOREFRONT = /* glsl */ `
       vec3 stripes = mix(vec3(0.02), vec3(0.8, 0.62, 0.05), step(0.5, fract((x + y) / 0.25)));
       col = mix(frameCol, stripes, edge);
       lit = (1.0 - max(bars, rails)) * (1.0 - edge);
-      emitCol = room;
     } else if (openFront) {
       // the shutter rolled up out of the way
       float band = step(H - 0.3, y);
       col = frameCol * mix(0.8, 0.6, step(H - 0.08, y));
       lit = 1.0 - band;
-      emitCol = room;
     } else {
       // aluminium frame, a transom, a door at one end; the glass reflects the sky at a glancing angle
       float frame = 1.0 - sBox(vec2(x, y), vec2(0.07, 0.12), vec2(W - 0.07, H - 0.07), aa);
@@ -1285,25 +1515,95 @@ const STOREFRONT = /* glsl */ `
         frame = max(frame, (1.0 - smoothstep(0.03, 0.03 + aa, abs(x - doorX))) * step(y, 2.3));
         frame = max(frame, sBox(vec2(x, y), vec2(doorX + 0.1, 0.95), vec2(doorX + 0.14, 1.3), aa));
       }
-      float F = 0.05 + 0.6 * pow(1.0 - dir.z, 4.0);
-      vec3 refl = mix(vec3(0.05, 0.045, 0.045), uSky, smoothstep(-0.2, 0.25, V.y));
       lit = 1.0 - frame;
-      emitCol = room * (1.0 - F) + refl * F;
+    }
+  }
+  bool shop = kind < 6.5 || kind > 8.5;
+  if (shop) {
+    float finish = vStreet.x;
+    float edge = min(min(x, W - x), H - y);
+    float width = finish > 1.5 ? 0.15 : (finish > 0.5 ? 0.085 : 0.045);
+    if (edge < width + aa) {
+      float frame = 1.0 - smoothstep(width - aa, width + aa, edge);
+      vec3 surround = vec3(0.39, 0.43, 0.45);
+      if (finish > 0.5 && finish < 1.5) {
+        surround = mix(vec3(0.035, 0.12, 0.105), vec3(0.28, 0.065, 0.045), step(0.5, fract(streetSeed * 7.2)));
+      } else if (finish > 1.5) {
+        surround = mix(vec3(0.63, 0.59, 0.46), vec3(0.23, 0.43, 0.43), step(0.5, fract(streetSeed * 6.3)));
+        if (near > 0.0) {
+          float joint = max(abs(fract(edge / 0.075) - 0.5), abs(fract((x + y) / 0.075) - 0.5));
+          surround *= 1.0 - 0.45 * smoothstep(0.43 - aa, 0.49 + aa, joint) * near;
+        }
+      }
+      float bevel = 1.0 - smoothstep(0.004, 0.019 + aa, abs(edge - width * 0.80));
+      surround *= 0.64 + 0.43 * bevel + 0.18 * smoothstep(0.0, 0.12, y);
+      if (finish > 0.5 && wear > 0.14 && px < 0.055 && (edge < 0.055 || y < 0.55)) {
+        float chip = smoothstep(0.73 - wear * 0.15, 0.83 - wear * 0.15, wNoise(p * 33.0 + streetSeed));
+        surround = mix(surround, vec3(0.37, 0.34, 0.30), chip * near);
+      }
+      col = mix(col, surround, frame);
+      lit *= 1.0 - frame;
+    }
+    if (closed < 0.5 && abs(vStreet.y) > 0.5) {
+      // Folding scissor grille, drawn across the portion left in its track.
+      float gx = vStreet.y < 0.0 ? x : W - x;
+      float end = W * (0.33 + 0.12 * streetSeed);
+      if (gx < end + aa && y < H - 0.18 && y > 0.02) {
+        float bar = 0.21;
+        if (near > 0.0) {
+          vec3 lattice = abs(fract(vec3(gx, gx + y * 0.48, gx - y * 0.48) / 0.27 + 0.5) - 0.5) * 0.27;
+          float d = min(lattice.x * 0.74, min(lattice.y, lattice.z));
+          bar = mix(bar, 1.0 - smoothstep(0.006 - aa, 0.011 + aa, d), near);
+        }
+        float rail = min(abs(y - 0.10), min(abs(y - H + 0.27), abs(gx - end + 0.024)));
+        bar = max(bar, 1.0 - smoothstep(0.013 - aa, 0.024 + aa, rail));
+        bar *= (1.0 - smoothstep(end - aa, end + aa, gx)) * distanceFade;
+        col = mix(col, vec3(0.14, 0.15, 0.14), bar);
+        lit *= 1.0 - bar;
+      }
+    }
+  }
+  if (lit < 0.99) {
+    col = wStreetGrime(wFade(col, wear * 0.68), p + vec2(streetSeed * 31.0, 0.0), dx, dy, H - y, wear, near);
+  }
+  if (lit > 0.0) {
+    float roomDetail = closed > 0.5 ? near : 1.0;
+    // At subpixel scale integrate the perforations to their mean transmission and room tint.
+    if (closed > 0.5) emitCol = shopLight(kind) * 0.37;
+    if (roomDetail > 0.0) {
+      vec3 V = normalize(vWorldP - cameraPosition);
+      vec3 dir = vec3(dot(V, vT), V.y, max(-dot(V, vN), 0.03));
+      vec3 room = shopRoom(vec3(p, 0.0), dir, W, D, kind, seed);
+      if (closed > 0.5) {
+        emitCol = mix(emitCol, room * 0.88, roomDetail);
+      } else if ((kind > 1.5 && kind < 2.5) || (kind > 3.5 && kind < 7.5)) {
+        // The glass reflects the sky at a glancing angle.
+        float F = 0.05 + 0.6 * pow(1.0 - dir.z, 4.0);
+        vec3 refl = mix(vec3(0.05, 0.045, 0.045), uSky, smoothstep(-0.2, 0.25, V.y));
+        emitCol = mix(room, refl, F);
+      } else {
+        emitCol = room;
+      }
     }
   }
   diffuseColor.rgb = mix(col, vec3(0.0), lit);
   vec3 shopEmit = emitCol * lit;
 `
 
-function storefrontMaterial() {
+function storefrontMaterial(posters) {
   const mat = flatMat({ roughness: 0.6 })
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSky = { value: FOG_COLOR }
     shader.uniforms.uHideAt = HOLE.hide
+    shader.uniforms.uNight = NIGHT
+    shader.uniforms.uWearTex = { value: wearTexture() }
+    shader.uniforms.uPosters = { value: posters }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `#include <common>
         attribute vec4 aShop;
+        attribute vec4 aStreet;
         varying vec4 vShop;
+        varying vec4 vStreet;
         varying vec2 vSz;
         varying vec2 vUvS;
         varying vec3 vT;
@@ -1313,18 +1613,84 @@ function storefrontMaterial() {
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
         vCentre = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
         vShop = aShop;
+        vStreet = aStreet;
         vSz = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
         vUvS = uv;
         vT = normalize((modelMatrix * vec4(instanceMatrix[0].xyz, 0.0)).xyz);
         vN = normalize((modelMatrix * vec4(instanceMatrix[2].xyz, 0.0)).xyz);
         vWorldP = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;`)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSky;\nuniform vec4 uHideAt;\nvarying vec4 vShop;\nvarying vec2 vSz;\nvarying vec2 vUvS;\nvarying vec3 vT;\nvarying vec3 vN;\nvarying vec3 vWorldP;\nvarying vec3 vCentre;\n' + ROOM_GLSL)
+      .replace('#include <common>', /* glsl */ `#include <common>
+        uniform vec3 uSky;
+        uniform vec4 uHideAt;
+        uniform float uNight;
+        varying vec4 vShop;
+        varying vec4 vStreet;
+        varying vec2 vSz;
+        varying vec2 vUvS;
+        varying vec3 vT;
+        varying vec3 vN;
+        varying vec3 vWorldP;
+        varying vec3 vCentre;
+        ${WEAR_GLSL}
+        ${POSTER_GLSL}
+        ${ROOM_GLSL}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + STOREFRONT)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += shopEmit;')
   }
   mat.customProgramCacheKey = () => 'storefront'
   return mat
+}
+
+// A little spill from the opening. Four ground samples tilt the quad with the sidewalk;
+// steep thresholds and kerbs don't get a spill across the step.
+function shopSpill(it) {
+  const W = it.sx + 0.62, D = Math.min(1.95, (it.kerb ?? 3) - 0.2)
+  const nx = Math.sin(it.ry), nz = Math.cos(it.ry)
+  const x = it.x + nx * (0.04 + D * 0.5), z = it.z + nz * (0.04 + D * 0.5)
+  const samples = []
+  for (const d of [-D / 2, D / 2]) {
+    for (const u of [-W / 2, W / 2]) samples.push(groundAt(x + nz * u + nx * d, z - nx * u + nz * d))
+  }
+  const y = (samples[0] + samples[1]) / 2
+  if (Math.abs(y - (it.y - it.sy / 2)) > 0.46 || Math.max(...samples) - Math.min(...samples) > 0.46) return null
+  const c = it.kind === 0 ? 0xffdcc0 : (it.kind === 2 ? 0xdceaff : 0xffecdd)
+  return { x, y: y + 0.035, z, sx: W, sy: 1, sz: D, ry: it.ry, c, heights: samples.map((h) => h - y) }
+}
+
+function shopSpillMaterial() {
+  return new THREE.ShaderMaterial({
+    vertexShader: /* glsl */ `
+      attribute vec4 aHeights;
+      varying vec2 vP;
+      varying vec3 vGlow;
+      void main() {
+        vec2 p = position.xz + 0.5;
+        vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        float near = 1.0 - smoothstep(48.0, ${SHOP_SPILL_FAR.toFixed(1)}, distance(w.xz, cameraPosition.xz));
+        vP = p;
+        vGlow = instanceColor * near;
+        w.y += mix(mix(aHeights.x, aHeights.y, p.x), mix(aHeights.z, aHeights.w, p.x), p.y);
+        gl_Position = near > 0.0 ? projectionMatrix * viewMatrix * w : vec4(2.0, 2.0, 2.0, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vP;
+      varying vec3 vGlow;
+      void main() {
+        float x = abs(vP.x * 2.0 - 1.0);
+        float sides = 1.0 - smoothstep(0.54 - 0.22 * vP.y, 1.0, x);
+        float along = (1.0 - smoothstep(0.0, 1.0, vP.y)) * smoothstep(0.0, 0.08, vP.y);
+        gl_FragColor = vec4(vGlow * sides * along * 1.25, 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.OneFactor,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  })
 }
 
 // ---- everything together ----------------------------------------------------------------
@@ -1344,16 +1710,19 @@ const detailed = [] // [mesh, x0, z0] for each region's small parts
 export function updateBuildingDetail(x, z) {
   for (const [mesh, x0, z0] of detailed) {
     const dx = Math.max(x0 - x, 0, x - x0 - REGION), dz = Math.max(z0 - z, 0, z - z0 - REGION)
-    mesh.visible = dx * dx + dz * dz < DETAIL_FAR * DETAIL_FAR
+    const far = mesh.userData.spill ? (NIGHT.value > 0 ? SHOP_SPILL_FAR : 0) : DETAIL_FAR
+    mesh.visible = dx * dx + dz * dz < far * far
   }
 }
 
 /** One set of instanced meshes per REGION-metre square. Regions share their materials. */
 export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
+  const posters = posterAtlas()
   const mats = {
-    facade: facadeMaterial(), flat: flatMat(), curve: new THREE.MeshStandardMaterial({ roughness: 0.84 }),
+    facade: facadeMaterial(posters), flat: flatMat(), curve: new THREE.MeshStandardMaterial({ roughness: 0.84 }),
     rail: flatMat({ roughness: 0.6 }), tank: flatMat({ roughness: 0.5 }), roof: flatMat({ side: THREE.DoubleSide }),
-    awning: awningMaterial(), sign: signMaterial(), name: nameMaterial(), fence: fenceMaterial(), storefront: storefrontMaterial(),
+    awning: awningMaterial(), sign: signMaterial(), name: nameMaterial(), fence: fenceMaterial(),
+    storefront: storefrontMaterial(posters), spill: shopSpillMaterial(),
   }
   const regions = new Map()
   const region = (x, z) => {
@@ -1363,11 +1732,37 @@ export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
     return r
   }
   for (const b of plan.buildings) region(b.x, b.z).buildings.push(b)
+  const add = (kind, it) => {
+    const d = region(it.x, it.z).details
+    ;(d[kind] || (d[kind] = [])).push(it)
+  }
   for (const [kind, list] of Object.entries(details)) {
-    if (kind === 'solids') continue
-    for (const it of list) {
-      const d = region(it.x, it.z).details
-      ;(d[kind] || (d[kind] = [])).push(it)
+    if (kind === 'solids' || kind === 'storefronts' || kind === 'signs') continue
+    for (const it of list) add(kind, it)
+  }
+  for (const it of details.signs || []) {
+    const painted = wearHash(it.x + 7.1, it.z) < 0.36
+    add('signs', {
+      ...it, c: signStyle(it.slot).background, painted: painted ? 1 : 0,
+      lit: wearHash(it.x, it.z + 13.6) < (painted ? 0.24 : 0.52) ? 1 : 0, wear: wearAt(it.x, it.z),
+    })
+  }
+  for (const it of details.storefronts || []) {
+    const b = plan.buildings[it.building]
+    const wear = b ? wearAt(b.x, b.z, { seafront: !!b.ry, raw: b.styleId === STYLE.raw }) : wearAt(it.x, it.z)
+    const look = it.slot >= 0 ? shopfrontAt(it) : null
+    const street = look ? [look.surround, look.perforated ? 2 : look.grille, wear, look.seed] : [0, 0, wear, it.seed]
+    add('storefronts', { ...it, street })
+    if (!look) continue
+    // Wall-mounted boards stand 0.09 m out; this band stands 0.047 m out.
+    add('fascias', {
+      x: it.x + Math.sin(it.ry) * 0.035, y: it.y + it.sy / 2 + 0.32, z: it.z + Math.cos(it.ry) * 0.035,
+      sx: it.sx + 0.17, sy: 0.609, sz: 1, ry: it.ry,
+      c: signStyle(it.slot).background, slot: -1, painted: 0, lit: 0, wear,
+    })
+    if (!it.closed) {
+      const spill = shopSpill(it)
+      if (spill) add('spill', spill)
     }
   }
   const out = []
@@ -1383,14 +1778,18 @@ export function buildingMeshes(plan, details = planDetails(plan.buildings)) {
 
 function regionMeshes(buildings, details, mats) {
   const list = (k) => details[k] || []
+  const signPlanes = (l) => makeInstanced(new THREE.PlaneGeometry(1, 1), mats.sign, l, {
+    cast: false, attributes: { aSign: [3, (it) => [it.slot, it.painted, it.lit]], aWear: [1, (it) => it.wear] },
+  })
   const bodies = []
   for (const b of buildings) {
     const facade = facadeAt(b)
+    const main = b.nx > 0.5 ? 1 : b.nx < -0.5 ? 2 : b.nz > 0.5 ? 4 : 8
     const common = {
       ry: b.ry || 0, // the seafront row is turned to face the sea
       c: b.wall,
-      more: [b.floors, b.balcony ? (b.nx > 0.5 ? 1 : b.nx < -0.5 ? 2 : b.nz > 0.5 ? 4 : 8) : 0, facade.tiles, (b.shutters ? 1 : 0) + (b.fence ? 2 : 0) + 4 * b.cladding],
-      facade: [facade.palette, facade.screen, facade.brise, facade.wood ? 1 : 0],
+      more: [b.floors, b.balcony ? main : 0, facade.tiles, (b.shutters ? 1 : 0) + (b.fence ? 2 : 0) + 4 * b.cladding],
+      facade: [facade.palette, facade.screen, facade.brise, (facade.wood ? 1 : 0) + (b.marquise ? 2 * main : 0)],
       accent: colourArray(b.accent),
       wear: wearAt(b.x, b.z, { seafront: !!b.ry, raw: b.styleId === STYLE.raw }),
     }
@@ -1418,14 +1817,29 @@ function regionMeshes(buildings, details, mats) {
     [list('tanks'), (l) => makeInstanced(new THREE.CylinderGeometry(0.5, 0.5, 1, 8).translate(0, 0.5, 0), mats.tank, l, { cast: false })],
     [list('roofs'), (l) => makeInstanced(gableGeo(), mats.roof, l)],
     [list('awnings'), (l) => makeInstanced(awningGeo(), mats.awning, l, { cast: false, attributes: { aStripes: [1, (it) => it.stripes] } })],
-    [list('signs'), (l) => makeInstanced(new THREE.PlaneGeometry(1, 1), mats.sign, l, { cast: false, attributes: { aSlot: [1, (it) => it.slot], aWear: [1, (it) => wearAt(it.x, it.z)] } })],
+    [list('fascias'), signPlanes],
+    [list('signs'), (l) => {
+      const mesh = signPlanes(l)
+      // The default LessEqual depth test lets the closer sign win even when distant depths round to a tie.
+      mesh.renderOrder = 1
+      return mesh
+    }],
     [list('names'), (l) => makeInstanced(new THREE.PlaneGeometry(1, 1), mats.name, l, { cast: false, attributes: { aSlot: [1, (it) => it.slot] } })],
     [list('fences'), (l) => makeInstanced(new THREE.PlaneGeometry(1, 1), mats.fence, l, { cast: false, attributes: { aGate: [1, (it) => it.gate] } })],
     [list('bushes'), (l) => makeInstanced(new THREE.IcosahedronGeometry(1, 0), mats.flat, l, { cast: false })],
     [list('storefronts'), (l) => makeInstanced(new THREE.PlaneGeometry(1, 1), mats.storefront, l, {
       cast: false,
-      attributes: { aShop: [4, (it) => [it.slot === PIZZA_SLOT ? 9 : it.kind, it.closed ? 1 : 0, it.depth, it.seed]] },
+      attributes: { aShop: [4, (it) => [it.slot === PIZZA_SLOT ? 9 : it.kind, it.closed ? 1 : 0, it.depth, it.seed]], aStreet: [4, (it) => it.street] },
     })],
+    [list('spill'), (l) => {
+      const m = makeInstanced(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mats.spill, l, {
+        cast: false, receive: false, attributes: { aHeights: [4, (it) => it.heights] },
+      })
+      m.renderOrder = 3
+      m.visible = NIGHT.value > 0
+      m.userData.spill = true
+      return m
+    }],
   ]
   const always = new Set([bodies, list('roofs'), list('tanks')])
   return meshes.filter(([l]) => l.length).map(([l, make]) => {

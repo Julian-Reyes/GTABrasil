@@ -776,6 +776,29 @@ export function shopBays(width) {
   return { n, bayWidth: (width - 0.8) / n }
 }
 
+export const SHOP_SURROUND = { aluminium: 0, steel: 1, tile: 2 }
+
+const positionKey = (x, z) => Math.imul(Math.round(x * 100), 0x9e3779b1) ^ Math.imul(Math.round(z * 100), 0x85ebca77)
+function finishHash(key, salt) {
+  let h = Math.imul(key ^ salt, 0x45d9f3b)
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+
+/** Street finishes from the final bay position. The storefront and interior plan keep their own seeds. */
+export function shopfrontAt({ x, z, slot, closed }) {
+  const key = positionKey(x, z)
+  const hash = (salt) => finishHash(key, salt)
+  const finish = hash(21)
+  return {
+    surround: finish < 0.42 ? SHOP_SURROUND.aluminium : finish < 0.76 ? SHOP_SURROUND.steel : SHOP_SURROUND.tile,
+    perforated: closed && hash(22) < 0.32,
+    // Keep the entrances to the real rooms clear. The sign determines which kinds can open a room.
+    grille: !closed && !walkInKind(slot) && hash(23) < 0.52 ? (hash(24) < 0.5 ? -1 : 1) : 0,
+    seed: hash(25),
+  }
+}
+
 export const PASTILHA_FINISH = [0x629eb9, 0x76a68d, 0xd0bb91, 0xca8d7c, 0xe0ddd0, 0x98b6bf]
 // Chances of tiles, a service screen, brises and curved balconies, in that order.
 const FACADE_CHANCES = {
@@ -793,12 +816,8 @@ export function facadeAt(b) {
   const finish = { tiles: 0, palette: 0, screen: 0, brise: 0, wood: false, curved: false }
   if (b.style !== 'apartment') return finish
 
-  const key = Math.imul(Math.round(b.x * 100), 0x9e3779b1) ^ Math.imul(Math.round(b.z * 100), 0x85ebca77) ^ b.seed
-  const hash = (salt) => {
-    let h = Math.imul(key ^ salt, 0x45d9f3b)
-    h = Math.imul(h ^ (h >>> 16), 0x45d9f3b)
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296
-  }
+  const key = positionKey(b.x, b.z) ^ b.seed
+  const hash = (salt) => finishHash(key, salt)
   const district = districtAt(b.x, b.z)
   const [tiles, screen, brise, curved] = FACADE_CHANCES[district] || OTHER_FACADES
   const copaSeafront = district === 'copacabana' && (b.ry || b.toAvenue)
